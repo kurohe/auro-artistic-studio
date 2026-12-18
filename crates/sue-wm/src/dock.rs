@@ -108,6 +108,13 @@ pub trait DockPanel: Copy + Eq + std::fmt::Debug + 'static {
         0.0
     }
 
+    /// The studio's work area, a tile like any other: the studio draws it
+    /// in [`Laid::center`]. It never tabs with another palette, and a row
+    /// of the scrolling workspace that holds it is as tall as the window.
+    fn canvas(self) -> bool {
+        false
+    }
+
     /// Every layout style the studio has, the default one first. A studio
     /// with a single design may leave it empty and give its layout in
     /// [`Self::default_layout`] alone.
@@ -301,6 +308,9 @@ impl<P: DockPanel> Column<P> {
 pub enum Holder {
     /// Column `usize` on a side, counted from the window's edge inward.
     Column(Side, usize),
+    /// A horizontal row in a vertically scrolling workspace. Its groups
+    /// are side by side, while the rows themselves form the scroll strip.
+    WorkspaceRow(Side, usize),
     /// The row across the top.
     Top,
     /// The row along the bottom.
@@ -311,7 +321,7 @@ impl Holder {
     /// A row: its groups sit side by side.
     #[must_use]
     pub fn is_row(self) -> bool {
-        matches!(self, Holder::Top | Holder::Bottom)
+        matches!(self, Holder::Top | Holder::Bottom | Holder::WorkspaceRow(..))
     }
 }
 
@@ -349,6 +359,8 @@ enum Drag<P> {
         column: usize,
         from: f32,
         width: f32,
+        /// The workspace rotates column extents onto the vertical axis.
+        vertical: bool,
     },
     /// The line between two groups.
     Split {
@@ -402,6 +414,10 @@ pub struct DockLayout<P> {
     pub folded: [bool; 2],
     /// Each side closed whole (Clip Studio Paint's double arrow).
     pub hidden: [bool; 2],
+    /// Whether the open columns take all the width the row has, so no
+    /// empty centre is left between them: the leftover goes to the open
+    /// right column, or to the left one when there is none.
+    pub fill_width: bool,
     /// Each row folded into a strip of icons, top then bottom (a Timeline
     /// that is only an icon under the work area).
     pub row_folded: [bool; 2],
@@ -455,6 +471,11 @@ const EDGE_DROP: f32 = 14.0;
 /// How far a palette moves before it is being dragged.
 const DRAG_START: f32 = 6.0;
 
+/// The padding every group keeps from what is around it, in points: two
+/// groups side by side are twice this apart, and a group is this far from
+/// the edge of the window and from the work area.
+pub const GROUP_INSET: f32 = 6.0;
+
 /// A group where it goes this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LaidGroup<P> {
@@ -497,6 +518,10 @@ pub struct Split {
 pub struct Laid<P> {
     /// The groups that show.
     pub groups: Vec<LaidGroup<P>>,
+    /// This geometry is the rotated, vertically scrolling workspace.
+    pub workspace: bool,
+    /// How far the content extends below its viewport.
+    pub scroll_max: f32,
     /// Columns: side, index, rect.
     pub columns: Vec<(Side, usize, Rect)>,
     /// Lines between groups.
@@ -708,6 +733,8 @@ fn lay_group<P: DockPanel>(
 ) -> Option<LaidGroup<P>> {
     let tabs = group.visible(shown);
     let active = group.current(shown)?;
+    // Padding all around: every group is a window of its own.
+    let rect = rect.shrink(GROUP_INSET);
     let (body, tab_rects) = if has_header(&tabs) {
         let strip = Rect::from_min_size(rect.min, vec2(rect.width(), TAB_STRIP));
         let inset = active.header_inset().min(strip.width());
@@ -750,6 +777,7 @@ impl<P: DockPanel> DockLayout<P> {
             menu: None,
             folded: [false; 2],
             hidden: [false; 2],
+            fill_width: false,
             row_folded: [false; 2],
             row_hidden: [false; 2],
             icon_joined: Vec::new(),
@@ -775,7 +803,7 @@ impl<P: DockPanel> DockLayout<P> {
 
     fn groups_mut(&mut self, holder: Holder) -> Option<&mut Vec<Group<P>>> {
         match holder {
-            Holder::Column(side, column) => self
+            Holder::Column(side, column) | Holder::WorkspaceRow(side, column) => self
                 .columns_mut(side)
                 .get_mut(column)
                 .map(|column| &mut column.groups),
@@ -821,11 +849,25 @@ impl<P: DockPanel> DockLayout<P> {
         }
     }
 
+    /// Makes a vertically-scrolling workspace row `height` tall.
+    pub fn set_row_height(&mut self, side: Side, index: usize, height: f32) {
+        if let Some(column) = self.columns_mut(side).get_mut(index) {
+            let least = column
+                .groups
+                .iter()
+                .flat_map(|group| group.tabs.iter())
+                .map(|tab| tab.min_height() + 2.0 * GROUP_INSET + TAB_STRIP)
+                .fold(110.0, f32::max);
+            column.width = height.clamp(least, 1600.0_f32.max(least));
+        }
+    }
+
     /// Puts `panel` in a window of its own at `rect` (relative to the main
     /// window, which it may lie outside of).
     pub fn pop_out(&mut self, panel: P, rect: Rect) {
-        self.remove(panel);
-        self.windows.push((panel, rect));
+        // Nothing floats: a palette popped out is docked.
+        let _ = rect;
+        self.dock(panel, Side::Right);
     }
 
     /// Where the layout goes back to: `saved` (a default people chose)
@@ -974,9 +1016,10 @@ impl<P: DockPanel> DockLayout<P> {
 
     /// Floats `panel` in a window at `at`.
     pub fn float(&mut self, panel: P, at: Pos2) {
-        self.remove(panel);
-        self.floating
-            .push((panel, Rect::from_min_size(at, panel.float_size())));
+        // Nothing floats: a palette asked to is docked, as in a tiling
+        // window manager.
+        let _ = at;
+        self.dock(panel, Side::Right);
     }
 
     /// Collapses `panel` to an icon in the strip.
@@ -1182,14 +1225,17 @@ impl<P: DockPanel> DockLayout<P> {
                 continue;
             }
             match model.find(panel) {
-                Some((Holder::Column(side, _), _)) => self.dock(panel, side),
+                Some((Holder::Column(side, _) | Holder::WorkspaceRow(side, _), _)) => {
+                    self.dock(panel, side);
+                }
                 Some((Holder::Top, _)) => {
                     self.top_height = self.top_height.max(panel.min_height());
                     self.top.push(Group::one(panel, 1.0));
                 }
                 Some((Holder::Bottom, _)) => self.bottom.push(Group::one(panel, 1.0)),
                 None => match model.floating.iter().find(|(found, _)| *found == panel) {
-                    Some((_, rect)) => self.floating.push((panel, *rect)),
+                    // Nothing floats: it is docked at the right instead.
+                    Some(_) => self.dock(panel, Side::Right),
                     None => self.iconized.push(panel),
                 },
             }
@@ -1376,12 +1422,10 @@ impl<P: DockPanel> DockLayout<P> {
                             P::named(name),
                         )
                     {
-                        let rect = Rect::from_min_size(pos2(x, y), vec2(w, h));
-                        if what == "float" {
-                            dock.floating.push((panel, rect));
-                        } else {
-                            dock.windows.push((panel, rect));
-                        }
+                        // Nothing floats any more: an old layout's floating
+                        // and windowed palettes are put where the model has
+                        // them, with the ones left unplaced.
+                        let _ = (what, panel, Rect::from_min_size(pos2(x, y), vec2(w, h)));
                     }
                 }
                 (Some("icon"), Some(first), rest) => {
@@ -1446,6 +1490,148 @@ impl<P: DockPanel> DockLayout<P> {
     }
 
     // ----- Layout -----------------------------------------------------------
+
+    /// Lays a studio out as a Niri-like vertical strip: each stored column
+    /// becomes one horizontal row, rows stack above and below the full-width
+    /// work area, and the work area is the separator between both sides.
+    /// `scroll_y` is owned by the studio so the shared dock remains reusable.
+    pub fn layout_vertical_strip(
+        &self,
+        body: Rect,
+        shown: &dyn Fn(P) -> bool,
+        scroll_y: f32,
+    ) -> Laid<P> {
+        const ROW_GAP: f32 = 12.0;
+        let mut laid = Laid {
+            groups: Vec::new(),
+            workspace: true,
+            scroll_max: 0.0,
+            columns: Vec::new(),
+            splits: Vec::new(),
+            edges: Vec::new(),
+            strip: None,
+            icons: Vec::new(),
+            left_strip: None,
+            left_icons: Vec::new(),
+            handles: Vec::new(),
+            top: None,
+            bottom: None,
+            center: body,
+            icon_groups: Vec::new(),
+            left_icon_groups: Vec::new(),
+            top_strip: None,
+            bottom_strip: None,
+            row_handles: Vec::new(),
+        };
+        let mut y = body.top();
+
+        let top_groups: Vec<usize> = self.top.iter().enumerate()
+            .filter(|(_, group)| group.current(shown).is_some())
+            .map(|(index, _)| index).collect();
+        if !top_groups.is_empty() {
+            let height = self.top_height.max(40.0);
+            let row = Rect::from_min_size(pos2(body.left(), y - scroll_y), vec2(body.width(), height));
+            self.lay_row(&mut laid, Holder::Top, &top_groups, row, shown);
+            laid.top = Some(row);
+            y += height + ROW_GAP;
+        }
+
+        let lay_columns = |side: Side, columns: &[Column<P>], y: &mut f32, laid: &mut Laid<P>| {
+            // Stored right columns run from the outer edge inward. After
+            // the canvas, lay them in the opposite order so the innermost
+            // row is the first one encountered below the canvas.
+            let order: Vec<usize> = if side == Side::Right {
+                (0..columns.len()).rev().collect()
+            } else {
+                (0..columns.len()).collect()
+            };
+            for column_index in order {
+                let column = &columns[column_index];
+                let open: Vec<usize> = column.groups.iter().enumerate()
+                    .filter(|(_, group)| group.current(shown).is_some())
+                    .map(|(index, _)| index).collect();
+                if open.is_empty() {
+                    continue;
+                }
+                let needed = open.iter().map(|index| {
+                    column.groups[*index].visible(shown).iter()
+                        .map(|panel| panel.min_height() + 2.0 * GROUP_INSET
+                            + if has_header(&column.groups[*index].visible(shown)) { TAB_STRIP } else { 0.0 })
+                        .fold(0.0, f32::max)
+                }).fold(110.0, f32::max);
+                // A row that holds the canvas is as tall as the window.
+                let holds_canvas = open.iter().any(|index| {
+                    column.groups[*index].visible(shown).iter().any(|panel| panel.canvas())
+                });
+                let height = if holds_canvas {
+                    body.height().max(needed)
+                } else {
+                    column.width.max(needed).clamp(110.0, 1600.0)
+                };
+                let row = Rect::from_min_size(pos2(body.left(), *y - scroll_y), vec2(body.width(), height));
+                laid.columns.push((side, column_index, row));
+
+                let content = Rect::from_min_max(pos2(row.left(), row.top() + COLUMN_BAR), row.max);
+                let entries: Vec<(f32, f32)> = open.iter().map(|index| {
+                    let tabs = column.groups[*index].visible(shown);
+                    let least = tabs.iter().map(|panel| panel.min_width()).fold(120.0, f32::max)
+                        + 2.0 * GROUP_INSET;
+                    (column.groups[*index].weight, least)
+                }).collect();
+                let widths = share(content.width(), &entries);
+                let holder = Holder::WorkspaceRow(side, column_index);
+                let mut left = content.left();
+                for (at, (group_index, width)) in open.iter().zip(&widths).enumerate() {
+                    let piece = Rect::from_min_size(pos2(left, content.top()), vec2(*width, content.height()));
+                    if let Some(group) = lay_group(holder, *group_index, &column.groups[*group_index], piece, shown) {
+                        laid.groups.push(group);
+                    }
+                    left = piece.right();
+                    if let Some(next) = open.get(at + 1) {
+                        laid.splits.push(Split {
+                            holder,
+                            upper: *group_index,
+                            lower: *next,
+                            rect: Rect::from_center_size(pos2(left, content.center().y), vec2(6.0, content.height())),
+                            span: content.width(),
+                        });
+                    }
+                }
+                laid.edges.push((side, column_index, Rect::from_center_size(
+                    pos2(row.center().x, row.bottom()), vec2(row.width(), 6.0)
+                )));
+                *y += height + ROW_GAP;
+            }
+        };
+
+        lay_columns(Side::Left, &self.left, &mut y, &mut laid);
+
+        lay_columns(Side::Right, &self.right, &mut y, &mut laid);
+
+        let bottom_groups: Vec<usize> = self.bottom.iter().enumerate()
+            .filter(|(_, group)| group.current(shown).is_some())
+            .map(|(index, _)| index).collect();
+        if !bottom_groups.is_empty() {
+            let height = self.bottom_height.max(BOTTOM_LEAST);
+            let row = Rect::from_min_size(pos2(body.left(), y - scroll_y), vec2(body.width(), height));
+            self.lay_row(&mut laid, Holder::Bottom, &bottom_groups, row, shown);
+            laid.bottom = Some(row);
+            y += height;
+        } else {
+            // No row follows the last one: no gap either.
+            y -= ROW_GAP;
+        }
+
+        // The canvas is a tile like the others; where it sits is the work
+        // area (nowhere, for a dock without one).
+        laid.center = laid
+            .groups
+            .iter()
+            .find(|group| group.active.canvas())
+            .map_or(Rect::NOTHING, |group| group.body);
+        laid.scroll_max = (y - body.top() - body.height()).max(0.0);
+        laid
+    }
 
     /// Lays everything out in `body`; `shown` says which palettes may show
     /// and `hide` (0 to 1) slides the columns out to their edges and the
@@ -1588,6 +1774,34 @@ impl<P: DockPanel> DockLayout<P> {
             widest.3 = false;
             icon_groups.extend(visible_groups(&self.columns(widest.0)[widest.1]));
         }
+        if self.fill_width {
+            let used: f32 = sides
+                .iter()
+                .filter(|(_, _, _, open)| *open)
+                .map(|(_, _, width, _)| width)
+                .sum();
+            let strip = if icon_groups.is_empty() { 0.0 } else { STRIP }
+                + if left_icon_groups.is_empty() {
+                    0.0
+                } else {
+                    STRIP
+                };
+            let handles = [self.hidden[0], self.hidden[1]]
+                .iter()
+                .filter(|hidden| **hidden)
+                .count() as f32
+                * HANDLE;
+            let spare = body.width() - used - strip - handles;
+            if spare > 0.0 {
+                let target = sides
+                    .iter()
+                    .rposition(|(side, _, _, open)| *open && *side == Side::Right)
+                    .or_else(|| sides.iter().rposition(|(_, _, _, open)| *open));
+                if let Some(at) = target {
+                    sides[at].2 += spare;
+                }
+            }
+        }
         let icons: Vec<P> = icon_groups.iter().flatten().copied().collect();
         let left_icons: Vec<P> = left_icon_groups.iter().flatten().copied().collect();
         let open = |side: Side| -> Vec<(usize, f32)> {
@@ -1615,6 +1829,8 @@ impl<P: DockPanel> DockLayout<P> {
         let right_total: f32 = right.iter().map(|(_, width)| width).sum::<f32>() + strip_width;
         let mut laid = Laid {
             groups: Vec::new(),
+            workspace: false,
+            scroll_max: 0.0,
             columns: Vec::new(),
             splits: Vec::new(),
             edges: Vec::new(),
@@ -1856,12 +2072,61 @@ impl<P: DockPanel> DockLayout<P> {
                 continue;
             }
             let anchor = group.active;
-            let joins = !fixed && group.tabs.iter().all(|tab| tab.fixed_width().is_none());
+            let joins = !fixed
+                && !moving.canvas()
+                && group
+                    .tabs
+                    .iter()
+                    .all(|tab| tab.fixed_width().is_none() && !tab.canvas());
             if joins && let Some(found) = header_drop(group, at) {
                 return found;
             }
             let rect = group.rect;
             match group.holder {
+                Holder::WorkspaceRow(side, column) => {
+                    let whole = laid.columns.iter()
+                        .find(|(found, index, _)| *found == side && *index == column)
+                        .map_or(rect, |(_, _, whole)| *whole);
+                    // The top and bottom lips make a new row; the middle
+                    // places a window beside another window in this row.
+                    if at.y - whole.top() < EDGE_DROP {
+                        // Right-side columns are laid in reverse order, so
+                        // their visually upper lip is inward in the stored
+                        // list; left-side columns are not reversed.
+                        return (
+                            Target::Column {
+                                side,
+                                beside: Some((anchor, side == Side::Right)),
+                            },
+                            Rect::from_min_size(whole.min, vec2(whole.width(), EDGE_DROP * 2.0)),
+                        );
+                    }
+                    if whole.bottom() - at.y < EDGE_DROP {
+                        return (
+                            Target::Column {
+                                side,
+                                beside: Some((anchor, side == Side::Left)),
+                            },
+                            Rect::from_min_size(pos2(whole.left(), whole.bottom() - EDGE_DROP * 2.0),
+                                vec2(whole.width(), EDGE_DROP * 2.0)),
+                        );
+                    }
+                    let t = (at.x - rect.left()) / rect.width().max(1.0);
+                    let quarter = rect.width() * 0.3;
+                    if t < 0.25 || (!joins && t < 0.5) {
+                        return (
+                            Target::Beside { anchor, after: false },
+                            Rect::from_min_size(rect.min, vec2(quarter, rect.height())),
+                        );
+                    }
+                    if t > 0.75 {
+                        return (
+                            Target::Beside { anchor, after: true },
+                            Rect::from_min_max(pos2(rect.right() - quarter, rect.top()), rect.max),
+                        );
+                    }
+                    return (Target::Join { anchor, before: false }, rect);
+                }
                 Holder::Column(side, column) => {
                     let whole = laid
                         .columns
@@ -1950,7 +2215,9 @@ impl<P: DockPanel> DockLayout<P> {
             }
         }
         let center = laid.center;
-        if center.contains(at) {
+        // In the scrolling workspace the canvas is a row of its own that
+        // nothing tiles into or around: a palette let go on it floats.
+        if center.contains(at) && !laid.workspace {
             let band = 48.0;
             if at.x < center.left() + band {
                 return (
@@ -2113,35 +2380,56 @@ impl<P: DockPanel> DockLayout<P> {
     }
 
     /// Dragging columns' edges, the lines between groups and the bottom
-    /// row's top edge.
-    pub fn splitters(&mut self, ui: &mut Ui, laid: &Laid<P>, theme: &Theme) {
+    /// row's top edge. `salt` names the dock's owner: two docks drawn in
+    /// one frame must not share widget ids, or egui sees one widget
+    /// change layers.
+    pub fn splitters(&mut self, ui: &mut Ui, laid: &Laid<P>, theme: &Theme, salt: &str) {
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let lit = Stroke::new(2.0, theme.border_active);
         for (side, column, rect) in &laid.edges {
             let response = ui.interact(
                 *rect,
-                Id::unique(("sue-dock-edge", *side, *column)),
+                Id::unique(("sue-dock-edge", salt, *side, *column)),
                 Sense::drag(),
             );
-            if response.hovered() || response.dragged() {
-                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-                ui.painter().vline(rect.center().x, rect.y_range(), lit);
-            }
-            if response.drag_started()
-                && let (Some(point), Some(found)) = (pointer, self.columns(*side).get(*column))
-            {
-                self.drag = Some(Drag::Edge {
-                    side: *side,
-                    column: *column,
-                    from: point.x,
-                    width: found.width,
-                });
+            if laid.workspace {
+                if response.hovered() || response.dragged() {
+                    ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+                    ui.painter().hline(rect.x_range(), rect.center().y, lit);
+                }
+                if response.drag_started()
+                    && let (Some(point), Some(found)) = (pointer, self.columns(*side).get(*column))
+                {
+                    self.drag = Some(Drag::Edge {
+                        side: *side,
+                        column: *column,
+                        from: point.y,
+                        width: found.width,
+                        vertical: true,
+                    });
+                }
+            } else {
+                if response.hovered() || response.dragged() {
+                    ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+                    ui.painter().vline(rect.center().x, rect.y_range(), lit);
+                }
+                if response.drag_started()
+                    && let (Some(point), Some(found)) = (pointer, self.columns(*side).get(*column))
+                {
+                    self.drag = Some(Drag::Edge {
+                        side: *side,
+                        column: *column,
+                        from: point.x,
+                        width: found.width,
+                        vertical: false,
+                    });
+                }
             }
         }
         for split in &laid.splits {
             let response = ui.interact(
                 split.rect,
-                Id::unique(("sue-dock-split", split.holder, split.upper)),
+                Id::unique(("sue-dock-split", salt, split.holder, split.upper)),
                 Sense::drag(),
             );
             let across = split.holder.is_row();
@@ -2180,7 +2468,11 @@ impl<P: DockPanel> DockLayout<P> {
             let top = row.top();
             let rect =
                 Rect::from_x_y_ranges(row.x_range(), egui::Rangef::new(top - 3.0, top + 3.0));
-            let response = ui.interact(rect, Id::unique("sue-dock-bottom-edge"), Sense::drag());
+            let response = ui.interact(
+                rect,
+                Id::unique(("sue-dock-bottom-edge", salt)),
+                Sense::drag(),
+            );
             if response.hovered() || response.dragged() {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
                 ui.painter().hline(row.x_range(), top, lit);
@@ -2203,7 +2495,11 @@ impl<P: DockPanel> DockLayout<P> {
             let edge = row.bottom();
             let rect =
                 Rect::from_x_y_ranges(row.x_range(), egui::Rangef::new(edge - 3.0, edge + 3.0));
-            let response = ui.interact(rect, Id::unique("sue-dock-top-edge"), Sense::drag());
+            let response = ui.interact(
+                rect,
+                Id::unique(("sue-dock-top-edge", salt)),
+                Sense::drag(),
+            );
             if response.hovered() || response.dragged() {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
                 ui.painter().hline(row.x_range(), edge, lit);
@@ -2225,14 +2521,19 @@ impl<P: DockPanel> DockLayout<P> {
                     column,
                     from,
                     width,
+                    vertical,
                 }),
                 Some(point),
             ) if down => {
-                let delta = match side {
-                    Side::Left => point.x - from,
-                    Side::Right => from - point.x,
-                };
-                self.set_column_width(side, column, width + delta);
+                if vertical {
+                    self.set_row_height(side, column, width + point.y - from);
+                } else {
+                    let delta = match side {
+                        Side::Left => point.x - from,
+                        Side::Right => from - point.x,
+                    };
+                    self.set_column_width(side, column, width + delta);
+                }
             }
             (
                 Some(Drag::Split {
@@ -2340,6 +2641,70 @@ impl<P: DockPanel> DockLayout<P> {
             label,
             Color32::PLACEHOLDER,
         );
+    }
+}
+
+/// Turns the wheel over `body` into a scroll of a vertical strip (see
+/// [`DockLayout::layout_vertical_strip`]): `scroll_y` moves and stays within
+/// `0..=scroll_max`. The wheel is taken here, before anything under it
+/// sees it. Returns `true` when the strip moved, so the caller lays it out
+/// again.
+pub fn strip_wheel(ui: &Ui, body: Rect, scroll_y: &mut f32, scroll_max: f32) -> bool {
+    let hovered = ui
+        .input(|input| input.pointer.hover_pos())
+        .is_some_and(|point| body.contains(point));
+    if !hovered {
+        *scroll_y = (*scroll_y).clamp(0.0, scroll_max.max(0.0));
+        return false;
+    }
+    let delta = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
+    if delta == 0.0 {
+        return false;
+    }
+    *scroll_y = (*scroll_y - delta).clamp(0.0, scroll_max.max(0.0));
+    true
+}
+
+/// A thin, draggable scroll bar down the right of `body` for a vertical
+/// strip: the thumb is the visible fraction of the whole strip. Drawn
+/// only when there is something to scroll; `salt` keeps its id apart from
+/// other strips'.
+pub fn strip_scrollbar(
+    ui: &mut Ui,
+    body: Rect,
+    scroll_y: &mut f32,
+    scroll_max: f32,
+    theme: &Theme,
+    salt: &str,
+) {
+    if scroll_max <= 0.0 {
+        return;
+    }
+    let track = Rect::from_min_max(
+        pos2(body.right() - 7.0, body.top() + 4.0),
+        pos2(body.right() - 3.0, body.bottom() - 4.0),
+    );
+    let content = body.height() + scroll_max;
+    let thumb_height = (track.height() * body.height() / content).clamp(24.0, track.height());
+    let travel = (track.height() - thumb_height).max(0.0);
+    let thumb_top = track.top() + travel * (*scroll_y / scroll_max).clamp(0.0, 1.0);
+    let thumb = Rect::from_min_size(
+        pos2(track.left(), thumb_top),
+        vec2(track.width(), thumb_height),
+    );
+    ui.painter().rect_filled(track, 2.0, theme.void);
+    ui.painter().rect_filled(thumb, 2.0, theme.border_active);
+    let response = ui.interact(
+        track,
+        Id::unique(("sue-dock-scrollbar", salt)),
+        Sense::click_and_drag(),
+    );
+    if (response.dragged() || response.clicked())
+        && let Some(point) = ui.input(|input| input.pointer.interact_pos())
+    {
+        let fraction = ((point.y - track.top() - thumb_height * 0.5) / travel.max(1.0))
+            .clamp(0.0, 1.0);
+        *scroll_y = fraction * scroll_max;
     }
 }
 
@@ -2529,6 +2894,46 @@ mod tests {
         let laid = dock.layout(body(), &|pane| pane != Pane::Timeline, 0.0);
         assert!(laid.bottom.is_none());
         assert_eq!(laid.center.bottom(), 900.0);
+    }
+
+    #[test]
+    fn vertical_strip_reverses_right_columns_and_drop_edges() {
+        let mut dock = DockLayout::<Pane>::empty();
+        dock.right = vec![
+            Column::of(&[(Pane::History, 1.0)], 120.0),
+            Column::of(&[(Pane::Layers, 1.0)], 160.0),
+        ];
+        let laid = dock.layout_vertical_strip(body(), &all, 0.0);
+        let layers = laid.groups.iter().find(|group| group.active == Pane::Layers).unwrap();
+        let history = laid.groups.iter().find(|group| group.active == Pane::History).unwrap();
+        assert!(layers.rect.top() < history.rect.top(), "the innermost right row follows the canvas");
+
+        let (top, _) = dock.drop_at(
+            &laid,
+            pos2(layers.rect.center().x, layers.rect.top() + 1.0),
+            Pane::Color,
+        );
+        assert_eq!(
+            top,
+            Target::Column {
+                side: Side::Right,
+                beside: Some((Pane::Layers, true)),
+            },
+            "the upper lip inserts inward in the stored right-side order",
+        );
+        let (bottom, _) = dock.drop_at(
+            &laid,
+            pos2(layers.rect.center().x, layers.rect.bottom() - 1.0),
+            Pane::Color,
+        );
+        assert_eq!(
+            bottom,
+            Target::Column {
+                side: Side::Right,
+                beside: Some((Pane::Layers, false)),
+            },
+            "the lower lip inserts outward in the stored right-side order",
+        );
     }
 
     #[test]

@@ -439,8 +439,6 @@ own files are. A twin marked "yes" also has a `<name>.solid.svg`.
 | `palette-color-wheel` |  | A ring with a square in it and a solid knob on the ring: the wheel of hues, and the square that sets how light and how strong the color is. |
 | `palette-color-sliders` |  | Three level bars, each with a solid knob at its own place: the color sliders. |
 | `palette-color-set` |  | Three color cards fanned out from one rivet: a set of colors to pick from. |
-| `palette-intermediate` |  | A strip cut into three cells, the middle one solid: a color that lies between the colors on either side of it. |
-| `palette-approximate` |  | A square cut into three by three cells, the middle one solid: colors close to the current one. |
 | `palette-color-history` |  | An arrow pointing back to the left over a row of three color chips, the first one solid: the colors used before. |
 | `palette-navigator` |  | A frame with a smaller frame inside it, up and to the right: the part of the picture the view shows. |
 | `palette-sub-view` |  | A picture with a push pin through its top: a picture kept beside the canvas to look at. |

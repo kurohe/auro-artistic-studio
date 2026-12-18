@@ -149,7 +149,7 @@ impl SueApplet for SuePaint {
             RiceDeclaration::new(
                 crate::layout_style::KEY,
                 RiceParameter::EnumChoice {
-                    value: crate::layout_style::CLASSIC.to_owned(),
+                    value: crate::layout_style::SUE_PAINT.to_owned(),
                     options: crate::layout_style::STYLES
                         .iter()
                         .map(|style| style.id.to_owned())
@@ -683,8 +683,6 @@ impl SueApplet for SuePaint {
                     ("layer", 3) => Some(Palette::Cels),
                     ("navigator", 1) => Some(Palette::SubView),
                     ("color", 1) => Some(Palette::ColorSlider),
-                    ("color", 2) => Some(Palette::Intermediate),
-                    ("color", 3) => Some(Palette::Approximate),
                     _ => None,
                 };
                 if let Some(own) = own.filter(|_| self.sheet.is_none()) {

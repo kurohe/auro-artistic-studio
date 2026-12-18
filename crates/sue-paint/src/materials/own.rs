@@ -21,6 +21,9 @@ pub(crate) enum Art {
         aspect: f32,
         ink: fn(f32, f32, f32, f32) -> [f32; 2],
     },
+    /// A tile written as an SVG file, repeated over any size. The file is
+    /// drawn in black; its alpha is the ink.
+    Svg(&'static str),
     /// A frame border layer of this layout of [`crate::manga::LAYOUTS`].
     Frames(usize),
 }
@@ -34,39 +37,25 @@ use super::{BALLOON, EFFECT, PATTERN, TEMPLATE, TONE};
 /// Every one of Sue Paint's own materials. A name is saved data (the
 /// library keeps favorites by it), so it is never changed.
 pub(crate) static OWN: &[Own] = &[
-    // Screentones.
-    ("Dot 10%", TONE, Art::Tiled(|x, y| dots(x, y, 0.1, 8.0))),
-    ("Dot 20%", TONE, Art::Tiled(|x, y| dots(x, y, 0.2, 8.0))),
-    ("Dot 30%", TONE, Art::Tiled(|x, y| dots(x, y, 0.3, 8.0))),
-    ("Dot 50%", TONE, Art::Tiled(|x, y| dots(x, y, 0.5, 8.0))),
-    ("Lines 20%", TONE, Art::Tiled(|_, y| bar(y, 6.0, 1.2))),
+    // Screentones and patterns. The ones with a tile are SVG files in
+    // assets/tones/; the ones made of per-pixel randomness or a canvas-wide
+    // gradient stay formulas, because a tile cannot say them.
+    ("Dot 10%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-10.svg"))),
+    ("Dot 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-20.svg"))),
+    ("Dot 30%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-30.svg"))),
+    ("Dot 50%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-50.svg"))),
+    ("Lines 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-20.svg"))),
     ("Sand", TONE, Art::Tiled(|x, y| step(noise(x, y), 0.82))),
-    ("Dot 5%", TONE, Art::Tiled(|x, y| dots(x, y, 0.05, 8.0))),
-    ("Dot 40%", TONE, Art::Tiled(|x, y| dots(x, y, 0.4, 8.0))),
-    ("Dot 60%", TONE, Art::Tiled(|x, y| dots(x, y, 0.6, 8.0))),
-    ("Dot 70%", TONE, Art::Tiled(|x, y| dots(x, y, 0.7, 8.0))),
-    (
-        "Fine dot 20%",
-        TONE,
-        Art::Tiled(|x, y| dots(x, y, 0.2, 5.0)),
-    ),
-    (
-        "Coarse dot 20%",
-        TONE,
-        Art::Tiled(|x, y| dots(x, y, 0.2, 14.0)),
-    ),
-    ("Lines 10%", TONE, Art::Tiled(|_, y| bar(y, 8.0, 0.8))),
-    ("Lines 40%", TONE, Art::Tiled(|_, y| bar(y, 5.0, 2.0))),
-    (
-        "Diagonal lines 20%",
-        TONE,
-        Art::Tiled(|x, y| bar((x + y) * std::f32::consts::FRAC_1_SQRT_2, 6.0, 1.2)),
-    ),
-    (
-        "Upright lines 20%",
-        TONE,
-        Art::Tiled(|x, _| bar(x, 6.0, 1.2)),
-    ),
+    ("Dot 5%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-05.svg"))),
+    ("Dot 40%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-40.svg"))),
+    ("Dot 60%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-60.svg"))),
+    ("Dot 70%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-70.svg"))),
+    ("Fine dot 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-fine-20.svg"))),
+    ("Coarse dot 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-coarse-20.svg"))),
+    ("Lines 10%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-10.svg"))),
+    ("Lines 40%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-40.svg"))),
+    ("Diagonal lines 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-diagonal-20.svg"))),
+    ("Upright lines 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-upright-20.svg"))),
     ("Noise 30%", TONE, Art::Tiled(|x, y| step(noise(x, y), 0.7))),
     (
         "Dot gradation",
@@ -92,30 +81,21 @@ pub(crate) static OWN: &[Own] = &[
             },
         },
     ),
-    // Patterns.
-    ("Crosshatch", PATTERN, Art::Tiled(crosshatch)),
-    (
-        "Grid",
-        PATTERN,
-        Art::Tiled(|x, y| bar(x, 16.0, 1.0).max(bar(y, 16.0, 1.0))),
-    ),
-    ("Checker", PATTERN, Art::Tiled(checker)),
-    ("Bricks", PATTERN, Art::Tiled(bricks)),
-    ("Stripes", PATTERN, Art::Tiled(|x, y| bar(x + y, 12.0, 4.0))),
+    ("Crosshatch", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-crosshatch.svg"))),
+    ("Grid", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-grid.svg"))),
+    ("Checker", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-checker.svg"))),
+    ("Bricks", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-bricks.svg"))),
+    ("Stripes", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-stripes.svg"))),
     ("Speckles", PATTERN, Art::Tiled(|x, y| noise(x, y) * 0.6)),
-    ("Fine crosshatch", PATTERN, Art::Tiled(fine_crosshatch)),
-    ("Waves", PATTERN, Art::Tiled(waves)),
-    ("Scales", PATTERN, Art::Tiled(scales)),
-    ("Herringbone", PATTERN, Art::Tiled(herringbone)),
-    ("Diamonds", PATTERN, Art::Tiled(diamonds)),
-    (
-        "Polka dots",
-        PATTERN,
-        Art::Tiled(|x, y| dots(x, y, 0.25, 24.0)),
-    ),
+    ("Fine crosshatch", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-fine-crosshatch.svg"))),
+    ("Waves", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-waves.svg"))),
+    ("Scales", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-scales.svg"))),
+    ("Herringbone", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-herringbone.svg"))),
+    ("Diamonds", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-diamonds.svg"))),
+    ("Polka dots", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-polka-dots.svg"))),
     ("Wood grain", PATTERN, Art::Tiled(wood)),
-    ("Tiles", PATTERN, Art::Tiled(tiles)),
-    ("Basket weave", PATTERN, Art::Tiled(basket)),
+    ("Tiles", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-tiles.svg"))),
+    ("Basket weave", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-basket-weave.svg"))),
     // Effect lines: they cover the canvas.
     (
         "Focus lines",
@@ -269,75 +249,6 @@ fn hash1(n: i64) -> f32 {
     hash2(n as u32, (n >> 32) as u32 ^ 0x5bd1_e995)
 }
 
-fn crosshatch(x: f32, y: f32) -> f32 {
-    bar(x + y, 8.0 * std::f32::consts::SQRT_2, 1.0).max(bar(
-        x - y,
-        8.0 * std::f32::consts::SQRT_2,
-        1.0,
-    ))
-}
-
-fn fine_crosshatch(x: f32, y: f32) -> f32 {
-    bar(x + y, 5.0 * std::f32::consts::SQRT_2, 0.8).max(bar(
-        x - y,
-        5.0 * std::f32::consts::SQRT_2,
-        0.8,
-    ))
-}
-
-fn checker(x: f32, y: f32) -> f32 {
-    if ((x / 16.0).floor() + (y / 16.0).floor()).rem_euclid(2.0) < 1.0 {
-        1.0
-    } else {
-        0.0
-    }
-}
-
-fn bricks(x: f32, y: f32) -> f32 {
-    let row = (y / 12.0).floor();
-    let shift = if row.rem_euclid(2.0) < 1.0 { 0.0 } else { 12.0 };
-    bar(y, 12.0, 1.5).max(bar(x + shift, 24.0, 1.5))
-}
-
-fn waves(x: f32, y: f32) -> f32 {
-    let wave = (x / 24.0 * std::f32::consts::TAU).sin() * 3.0;
-    bar(y + wave, 10.0, 1.4)
-}
-
-/// Rows of half circles, each row shifted half a scale.
-fn scales(x: f32, y: f32) -> f32 {
-    let size = 16.0;
-    let row = (y / (size / 2.0)).floor();
-    let shift = if row.rem_euclid(2.0) < 1.0 {
-        0.0
-    } else {
-        size / 2.0
-    };
-    let cx = ((x + shift) / size).round() * size - shift;
-    let cy = (row + 1.0) * (size / 2.0);
-    let away = (x - cx).hypot(y - cy);
-    (0.7 - (away - size / 2.0).abs()).clamp(0.0, 1.0)
-}
-
-fn herringbone(x: f32, y: f32) -> f32 {
-    let column = (x / 12.0).floor();
-    let slope = if column.rem_euclid(2.0) < 1.0 {
-        1.0
-    } else {
-        -1.0
-    };
-    let line = bar(y + slope * x, 8.0, 1.2);
-    line.max(bar(x, 12.0, 1.0))
-}
-
-fn diamonds(x: f32, y: f32) -> f32 {
-    let (u, v) = (
-        (x + y).rem_euclid(20.0) - 10.0,
-        (x - y).rem_euclid(20.0) - 10.0,
-    );
-    if u.abs() + v.abs() < 7.0 { 1.0 } else { 0.0 }
-}
-
 /// Wavy rings round a far centre, like the grain of a plank.
 fn wood(x: f32, y: f32) -> f32 {
     let wobble = (y / 37.0).sin() * 6.0 + (y / 11.0).sin() * 1.5;
@@ -345,26 +256,6 @@ fn wood(x: f32, y: f32) -> f32 {
     let at = ring - ring.floor();
     let width = 0.12 + 0.1 * hash1(ring.floor() as i64);
     if at < width { 1.0 } else { 0.0 }
-}
-
-fn tiles(x: f32, y: f32) -> f32 {
-    let line = bar(x, 20.0, 1.2).max(bar(y, 20.0, 1.2));
-    // A small square at every crossing.
-    let (dx, dy) = (
-        (x.rem_euclid(20.0) - 10.0).abs(),
-        (y.rem_euclid(20.0) - 10.0).abs(),
-    );
-    line.max(if dx > 7.5 && dy > 7.5 { 1.0 } else { 0.0 })
-}
-
-/// Squares of three lines, upright and lying in turn.
-fn basket(x: f32, y: f32) -> f32 {
-    let size = 18.0;
-    let (cx, cy) = ((x / size).floor(), (y / size).floor());
-    let across = (cx + cy).rem_euclid(2.0) < 1.0;
-    let t = if across { y } else { x };
-    let border = bar(x, size, 0.9).max(bar(y, size, 0.9));
-    bar(t, size / 3.0, 1.2).max(border)
 }
 
 // Drawn whole: shapes by their signed distance (inside below zero).

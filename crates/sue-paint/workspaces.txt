@@ -16,8 +16,6 @@ icon item_bank
 icon info
 icon quick_access
 close color_history
-close intermediate_color
-close approximate_color
 panels 1111110110
 menus 1
 style classic
@@ -107,8 +105,6 @@ icon item_bank
 icon info
 icon quick_access
 close color_history
-close intermediate_color
-close approximate_color
 panels 1111110111
 menus 1
 style classic

@@ -20,7 +20,6 @@ sue-paint.workspace = true
 sue-pkg.workspace = true
 sue-platform.workspace = true
 sue-rice.workspace = true
-sue-type.workspace = true
 sue-wm.workspace = true
 
 [lints]

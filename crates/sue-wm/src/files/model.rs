@@ -169,10 +169,52 @@ pub fn items(work: &WorkList, studios: &[Studio<'_>]) -> Vec<Item> {
     items
 }
 
+/// The name a tag is typed and matched as: lower case, with spaces as
+/// underscores, so a label of several words is one tag.
+#[must_use]
+pub fn tag_key(name: &str) -> String {
+    name.trim().to_lowercase().replace(' ', "_")
+}
+
+/// The labels `item` wears: its tags.
+#[must_use]
+pub fn tags_of(item: &Item, work: &WorkList) -> Vec<String> {
+    work.labels()
+        .iter()
+        .filter(|label| work.has_label(&item.path, label))
+        .cloned()
+        .collect()
+}
+
+/// Whether `item` wears `tag` (a name from [`tag_key`]): one of the built-in
+/// tags (favorite, and the kind of work), or a label it has.
+fn wears(item: &Item, work: &WorkList, tag: &str) -> bool {
+    match tag {
+        "favorite" => item.favorite,
+        "picture" => item.kind == Type::Picture,
+        "project" => item.kind == Type::Project,
+        "unsaved" => item.kind == Type::Unsaved,
+        _ => work
+            .labels()
+            .iter()
+            .any(|label| tag_key(label) == tag && work.has_label(&item.path, label)),
+    }
+}
+
 /// The projects `state` shows, in its order.
 #[must_use]
 pub fn shown(items: &[Item], state: &ProjectsState, work: &WorkList) -> Vec<Item> {
-    let needle = state.search.trim().to_lowercase();
+    // The search is a list of tags: a word is a tag the project must wear,
+    // and `-word` leaves out the projects that wear it.
+    let terms: Vec<(bool, String)> = state
+        .search
+        .split_whitespace()
+        .map(|word| match word.strip_prefix('-') {
+            Some(rest) => (true, tag_key(rest)),
+            None => (false, tag_key(word)),
+        })
+        .filter(|(_, tag)| !tag.is_empty())
+        .collect();
     let mut shown: Vec<Item> = items
         .iter()
         .filter(|item| match &state.shelf {
@@ -188,17 +230,134 @@ pub fn shown(items: &[Item], state: &ProjectsState, work: &WorkList) -> Vec<Item
                     .as_ref()
                     .is_some_and(|studio| state.studios.contains(studio))
         })
-        .filter(|item| needle.is_empty() || item.title.to_lowercase().contains(&needle))
+        .filter(|item| {
+            terms
+                .iter()
+                .all(|(exclude, tag)| wears(item, work, tag) != *exclude)
+        })
         .cloned()
         .collect();
     match state.sort {
         1 => shown.sort_by_cached_key(|item| item.title.to_lowercase()),
+        // Arranged by hand: the order the person dragged them into; work
+        // that is not in it yet (new work) comes first, newest first.
+        2 => shown.sort_by_key(|item| {
+            let place = state.order.iter().position(|key| *key == item.key);
+            (place.map_or(0, |place| place + 1), std::cmp::Reverse(item.when))
+        }),
         _ => shown.sort_by_key(|item| std::cmp::Reverse(item.when)),
     }
-    if state.reversed {
+    // The order a person arranged is the order; turning it around is for
+    // the sorts.
+    if state.reversed && state.sort != ARRANGED {
         shown.reverse();
     }
     shown
+}
+
+/// The sort that follows [`ProjectsState::order`]: set by dragging a
+/// card to another place.
+pub const ARRANGED: usize = 2;
+
+/// Moves the card at `from` of `shown` (what the browser shows, in its
+/// order) to the place of the card at `to`, and keeps the result as the
+/// arranged order, which the browser then follows. Work the filters hide
+/// keeps its place among the rest.
+pub fn arrange(state: &mut ProjectsState, all: &[Item], shown: &[Item], from: usize, to: usize) {
+    if from == to || from >= shown.len() || to >= shown.len() {
+        return;
+    }
+    let mut keys: Vec<ProjectKey> = shown.iter().map(|item| item.key.clone()).collect();
+    let held = keys.remove(from);
+    keys.insert(to, held);
+    let mut base: Vec<ProjectKey> = if state.sort == ARRANGED {
+        // The order as the browser shows it: work not in it yet first.
+        let mut base: Vec<ProjectKey> = all
+            .iter()
+            .map(|item| item.key.clone())
+            .filter(|key| !state.order.contains(key))
+            .collect();
+        base.extend(
+            state
+                .order
+                .iter()
+                .filter(|key| all.iter().any(|item| item.key == **key))
+                .cloned(),
+        );
+        base
+    } else {
+        // Coming from a sort: what shows now, then what the filters hide.
+        let mut base: Vec<ProjectKey> = shown.iter().map(|item| item.key.clone()).collect();
+        let hidden: Vec<ProjectKey> = all
+            .iter()
+            .map(|item| item.key.clone())
+            .filter(|key| !base.contains(key))
+            .collect();
+        base.extend(hidden);
+        base
+    };
+    let slots: Vec<usize> = base
+        .iter()
+        .enumerate()
+        .filter(|(_, key)| shown.iter().any(|item| item.key == **key))
+        .map(|(slot, _)| slot)
+        .collect();
+    for (slot, key) in slots.into_iter().zip(keys) {
+        base[slot] = key;
+    }
+    state.order = base;
+    state.sort = ARRANGED;
+    state.reversed = false;
+}
+
+/// The arranged order as text, to keep between runs: a first line that
+/// says whether the browser follows it, then a line per project
+/// (`f` and its path, or `k` and the kept work's id).
+#[must_use]
+pub fn order_text(state: &ProjectsState) -> String {
+    let mut text = String::from(if state.sort == ARRANGED {
+        "arranged"
+    } else {
+        "sorted"
+    });
+    for key in &state.order {
+        text.push('\n');
+        match key {
+            ProjectKey::File(path) => {
+                text.push('f');
+                text.push_str(&path.display().to_string());
+            }
+            ProjectKey::Kept(id) => {
+                text.push('k');
+                text.push_str(id);
+            }
+        }
+    }
+    text
+}
+
+/// Reads what [`order_text`] wrote into `state`; text that is empty or
+/// not understood changes nothing.
+pub fn read_order(state: &mut ProjectsState, text: &str) {
+    let mut lines = text.lines();
+    let arranged = match lines.next() {
+        Some("arranged") => true,
+        Some("sorted") => false,
+        _ => return,
+    };
+    state.order = lines
+        .filter_map(|line| {
+            let (kind, rest) = line.split_at_checked(1)?;
+            match kind {
+                "f" => Some(ProjectKey::File(std::path::PathBuf::from(rest))),
+                "k" => Some(ProjectKey::Kept(rest.to_owned())),
+                _ => None,
+            }
+        })
+        .collect();
+    if arranged && !state.order.is_empty() {
+        state.sort = ARRANGED;
+    }
 }
 
 /// The browser's state.
@@ -206,10 +365,15 @@ pub fn shown(items: &[Item], state: &ProjectsState, work: &WorkList) -> Vec<Item
 pub struct ProjectsState {
     /// Which projects show.
     pub shelf: Shelf,
-    /// What the names must hold.
+    /// The tags the projects must wear: a word is a tag, `-word` leaves out
+    /// the projects that wear it.
     pub search: String,
-    /// 0 by date modified (newest first), 1 by name.
+    /// 0 by date modified (newest first), 1 by name, 2 as arranged by
+    /// hand ([`Self::order`]).
     pub sort: usize,
+    /// The projects in the order a person dragged them into, first to
+    /// last.
+    pub order: Vec<ProjectKey>,
     /// The order is turned around.
     pub reversed: bool,
     /// How the cards lie.
@@ -349,8 +513,8 @@ mod tests {
         state.types.insert(Type::Unsaved as u8);
         assert_eq!(titles(&shown(&all, &state, &work)), ["Sketch"]);
         state.types.clear();
-        state.search = "CO".to_owned();
-        assert_eq!(titles(&shown(&all, &state, &work)), ["Comic"]);
+        state.search = "favorite".to_owned();
+        assert_eq!(titles(&shown(&all, &state, &work)), ["cat"]);
         let _ = sue_platform::fs::remove_dir_all(&root);
     }
 
@@ -417,5 +581,94 @@ mod tests {
         state.types.insert(Type::Picture as u8);
         assert_eq!(titles(&shown(&all, &state, &work)), ["cat"]);
         let _ = sue_platform::fs::remove_dir_all(&root);
+    }
+
+    fn card(name: &str, when: u64) -> Item {
+        Item {
+            key: ProjectKey::File(PathBuf::from(name)),
+            path: PathBuf::from(name),
+            title: name.to_owned(),
+            when,
+            kind: Type::Project,
+            favorite: false,
+            studio: None,
+        }
+    }
+
+    fn order_of(items: &[Item], state: &ProjectsState) -> Vec<String> {
+        let work = WorkList::open(temp("arrange-work"));
+        titles(&shown(items, state, &work))
+    }
+
+    #[test]
+    fn a_dragged_project_keeps_its_place_and_new_work_comes_first() {
+        let all = vec![card("a", 40), card("b", 30), card("c", 20), card("d", 10)];
+        let mut state = ProjectsState::default();
+        let work = WorkList::open(temp("arrange-first"));
+        let now = shown(&all, &state, &work);
+        assert_eq!(titles(&now), ["a", "b", "c", "d"]);
+
+        // d to the first place, then a to the third: what is arranged stays.
+        arrange(&mut state, &all, &now, 3, 0);
+        assert_eq!(state.sort, ARRANGED);
+        assert_eq!(order_of(&all, &state), ["d", "a", "b", "c"]);
+        let now = shown(&all, &state, &work);
+        arrange(&mut state, &all, &now, 1, 2);
+        assert_eq!(order_of(&all, &state), ["d", "b", "a", "c"]);
+
+        // Turning the order around is for the sorts, not for this.
+        state.reversed = true;
+        assert_eq!(order_of(&all, &state), ["d", "b", "a", "c"]);
+        state.reversed = false;
+
+        // Work Sue has not seen arranged comes first, newest first.
+        let mut more = all.clone();
+        more.push(card("e", 90));
+        assert_eq!(order_of(&more, &state), ["e", "d", "b", "a", "c"]);
+    }
+
+    #[test]
+    fn moving_among_filtered_projects_leaves_the_hidden_ones_where_they_were() {
+        let all = vec![card("a", 40), card("b", 30), card("c", 20), card("d", 10)];
+        let mut state = ProjectsState::default();
+        let work = WorkList::open(temp("arrange-hidden"));
+        let now = shown(&all, &state, &work);
+        arrange(&mut state, &all, &now, 3, 0);
+        assert_eq!(order_of(&all, &state), ["d", "a", "b", "c"]);
+        // Only a, c and d show; d goes to the end of those three.
+        let visible: Vec<Item> = shown(&all, &state, &work)
+            .into_iter()
+            .filter(|item| item.title != "b")
+            .collect();
+        arrange(&mut state, &all, &visible, 0, 2);
+        assert_eq!(order_of(&all, &state), ["a", "c", "b", "d"]);
+    }
+
+    #[test]
+    fn the_arranged_order_is_kept_as_text_and_read_back() {
+        let mut state = ProjectsState {
+            sort: ARRANGED,
+            order: vec![
+                ProjectKey::File(PathBuf::from("/work/Comic.sue")),
+                ProjectKey::Kept("k-17".to_owned()),
+            ],
+            ..ProjectsState::default()
+        };
+        let text = order_text(&state);
+        let mut back = ProjectsState::default();
+        read_order(&mut back, &text);
+        assert_eq!(back.order, state.order);
+        assert_eq!(back.sort, ARRANGED);
+        // Not following it any more, still kept.
+        state.sort = 1;
+        let mut later = ProjectsState::default();
+        read_order(&mut later, &order_text(&state));
+        assert_eq!(later.order, state.order);
+        assert_eq!(later.sort, 0);
+        // Nothing, or nonsense, changes nothing.
+        let mut same = ProjectsState::default();
+        read_order(&mut same, "");
+        read_order(&mut same, "scrambled\nfx");
+        assert!(same.order.is_empty());
     }
 }

@@ -1,10 +1,9 @@
-//! The color palettes: the wheel, the sliders, intermediate and
-//! approximate colors. Every control is one of `sue_wm::ui`'s, so each
+//! The color palettes: the wheel and the sliders. Every control is one of `sue_wm::ui`'s, so each
 //! takes the keyboard, shows its focus ring and names itself.
 
-use egui::{CornerRadius, Id, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Id, Rect, Ui, UiBuilder};
 use sue_wm::Theme;
-use sue_wm::ui::{self, Density, Radius, Space};
+use sue_wm::ui::{self, Density, Space};
 
 use crate::color::{self, Hsv};
 use crate::colorsets::SliderMode;
@@ -69,266 +68,15 @@ impl SuePaint {
                 true,
                 Some(Palette::ColorSlider),
             ),
-            (
-                tr!("intermediate-color"),
-                Palette::Intermediate.symbol(),
-                true,
-                Some(Palette::Intermediate),
-            ),
-            (
-                tr!("approximate-color"),
-                Palette::Approximate.symbol(),
-                true,
-                Some(Palette::Approximate),
-            ),
         ];
         let (body, tab) = self.torn_header(ui, rect, &tabs, self.color_tab, theme);
         self.color_tab = tab;
-        let body = body.shrink(theme.space(Space::S4));
         match self.color_tab {
             0 => self.color_wheel(ui, body, theme),
-            2 => self.intermediate_colors(ui, body, theme),
-            3 => self.approximate_colors(ui, body, theme),
             _ => {
-                let mut inner = child(ui, body, "color-sliders");
+                let mut inner = child(ui, body.shrink(theme.space(Space::S4)), "color-sliders");
                 self.color_sliders(&mut inner, theme);
             }
-        }
-    }
-
-    /// A grid of `colors(column, row)`, `columns` by `rows` in `area`; a
-    /// click picks a color. The cell picked, if any.
-    fn color_grid(
-        ui: &mut Ui,
-        area: Rect,
-        (columns, rows): (u32, u32),
-        id: &str,
-        theme: &Theme,
-        colors: impl Fn(u32, u32) -> [u8; 3],
-    ) -> Option<[u8; 3]> {
-        let cell = vec2(area.width() / columns as f32, area.height() / rows as f32);
-        let gap = theme.hairline().width / 2.0;
-        for row in 0..rows {
-            for column in 0..columns {
-                let [r, g, b] = colors(column, row);
-                let rect = Rect::from_min_size(
-                    area.min + vec2(column as f32 * cell.x, row as f32 * cell.y),
-                    cell,
-                );
-                ui.painter().rect_filled(
-                    rect.shrink(gap),
-                    CornerRadius::ZERO,
-                    egui::Color32::from_rgb(r, g, b),
-                );
-            }
-        }
-        let response = ui.interact(
-            area,
-            Id::unique(("sue-paint-color-grid", id)),
-            Sense::click(),
-        );
-        ui::focus_ring(ui, &response, theme.radius(Radius::Xs), theme);
-        let name = match id {
-            "intermediate" => tr!("intermediate-color"),
-            _ => tr!("approximate-color"),
-        };
-        let response = ui::tooltip(
-            response,
-            &ui::Tip::new(&name).help(&tr!("click-a-color-to-draw-with-it")),
-            theme,
-        );
-        let at = response
-            .interact_pointer_pos()
-            .filter(|_| response.clicked())?;
-        let column = (((at.x - area.left()) / cell.x) as u32).min(columns - 1);
-        let row = (((at.y - area.top()) / cell.y) as u32).min(rows - 1);
-        Some(colors(column, row))
-    }
-
-    /// Clip Studio Paint's Intermediate Color palette: the colors between
-    /// four corners; a click on a corner sets it to the drawing color.
-    pub(super) fn intermediate_colors(&mut self, ui: &mut Ui, body: Rect, theme: &Theme) {
-        let (corners, steps) = self.intermediate;
-        let steps = steps.clamp(2, 24);
-        let density = Density::of(ui);
-        let corner = density.icon();
-        let gap = theme.space(Space::S2);
-        let footer = density.control_height() + theme.space(Space::S4);
-        let side = (body.width() - corner * 2.0)
-            .min(body.height() - corner * 2.0 - footer)
-            .max(corner * 2.0);
-        let area = Rect::from_min_size(
-            pos2(body.center().x - side / 2.0, body.top() + corner),
-            vec2(side, side),
-        );
-        let mix = |a: [u8; 3], b: [u8; 3], t: f32| {
-            [0, 1, 2].map(|channel| {
-                (f32::from(a[channel]) + (f32::from(b[channel]) - f32::from(a[channel])) * t)
-                    .round() as u8
-            })
-        };
-        let picked = Self::color_grid(
-            ui,
-            area,
-            (steps, steps),
-            "intermediate",
-            theme,
-            |column, row| {
-                let (u, v) = (
-                    column as f32 / (steps - 1) as f32,
-                    row as f32 / (steps - 1) as f32,
-                );
-                mix(
-                    mix(corners[0], corners[1], u),
-                    mix(corners[2], corners[3], u),
-                    v,
-                )
-            },
-        );
-        if let Some(rgb) = picked {
-            self.set_drawing_color(rgb);
-            self.transparent = false;
-        }
-        // The corners: click one to give it the drawing color.
-        let drawing = self.drawing_color();
-        let names = [
-            tr!("corner-top-left"),
-            tr!("corner-top-right"),
-            tr!("corner-bottom-left"),
-            tr!("corner-bottom-right"),
-        ];
-        for (index, at) in [
-            area.left_top() - vec2(corner, corner),
-            pos2(area.right(), area.top() - corner),
-            pos2(area.left() - corner, area.bottom()),
-            area.right_bottom(),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let rect = Rect::from_min_size(at, vec2(corner, corner)).shrink(gap / 2.0);
-            let [r, g, b] = corners[index];
-            sue_wm::swatch(ui, rect, [r, g, b, u8::MAX], theme);
-            let response = ui.interact(
-                rect,
-                Id::unique(("sue-paint-intermediate-corner", index)),
-                Sense::click(),
-            );
-            ui::focus_ring(ui, &response, theme.radius(Radius::Xs), theme);
-            let response = ui::tooltip(
-                response,
-                &ui::Tip::new(&names[index]).help(&tr!("set-to-the-drawing-color")),
-                theme,
-            );
-            if response.clicked() {
-                self.intermediate.0[index] = drawing;
-            }
-        }
-        let mut steps = self.intermediate.1 as f32;
-        let mut inner = child(
-            ui,
-            Rect::from_min_max(
-                pos2(body.left(), area.bottom() + corner + theme.space(Space::S2)),
-                body.max,
-            ),
-            "intermediate-steps",
-        );
-        if slider_row(
-            &mut inner,
-            "intermediate-steps",
-            &tr!("steps-2"),
-            &mut steps,
-            2.0..=24.0,
-            "",
-            &[],
-            theme,
-        ) {
-            self.intermediate.1 = steps.round() as u32;
-        }
-    }
-
-    /// Clip Studio Paint's Approximate Color palette: colors near the
-    /// drawing color, changing one way across and another down.
-    pub(super) fn approximate_colors(&mut self, ui: &mut Ui, body: Rect, theme: &Theme) {
-        let (across, down, reach) = self.approximate;
-        let base = Hsv::from_rgb(color::unit(self.drawing_color()));
-        let steps = 9_u32;
-        let density = Density::of(ui);
-        let footer = density.control_height() * 2.0 + theme.space(Space::S5);
-        let side = body
-            .width()
-            .min(body.height() - footer)
-            .max(density.control_height() * 2.0);
-        let area = Rect::from_min_size(
-            pos2(body.center().x - side / 2.0, body.top()),
-            vec2(side, side),
-        );
-        let shift = |hsv: Hsv, axis: u8, t: f32| {
-            let mut hsv = hsv;
-            match axis {
-                0 => hsv.h = (hsv.h + t * reach * 180.0).rem_euclid(360.0),
-                1 => hsv.s = (hsv.s + t * reach).clamp(0.0, 1.0),
-                _ => hsv.v = (hsv.v - t * reach).clamp(0.0, 1.0),
-            }
-            hsv
-        };
-        let picked = Self::color_grid(
-            ui,
-            area,
-            (steps, steps),
-            "approximate",
-            theme,
-            |column, row| {
-                let (u, v) = (
-                    column as f32 / (steps - 1) as f32 * 2.0 - 1.0,
-                    row as f32 / (steps - 1) as f32 * 2.0 - 1.0,
-                );
-                color::bytes(shift(shift(base, across, u), down, v).to_rgb())
-            },
-        );
-        if let Some(rgb) = picked {
-            self.set_drawing_color(rgb);
-            self.transparent = false;
-        }
-        let mut inner = child(
-            ui,
-            Rect::from_min_max(
-                pos2(body.left(), area.bottom() + theme.space(Space::S3)),
-                body.max,
-            ),
-            "approximate-axes",
-        );
-        let names = [tr!("hue"), tr!("saturation"), tr!("brightness")];
-        inner.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme.space(Space::S2);
-            let half = (ui.available_width() - theme.space(Space::S2)) / 2.0;
-            for (salt, label, axis) in [
-                ("across", tr!("across"), &mut self.approximate.0),
-                ("down", tr!("down"), &mut self.approximate.1),
-            ] {
-                let mut chosen = usize::from((*axis).min(2));
-                let response = ui::dropdown(("sue-paint-approximate", salt), &mut chosen, &names)
-                    .label(&label)
-                    .width(half)
-                    .show(ui, theme);
-                let response = ui::tooltip(response, &ui::Tip::new(&label), theme);
-                if response.changed() {
-                    *axis = u8::try_from(chosen).unwrap_or(0);
-                }
-            }
-        });
-        let mut spread = reach * 100.0;
-        if slider_row(
-            &mut inner,
-            "approximate-range",
-            &tr!("range"),
-            &mut spread,
-            5.0..=100.0,
-            "%",
-            &[],
-            theme,
-        ) {
-            self.approximate.2 = spread / 100.0;
         }
     }
 
@@ -336,15 +84,8 @@ impl SuePaint {
     /// allows. The main and sub colors live in the tool strip and the
     /// numbers in the Color Slider palette, so neither is repeated here.
     fn color_wheel(&mut self, ui: &mut Ui, body: Rect, _theme: &Theme) {
-        // The ring shapes are round, as large as the palette allows; the
-        // square with a hue band stretches over all of it.
-        let stretched = sue_wm::wheel_shape(ui.ctx()) == sue_wm::WheelShape::Band;
-        let side = body.width().min(body.height());
-        let size = if stretched {
-            body.size()
-        } else {
-            vec2(side, side)
-        };
+        // The square with its hue bar fills the whole palette, no padding.
+        let size = body.size();
         let area = Rect::from_center_size(body.center(), size);
         // Sue's own color wheel, the one every color control shares.
         let [r, g, b] = self.drawing_color();

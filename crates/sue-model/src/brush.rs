@@ -841,6 +841,17 @@ impl BrushPreset {
             .map(|(_, bytes)| bytes.as_slice())
     }
 
+    /// Sets the bytes kept under the unknown key `key`, replacing what
+    /// is there: a key is never kept twice.
+    pub fn set_extra(&mut self, key: &str, bytes: impl AsRef<[u8]>) {
+        let bytes = bytes.as_ref().to_vec();
+        if let Some(slot) = self.extra.iter_mut().find(|(known, _)| known == key) {
+            slot.1 = bytes;
+        } else {
+            self.extra.push((key.to_owned(), bytes));
+        }
+    }
+
     /// The preset as bytes: [`Self::FORMAT`], then every field as a key
     /// and its bytes. The same preset always gives the same bytes, so
     /// their hash names it.
@@ -1789,5 +1800,21 @@ mod tests {
         let mut out = Writer::new();
         newer.encode(&mut out);
         assert_eq!(out.as_bytes(), &[9, 9, 9]);
+    }
+}
+
+#[cfg(test)]
+mod set_extra_tests {
+    use super::*;
+
+    #[test]
+    fn a_tagged_field_is_replaced_never_doubled() {
+        let mut preset = BrushPreset::new("Pen");
+        preset.set_extra("sue_paint.snapping", [1]);
+        preset.set_extra("sue_paint.snapping", vec![0]);
+        preset.set_extra("sue_paint.gap", &b"wide"[..]);
+        assert_eq!(preset.extra("sue_paint.snapping"), Some(&[0][..]));
+        assert_eq!(preset.extra("sue_paint.gap"), Some(&b"wide"[..]));
+        assert_eq!(preset.extra.len(), 2);
     }
 }

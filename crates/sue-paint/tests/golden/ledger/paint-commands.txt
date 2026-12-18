@@ -358,7 +358,6 @@ view.tone_area
 view.transform_launcher
 view.zoom_in
 view.zoom_out
-window.approximate
 window.auto_actions
 window.brush_grid
 window.brush_size
@@ -377,7 +376,6 @@ window.interface.auto
 window.interface.desktop
 window.interface.phone
 window.interface.tablet
-window.intermediate
 window.item_bank
 window.layer
 window.layer_property

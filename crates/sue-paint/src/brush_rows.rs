@@ -102,15 +102,6 @@ pub(crate) fn preset_rows_of(sub: &SubTool) -> PresetRows {
     })
 }
 
-/// Sets tagged field `key` of `preset`.
-fn put(preset: &mut BrushPreset, key: &str, bytes: Vec<u8>) {
-    if let Some(slot) = preset.extra.iter_mut().find(|(known, _)| known == key) {
-        slot.1 = bytes;
-    } else {
-        preset.extra.push((key.to_owned(), bytes));
-    }
-}
-
 fn text<'p>(preset: &'p BrushPreset, key: &str) -> Option<&'p str> {
     preset
         .extra(key)
@@ -135,9 +126,9 @@ pub(crate) fn to_preset(sub: &SubTool) -> Option<BrushPreset> {
     }
     preset.name.clone_from(&sub.name);
     preset.id.clear();
-    put(&mut preset, field::TIP, sub.tip.to_text().into_bytes());
-    put(&mut preset, field::TIPS, names.join("\n").into_bytes());
-    put(&mut preset, field::MODE, vec![sub.mode]);
+    preset.set_extra(field::TIP, sub.tip.to_text().into_bytes());
+    preset.set_extra(field::TIPS, names.join("\n").into_bytes());
+    preset.set_extra(field::MODE, vec![sub.mode]);
     sub.brush_rows.write_to(&mut preset);
     Some(preset)
 }

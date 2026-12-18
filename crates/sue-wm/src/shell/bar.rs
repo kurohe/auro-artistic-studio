@@ -28,7 +28,7 @@ impl Shell {
         painter.rect_filled(layout.bar, 0.0, theme.panel);
         painter.hline(layout.bar.x_range(), layout.bar.bottom(), theme.hairline());
 
-        // The Sue button: Sue's silhouette ("Sue" without a GPU).
+        // The Sue button: the Home icon.
         let button = layout.sue_button;
         let response = root
             .interact(button, Id::unique("sue-button"), Sense::click())
@@ -43,15 +43,7 @@ impl Shell {
             );
         }
         let mark = Rect::from_center_size(face.center(), Vec2::splat(face.height() - 4.0));
-        if !crate::brand::mark(&painter, &mut *io.textures, mark, theme.text) {
-            painter.text(
-                face.center(),
-                Align2::CENTER_CENTER,
-                "Sue",
-                theme.font(theme.small_size + 0.5),
-                theme.text,
-            );
-        }
+        crate::icons::paint(&painter, mark, Icon::Home, theme.text);
         if response.clicked() && !open {
             self.build_sue_menu(io);
             if let Some(palette) = self.palette.as_mut() {

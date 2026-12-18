@@ -101,7 +101,7 @@ fn small(painter: &Painter, place: Rect, theme: &Theme, icon: Icon) {
 
 /// One icon in full.
 fn card(painter: &Painter, place: Rect, theme: &Theme, icon: Icon) {
-    let radius = CornerRadius::same(10);
+    let radius = CornerRadius::ZERO;
     painter.rect_filled(place, radius, theme.panel);
     painter.rect_stroke(place, radius, theme.hairline(), StrokeKind::Inside);
     let pad = 16.0;
@@ -170,7 +170,7 @@ fn card(painter: &Painter, place: Rect, theme: &Theme, icon: Icon) {
                 pos2(column + index as f32 * (button + 8.0), top),
                 vec2(button, button),
             );
-            painter.rect_filled(at, CornerRadius::same(6), fill);
+            painter.rect_filled(at, CornerRadius::ZERO, fill);
             let style = if index == 2 {
                 IconStyle::Solid
             } else {

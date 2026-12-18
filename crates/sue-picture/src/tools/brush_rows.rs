@@ -134,15 +134,6 @@ fn flag(on: bool) -> Vec<u8> {
     vec![u8::from(on)]
 }
 
-/// Sets tagged field `key` of `preset` to `bytes`.
-fn put(preset: &mut BrushPreset, key: &str, bytes: Vec<u8>) {
-    if let Some(slot) = preset.extra.iter_mut().find(|(known, _)| known == key) {
-        slot.1 = bytes;
-    } else {
-        preset.extra.push((key.to_owned(), bytes));
-    }
-}
-
 /// The flag `key` of `preset`, `or` when it has none.
 fn flag_of(preset: &BrushPreset, key: &str, or: bool) -> bool {
     preset
@@ -196,14 +187,14 @@ impl PresetRows {
         }
         let thickness = self.thickness.clamp(0.01, 1.0);
         preset.set(param::ASPECT, thickness);
-        put(preset, field::VERTICAL, flag(self.vertical));
+        preset.set_extra(field::VERTICAL, flag(self.vertical));
         if self.vertical && thickness < 1.0 {
             // Narrow across: the same low tip turned a quarter.
             let angle = preset.value(param::ANGLE).unwrap_or(0.0);
             preset.set(param::ANGLE, angle + 90.0);
         }
         preset.set(param::DENSITY, self.density.clamp(0.0, 1.0));
-        put(preset, field::GAP, self.gap.name().as_bytes().to_vec());
+        preset.set_extra(field::GAP, self.gap.name().as_bytes().to_vec());
         match self.gap {
             Gap::Fixed => {
                 preset.spacing = Spacing::Fixed;
@@ -297,15 +288,15 @@ impl BrushRows {
     /// Writes the settings that are not the preset's own into `preset`
     /// as tagged fields.
     pub fn write_to(&self, preset: &mut BrushPreset) {
-        put(preset, field::SNAPPING, flag(self.snapping));
-        put(preset, field::BY_SPEED, flag(self.correction_by_speed));
-        put(preset, field::BY_SCALE, flag(self.correction_by_scale));
-        put(preset, field::BEZIER, flag(self.bezier));
+        preset.set_extra(field::SNAPPING, flag(self.snapping));
+        preset.set_extra(field::BY_SPEED, flag(self.correction_by_speed));
+        preset.set_extra(field::BY_SCALE, flag(self.correction_by_scale));
+        preset.set_extra(field::BEZIER, flag(self.bezier));
         let overflow = self
             .overflow
             .map(|o| format!("{} {}", o.tolerance, o.scaling))
             .unwrap_or_default();
-        put(preset, field::OVERFLOW, overflow.into_bytes());
+        preset.set_extra(field::OVERFLOW, overflow.into_bytes());
     }
 
     /// The settings `preset` keeps ([`Self::write_to`]); what it does not

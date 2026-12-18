@@ -230,7 +230,6 @@ const WINDOW_PALETTES: [&[(&str, Palette)]; 5] = [
         ("window.tool", Palette::Tools),
         ("window.sub_tool", Palette::SubTool),
         ("window.tool_property", Palette::ToolProperty),
-        ("window.brush_grid", Palette::BrushGrid),
         ("window.brush_size", Palette::BrushSize),
         ("window.sub_tool_detail", Palette::SubToolDetail),
     ],
@@ -238,8 +237,6 @@ const WINDOW_PALETTES: [&[(&str, Palette)]; 5] = [
         ("window.color_wheel", Palette::Color),
         ("window.color_slider", Palette::ColorSlider),
         ("window.color_set", Palette::ColorSet),
-        ("window.intermediate", Palette::Intermediate),
-        ("window.approximate", Palette::Approximate),
         ("window.color_history", Palette::ColorHistory),
     ],
     &[

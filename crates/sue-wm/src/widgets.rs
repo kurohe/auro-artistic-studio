@@ -14,8 +14,8 @@ use crate::ui::{
     paint_focus_ring,
 };
 
-fn radius(value: f32) -> CornerRadius {
-    CornerRadius::same(value.round().clamp(0.0, 255.0) as u8)
+fn radius(_value: f32) -> CornerRadius {
+    CornerRadius::ZERO
 }
 
 fn margin(value: f32) -> Margin {

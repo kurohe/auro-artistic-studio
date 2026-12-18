@@ -1,18 +1,20 @@
 //! The window that floats over the page (Settings and the like), and the
-//! applets' views in windows of their own.
+//! applets' views as tiles of a vertical strip inside the main window.
 //!
 //! On a computer and a tablet the floating window is Sue's dialog host,
 //! sized to the screen and how the tablet is held; on a phone it fills the
 //! screen, clear of notches, and rises from below.
 //!
 //! A view ([`ShellRequest::OpenView`](crate::ShellRequest::OpenView)) is
-//! a system window of its own where the system gives Sue many (the host
-//! opens what [`Shell::os_windows`] lists and draws each with
-//! [`Shell::view_window_ui`]), and a frame floating over the page where it
-//! gives one (phones, tablets, the browser).
+//! a tile of a strip that runs down the page, as in a scrolling window
+//! manager that moves only up and down: the tile in focus is in the middle
+//! of the page, the ones before and after it peek in above and below, and
+//! the strip springs from one to the next (the wheel over a title strip, a
+//! gap or a tile out of focus, Alt and the arrow keys, or a click on a
+//! tile). No view leaves the main window.
 
 use egui::{
-    Align, Id, Layout, Order, Pos2, Rect, RichText, Sense, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Id, Layout, Order, Rect, RichText, Sense, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use sue_platform::time::Instant;
 use sue_platform::{FormFactor, WindowSpec, WindowSupport};
@@ -46,6 +48,13 @@ impl Shell {
                 screen.bottom() - insets.bottom,
             ),
         );
+        // Every window of Sue's own keeps the strip's padding from the
+        // screen's edge; a phone's fills it.
+        let area = if form == FormFactor::Mobile {
+            area
+        } else {
+            area.shrink(theme.space(Space::S7))
+        };
         let sheet = crate::sheet_rect(form, area);
         let name = io
             .applets
@@ -219,21 +228,15 @@ impl Shell {
 
 // ----- Views in windows of their own ----------------------------------------
 
-/// How big a view's window opens, in points, when nothing smaller fits.
-const VIEW_SIZE: Vec2 = vec2(960.0, 640.0);
-
-/// One of an applet's views in a window of its own
-/// ([`ShellRequest::OpenView`](crate::ShellRequest::OpenView)), or, where
-/// the system gives Sue one window, in a frame floating over the page.
+/// One of an applet's views, a tile of the strip
+/// ([`ShellRequest::OpenView`](crate::ShellRequest::OpenView)).
 #[derive(Clone, Debug)]
 pub(super) struct View {
     applet: AppletId,
     view: String,
     title: String,
-    /// Where the floating frame's top left corner is (`None`: not placed
-    /// yet).
-    at: Option<Pos2>,
-    /// Where the last frame drew the floating frame, and its close button.
+    /// Where the last frame drew the tile, and its close button
+    /// (`NOTHING` while it is out of the page).
     rect: Rect,
     close: Rect,
 }
@@ -244,6 +247,41 @@ impl View {
     }
 }
 
+/// The texture key of the wallpaper.
+const WALLPAPER_TEXTURE: u64 = 0x5355_455f_5741_4c4c;
+
+/// The picture behind the tiles, read once from its path.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Wallpaper {
+    /// Where it was read from (empty: none asked for).
+    path: String,
+    /// Its size and RGBA pixels, `None` when there is none or it could not
+    /// be read.
+    picture: Option<([u32; 2], Vec<u8>)>,
+    /// Changes with every picture, for the texture.
+    version: u64,
+}
+
+impl Wallpaper {
+    fn load(path: String, version: u64) -> Self {
+        let picture = (!path.is_empty())
+            .then(|| std::fs::read(&path).ok())
+            .flatten()
+            .and_then(|bytes| sue_io::decode_picture(&bytes, None).ok())
+            .and_then(|tile| {
+                let (width, height) = (tile.width(), tile.height());
+                let bytes = tile.bytes()?;
+                (width > 0 && height > 0 && bytes.len() == width as usize * height as usize * 4)
+                    .then(|| ([width, height], bytes.to_vec()))
+            });
+        Self {
+            path,
+            picture,
+            version,
+        }
+    }
+}
+
 /// The key of view `view` of `applet`: names its window while it is open.
 #[must_use]
 pub fn view_key(applet: &AppletId, view: &str) -> String {
@@ -251,50 +289,68 @@ pub fn view_key(applet: &AppletId, view: &str) -> String {
 }
 
 impl Shell {
-    /// Says how many windows the system gives Sue: with
-    /// [`WindowSupport::Many`] each view opens in a window of its own
-    /// ([`Self::os_windows`]), with [`WindowSupport::One`] it floats over
-    /// the page.
-    pub fn set_window_support(&mut self, support: WindowSupport) {
-        self.window_support = support;
-    }
+    /// Kept so the host still builds: views are tiles of the strip now, so
+    /// the system's window count changes nothing. Delete with its caller.
+    pub fn set_window_support(&mut self, _support: WindowSupport) {}
 
-    /// How many windows the system gives Sue.
+    /// Kept so the host still builds: the views never have windows of
+    /// their own, so there are none to open. Delete with its caller.
     #[must_use]
-    pub fn window_support(&self) -> WindowSupport {
-        self.window_support
+    pub fn os_windows(&self) -> Vec<WindowSpec> {
+        Vec::new()
     }
 
-    /// Opens view `view` of `applet` in a window titled `title`, or brings
-    /// its window to the front when it is open (taking the new title).
+    /// Kept so the host still builds; it is never asked for a window.
+    /// Delete with its caller.
+    pub fn view_window_ui(&mut self, _key: &str, _root: &mut Ui, _io: &mut ShellIo<'_>, _now: Instant) {}
+
+    /// Opens view `view` of `applet` as the last tile of the strip, or, when
+    /// it is open, takes the title and moves the strip to its tile. Either
+    /// way the strip comes to rest on it.
     pub fn open_view(&mut self, applet: AppletId, view: &str, title: &str) {
         let key = view_key(&applet, view);
-        match self.views.iter().position(|open| open.key() == key) {
+        let index = match self.views.iter().position(|open| open.key() == key) {
             Some(index) => {
-                let mut open = self.views.remove(index);
-                title.clone_into(&mut open.title);
-                // The last is the front one.
-                self.views.push(open);
-                self.raise_view = Some(key);
+                title.clone_into(&mut self.views[index].title);
+                index
             }
-            None => self.views.push(View {
-                applet,
-                view: view.to_owned(),
-                title: title.to_owned(),
-                at: None,
-                rect: Rect::NOTHING,
-                close: Rect::NOTHING,
-            }),
-        }
+            None => {
+                self.views.push(View {
+                    applet,
+                    view: view.to_owned(),
+                    title: title.to_owned(),
+                    rect: Rect::NOTHING,
+                    close: Rect::NOTHING,
+                });
+                self.views.len() - 1
+            }
+        };
+        // Tile 0 is the main interface; the views follow it.
+        self.focus_view(index + 1);
+    }
+
+    /// Moves the strip to the tile at `index`: 0 is the main interface, the
+    /// views follow it (the last tile, past the end).
+    pub fn focus_view(&mut self, index: usize) {
+        self.focus = index.min(self.views.len());
+        self.strip.set_target(self.focus as f32);
         self.touch();
     }
 
-    /// Closes the window of the view named `key` and tells its applet.
+    /// Closes the view named `key` and tells its applet; the strip rests
+    /// on the tile that took its place (or the one before the last, the main
+    /// interface at the least).
     pub fn close_view(&mut self, key: &str, io: &mut ShellIo<'_>, now: Instant) {
         let Some(index) = self.views.iter().position(|open| open.key() == key) else {
             return;
         };
         let gone = self.views.remove(index);
+        let focus = if index + 1 < self.focus {
+            self.focus - 1
+        } else {
+            self.focus
+        };
+        self.focus_view(focus);
         let theme = self.theme.clone();
         let view = self.view(now, 0.0);
         let _language = sue_lang::scope(&crate::applet_language(&io.world.rice, &gone.applet));
@@ -305,15 +361,14 @@ impl Shell {
         self.touch();
     }
 
-    /// The keys of the views open in windows of their own or floating, the
-    /// front one last.
+    /// The keys of the views open, top of the strip first.
     #[must_use]
     pub fn views(&self) -> Vec<String> {
         self.views.iter().map(View::key).collect()
     }
 
-    /// Where the last frame drew the floating frame of the view named
-    /// `key`, and its close button (only where it floats).
+    /// Where the last frame drew the tile of the view named `key`, and its
+    /// close button (none while the tile is out of the page).
     #[must_use]
     pub fn view_rects(&self, key: &str) -> Option<(Rect, Rect)> {
         self.views
@@ -323,72 +378,204 @@ impl Shell {
             .map(|open| (open.rect, open.close))
     }
 
-    /// The windows of their own the views want, for the host to open
-    /// ([`WindowSupport::Many`] only; none where they float).
-    #[must_use]
-    pub fn os_windows(&self) -> Vec<WindowSpec> {
-        if !self.window_support.many() {
-            return Vec::new();
-        }
-        self.views
-            .iter()
-            .map(|open| WindowSpec::new(open.key(), open.title.clone(), [VIEW_SIZE.x, VIEW_SIZE.y]))
-            .collect()
+    /// Where tile `tile` of the strip is (0 is the main interface, the views
+    /// follow): the page's size less the padding all around, one under
+    /// another with a gap between, the strip's spring moving them all. A
+    /// phone has no padding.
+    pub(super) fn strip_tile(&self, page: Rect, theme: &Theme, tile: usize) -> Rect {
+        let phone = self.form_factor() == FormFactor::Mobile;
+        let pad = if phone { 0.0 } else { theme.space(Space::S7) };
+        let gap = theme.space(if phone { Space::S3 } else { Space::S6 });
+        let size = vec2(
+            (page.width() - 2.0 * pad).max(1.0),
+            (page.height() - 2.0 * pad).max(1.0),
+        );
+        let top = page.top() + pad + (tile as f32 - self.strip.position()) * (size.y + gap);
+        Rect::from_min_size(pos2(page.left() + pad, top), size)
     }
 
-    /// Builds one frame of the window of the view named `key` into `root`,
-    /// which covers that window: Sue's title bar where Sue draws the
-    /// frames, then the applet's view.
-    pub fn view_window_ui(&mut self, key: &str, root: &mut Ui, io: &mut ShellIo<'_>, now: Instant) {
-        let _language = sue_lang::scope(&crate::sue_language(&io.world.rice));
-        let Some(open) = self.views.iter().find(|open| open.key() == key).cloned() else {
+    /// Alt and the up and down arrows move the strip a tile.
+    pub(super) fn strip_keys(&mut self, ctx: &egui::Context) {
+        if self.views.is_empty() {
+            return;
+        }
+        let (down, up) = ctx.input_mut(|input| {
+            (
+                input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown),
+                input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp),
+            )
+        });
+        if down {
+            self.focus_view(self.focus + 1);
+        }
+        if up {
+            self.focus_view(self.focus.saturating_sub(1));
+        }
+    }
+
+    /// Scrolls the strip to `position`, in tiles (0 is the main interface),
+    /// anywhere between the tiles; the focus is the nearest tile.
+    fn scroll_strip(&mut self, position: f32) {
+        let last = self.views.len() as f32;
+        let position = position.clamp(0.0, last);
+        self.strip.set_target(position);
+        self.focus = (position.round() as usize).min(self.views.len());
+        self.touch();
+    }
+
+    /// The wheel scrolls the strip freely, pixel by pixel, where nothing
+    /// under the pointer took it (a view's own scrolling comes first, so
+    /// this runs after every tile is drawn); a bar down the page's right
+    /// side shows where the strip is and drags it.
+    pub(super) fn strip_wheel_ui(&mut self, ctx: &egui::Context, page: Rect, theme: &Theme) {
+        if self.views.is_empty() || self.window.is_some() {
+            return;
+        }
+        let pitch = {
+            let tile = self.strip_tile(page, theme, 0);
+            let one_more = self.strip_tile(page, theme, 1);
+            (one_more.top() - tile.top()).max(1.0)
+        };
+        if ctx
+            .pointer_hover_pos()
+            .is_some_and(|pos| page.contains(pos))
+        {
+            let rest = ctx.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
+            if rest != 0.0 {
+                self.scroll_strip(self.strip.target() - rest / pitch);
+            }
+        }
+        self.strip_bar_ui(ctx, page, theme);
+    }
+
+    /// The scroll bar of the strip: a thumb whose place is the strip's.
+    fn strip_bar_ui(&mut self, ctx: &egui::Context, page: Rect, theme: &Theme) {
+        let last = self.views.len() as f32;
+        let width = 12.0;
+        let margin = theme.space(Space::S2);
+        let track = Rect::from_min_max(
+            pos2(page.right() - width - margin, page.top() + margin),
+            pos2(page.right() - margin, page.bottom() - margin),
+        );
+        if track.height() < 40.0 {
+            return;
+        }
+        let thumb_height = (track.height() / (last + 1.0)).clamp(28.0, track.height());
+        let room = (track.height() - thumb_height).max(1.0);
+        let place = (self.strip.position() / last).clamp(0.0, 1.0);
+        let thumb = Rect::from_min_size(
+            pos2(track.left(), track.top() + place * room),
+            vec2(width, thumb_height),
+        );
+        let wanted = egui::Area::new(Id::unique("sue-strip-bar"))
+            .order(Order::Foreground)
+            .fixed_pos(track.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                let response = ui.interact(
+                    track,
+                    Id::unique("sue-strip-bar-drag"),
+                    Sense::click_and_drag(),
+                );
+                let painter = ui.painter();
+                painter.rect_filled(track, 0.0, egui::Color32::from_black_alpha(70));
+                let color = if response.hovered() || response.dragged() {
+                    theme.text
+                } else {
+                    theme.text_muted()
+                };
+                painter.rect_filled(thumb, 0.0, color.gamma_multiply(0.9));
+                if response.dragged() || response.clicked() {
+                    response.interact_pointer_pos().map(|pos| {
+                        let along = (pos.y - track.top() - thumb_height / 2.0) / room;
+                        along.clamp(0.0, 1.0) * last
+                    })
+                } else {
+                    None
+                }
+            })
+            .inner;
+        if let Some(position) = wanted {
+            self.scroll_strip(position);
+        }
+    }
+
+    /// Dims the main interface while another tile is in focus; a click on
+    /// it takes the focus back.
+    pub(super) fn main_tile_cover(
+        &mut self,
+        ctx: &egui::Context,
+        page: Rect,
+        main: Rect,
+    ) {
+        let shown = main.intersect(page);
+        if self.focus == 0 || self.views.is_empty() || !shown.is_positive() {
+            return;
+        }
+        let clicked = egui::Area::new(Id::unique("sue-main-tile-cover"))
+            .order(Order::Middle)
+            .fixed_pos(shown.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_clip_rect(page);
+                ui.painter()
+                    .rect_filled(shown, 0.0, egui::Color32::from_black_alpha(96));
+                ui.interact(shown, Id::unique("sue-main-tile-click"), Sense::click())
+                    .clicked()
+            })
+            .inner;
+        if clicked {
+            self.focus_view(0);
+        }
+    }
+
+    /// Paints what is behind the tiles over the page: the wallpaper, covering
+    /// it, or a plain surface where there is none.
+    pub(super) fn wallpaper_ui(&mut self, root: &mut Ui, page: Rect, io: &mut ShellIo<'_>, theme: &Theme) {
+        let path = io
+            .world
+            .rice
+            .get_str(crate::WALLPAPER_KEY)
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        if path != self.wallpaper.path {
+            self.wallpaper = Wallpaper::load(path, self.wallpaper.version + 1);
+        }
+        let painter = root.painter().with_clip_rect(page);
+        painter.rect_filled(page, 0.0, theme.surface(0));
+        let Some((size, pixels)) = &self.wallpaper.picture else {
             return;
         };
-        let ctx = root.ctx().clone();
-        let theme = self.page_theme(&open.applet, &io.world.rice, &self.theme);
-        let nominal = 1.0 / self.scheduler.target_hz().max(1) as f32;
-        let window = root.max_rect();
-        let mut close = false;
-        let mut body = window;
-        if self.own_frame {
-            // Sue's title bar, as the main window's: in Sue's own theme.
-            let bar =
-                Rect::from_min_size(window.min, vec2(window.width(), crate::widgets::TITLE_BAR));
-            let sue_theme = self.theme.clone();
-            close = crate::widgets::title_bar(root, bar, &open.title, true, &sue_theme);
-            body.min.y = bar.bottom();
-        }
-        self.with_theme(&ctx, &theme, |shell| {
-            // The view wears its applet's theme, as its page does.
-            root.painter().rect_filled(body, 0.0, theme.void);
-            let mut body_ui = root.new_child(
-                UiBuilder::new()
-                    .max_rect(body)
-                    .id_salt(("sue-view", key))
-                    .layout(Layout::top_down(Align::Min)),
-            );
-            body_ui.set_clip_rect(body);
-            let view = shell.view(now, nominal);
-            let _language = sue_lang::scope(&crate::applet_language(&io.world.rice, &open.applet));
-            let (applets, mut cx) = split(io, &theme, view);
-            if let Some(applet) = applets.get_mut(&open.applet) {
-                applet.view_ui(&open.view, &mut body_ui, &mut cx);
-            }
-        });
-        if self.own_frame {
-            crate::widgets::resize_edges(root, window);
-        }
-        if close {
-            self.close_view(key, io, now);
-        }
+        let Some(texture) = io.textures.texture(
+            WALLPAPER_TEXTURE,
+            self.wallpaper.version,
+            *size,
+            4,
+            pixels,
+            false,
+        ) else {
+            return;
+        };
+        // Covering the page: the picture's middle, the page's shape.
+        let picture = size[0] as f32 / size[1].max(1) as f32;
+        let wanted = page.width() / page.height().max(1.0);
+        let uv = if picture > wanted {
+            let share = wanted / picture;
+            Rect::from_min_max(pos2(0.5 - share / 2.0, 0.0), pos2(0.5 + share / 2.0, 1.0))
+        } else {
+            let share = picture / wanted;
+            Rect::from_min_max(pos2(0.0, 0.5 - share / 2.0), pos2(1.0, 0.5 + share / 2.0))
+        };
+        painter.image(texture, page, uv, egui::Color32::WHITE);
+        // A little darker, so the tiles stand out from it.
+        painter.rect_filled(page, 0.0, egui::Color32::from_black_alpha(60));
     }
 
-    /// Draws the views that float over the page where the system gives
-    /// Sue one window: each in a frame with its title and a close button,
-    /// moved by its title strip, kept on the page. On a phone a view fills
-    /// the page. Where views have windows of their own, it only brings a
-    /// window asked for again to the front.
-    #[allow(clippy::too_many_arguments, reason = "frames over the page")]
+    /// Draws the views as the tiles after the main interface in the strip,
+    /// each with its title and a close button; a tile out of focus is dimmed
+    /// and a click on it takes the focus.
+    #[allow(clippy::too_many_arguments, reason = "tiles over the page")]
     pub(super) fn views_ui(
         &mut self,
         ctx: &egui::Context,
@@ -398,69 +585,49 @@ impl Shell {
         now: Instant,
         dt: f32,
     ) {
-        if self.window_support.many() {
-            if let Some(key) = self.raise_view.take() {
-                ctx.send_viewport_cmd_to(
-                    sue_platform::windows::viewport_of(&key),
-                    egui::ViewportCommand::Focus,
-                );
-            }
+        if self.views.is_empty() {
+            self.strip.snap_to(0.0);
+            self.focus = 0;
             return;
         }
-        let raise = self.raise_view.take();
         let caret_blink = self.config.caret_blink;
         let form = self.form_factor();
-        let phone = form == FormFactor::Mobile;
-        // The systems with one window are the touch ones: there the title
-        // strip and its close button are finger sized.
         let density = if form == FormFactor::Desktop && !crate::widgets::is_touch(ctx) {
             Density::Compact
         } else {
             Density::Touch
         };
-        let strip = density.tab_strip();
-        let step = theme.space(Space::S6);
+        let strip_height = density.tab_strip();
+        let size = self.strip_tile(page, theme, 0).size();
+
+        let focus = self.focus;
         let mut closed = Vec::new();
+        let mut focus_on = None;
         for index in 0..self.views.len() {
+            let frame = self.strip_tile(page, theme, index + 1);
+            if !frame.intersects(page) {
+                let entry = &mut self.views[index];
+                entry.rect = Rect::NOTHING;
+                entry.close = Rect::NOTHING;
+                continue;
+            }
             let open = self.views[index].clone();
             let key = open.key();
+            let in_focus = index + 1 == focus;
             // The frame is Sue's; the view inside wears its applet's theme.
             let page_theme = self.page_theme(&open.applet, &io.world.rice, theme);
-            let size = if phone {
-                page.size()
-            } else {
-                VIEW_SIZE.min(page.size() * 0.8)
-            };
-            // A new frame is cascaded from the page's middle; a frame keeps
-            // its title strip on the page.
-            let cascade = page.center() - size / 2.0 + Vec2::splat(step * index as f32);
-            let wanted = if phone {
-                page.min
-            } else {
-                open.at.unwrap_or(cascade)
-            };
-            let at = pos2(
-                wanted
-                    .x
-                    .clamp(page.left(), (page.right() - size.x).max(page.left())),
-                wanted
-                    .y
-                    .clamp(page.top(), (page.bottom() - strip).max(page.top())),
-            );
-            let frame = Rect::from_min_size(at, size);
             let area = egui::Area::new(Id::unique(("sue-view-frame", key.as_str())))
                 .order(Order::Middle)
-                .fixed_pos(at)
+                .fixed_pos(frame.min)
                 .constrain(false);
             let shown = area.show(ctx, |ui| {
+                // Nothing of a tile draws outside the page.
+                ui.set_clip_rect(page);
                 let painter = ui.painter().clone();
                 let radius = theme.radius(Radius::Md);
-                // Lifted off the page as a popover is, so its edge reads
-                // where the view and the page share a color.
                 painter.add(theme.elevation(Elevation::Floating).as_shape(frame, radius));
                 painter.rect_filled(frame, radius, page_theme.void);
-                // The title strip: dragging it moves the frame.
-                let header = Rect::from_min_size(frame.min, vec2(size.x, strip));
+                let header = Rect::from_min_size(frame.min, vec2(size.x, strip_height));
                 let top = radius.round().clamp(0.0, f32::from(u8::MAX)) as u8;
                 let corners = egui::CornerRadius {
                     nw: top,
@@ -470,13 +637,18 @@ impl Shell {
                 };
                 painter.rect_filled(header, corners, theme.surface(0));
                 painter.hline(header.x_range(), header.bottom(), theme.hairline());
-                painter.rect_stroke(frame, radius, theme.hairline(), egui::StrokeKind::Outside);
+                let edge = if in_focus {
+                    theme.hairline()
+                } else {
+                    egui::Stroke::NONE
+                };
+                painter.rect_stroke(frame, radius, edge, egui::StrokeKind::Outside);
                 let grip = ui.interact(
                     header,
                     Id::unique(("sue-view-grip", key.as_str())),
-                    Sense::click_and_drag(),
+                    Sense::click(),
                 );
-                let button = density.icon_button().min(strip);
+                let button = density.icon_button().min(strip_height);
                 let close = Rect::from_min_size(
                     pos2(
                         header.right() - button - theme.space(Space::S1),
@@ -493,7 +665,11 @@ impl Shell {
                     } else {
                         TextRole::Caption
                     }),
-                    theme.text_muted(),
+                    if in_focus {
+                        theme.text
+                    } else {
+                        theme.text_muted()
+                    },
                     room,
                 );
                 painter.with_clip_rect(header).galley(
@@ -511,7 +687,6 @@ impl Shell {
                 )
                 .show_at(ui, close, theme)
                 .clicked();
-                // The view itself, below the strip.
                 let body = Rect::from_min_max(pos2(frame.left(), header.bottom()), frame.max);
                 let mut body_ui = ui.new_child(
                     UiBuilder::new()
@@ -519,7 +694,7 @@ impl Shell {
                         .id_salt(("sue-view", key.as_str()))
                         .layout(Layout::top_down(Align::Min)),
                 );
-                body_ui.set_clip_rect(body);
+                body_ui.set_clip_rect(body.intersect(page));
                 body_ui.style_mut().visuals = page_theme.visuals(caret_blink);
                 let view = self.view(now, dt);
                 let _language =
@@ -528,24 +703,36 @@ impl Shell {
                 if let Some(applet) = applets.get_mut(&open.applet) {
                     applet.view_ui(&open.view, &mut body_ui, &mut cx);
                 }
-                // The frame takes the clicks it covers.
-                ui.allocate_rect(frame, Sense::hover());
-                (grip.drag_delta(), close, closing)
+                let mut take_focus = grip.clicked();
+                if in_focus {
+                    // The tile takes the clicks it covers.
+                    ui.allocate_rect(frame, Sense::hover());
+                } else {
+                    // A tile out of focus is dimmed and shows only where to
+                    // click: its view is not reachable until it is in focus.
+                    painter.rect_filled(frame, radius, egui::Color32::from_black_alpha(96));
+                    let cover = ui.interact(
+                        body,
+                        Id::unique(("sue-view-cover", key.as_str())),
+                        Sense::click(),
+                    );
+                    take_focus |= cover.clicked();
+                }
+                (close, closing, take_focus)
             });
-            if raise.as_deref() == Some(key.as_str()) {
-                ctx.move_to_top(shown.response.layer_id);
-            }
-            let (moved, close, closing) = shown.inner;
+            let (close, closing, take_focus) = shown.inner;
             let entry = &mut self.views[index];
-            entry.at = Some(at + moved);
             entry.rect = frame;
             entry.close = close;
-            if moved != Vec2::ZERO {
-                self.touch();
+            if take_focus && !in_focus {
+                focus_on = Some(index + 1);
             }
             if closing {
                 closed.push(key);
             }
+        }
+        if let Some(index) = focus_on {
+            self.focus_view(index);
         }
         for key in closed {
             self.close_view(&key, io, now);

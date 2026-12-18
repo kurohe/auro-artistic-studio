@@ -541,8 +541,6 @@ decorations. Light and heavy pressure and a flick need a tablet.
 | Color Slider | Palette | done | |
 | Color Sets: Default, Grays, Skin Tones, Pastels, your own | Palette | done | Named sets and colors, empty cells, rename, reorder, Add Standard Set; import a GIMP palette, a Clip Studio Paint `.cls` or a list of color codes, export a GIMP palette (`docs/paint-color-sets.md`) |
 | Color History | Palette | done | |
-| Intermediate Color | Palette | done | Four colors at its corners |
-| Approximate Color | Palette | done | The shades near your color |
 | Main and sub color, transparent color, swap | Palette, keys | done | X switches between the main and the sub color, the arrow button swaps them, C takes the transparent color |
 | Pick from the picture (Alt, right click) | Canvas | done | |
 | Sub View reference pictures pick colors | Sub View palette | done | |
@@ -591,7 +589,7 @@ decorations. Light and heavy pressure and a flick need a tablet.
 | Hide All Palettes, Hide Menu Bar | Window | done | Tab and Shift+Tab; Hide All hides every palette but the command bar and shows them back as they were, reading Show All Palettes meanwhile |
 | Command Bar | Window > Command Bar | done | |
 | Palettes: Tool, Sub Tool, Tool Property, Brush Size, Tool Sliders | Window | done | The names the tutorials show; the Window menu reads each palette's own title, in Clip Studio's order and groups, and Tool Sliders is Sue's own |
-| Palettes: Color Wheel, Color Slider, Color Set, Color History, Intermediate Color, Approximate Color | Window | done | |
+| Palettes: Color Wheel, Color Slider, Color Set, Color History | Window | done | |
 | Palettes: Navigator, Sub View, Layer, Layer Property, History | Window | done | |
 | Palettes: Timeline, Animation Cels, Material | Window | done | |
 | Auto Action palette (recorded sequences) | Window > Auto Action Palette | done | Records and plays menu commands, layers dragged in the Layer palette and strokes drawn on the canvas; each step has its on box and a box that shows its dialog while playing (the action waits for it), and keeps the settings its dialog had when it was recorded |

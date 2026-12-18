@@ -94,7 +94,7 @@ pub fn paint_focus_ring(painter: &Painter, rect: Rect, radius: f32, opacity: f32
     stroke.color = stroke.color.gamma_multiply(opacity.min(1.0));
     painter.rect_stroke(
         rect.expand(RING_GAP),
-        radius + RING_GAP,
+        if radius > 0.0 { radius + RING_GAP } else { 0.0 },
         stroke,
         StrokeKind::Outside,
     );

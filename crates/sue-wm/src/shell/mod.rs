@@ -44,7 +44,7 @@ mod status;
 mod sue_menu;
 mod window;
 
-pub use hub::{HUB_HOME, HubButton, HubRow};
+pub use hub::{HUB_HOME, HUB_LAYOUT_KEY, HUB_ORDER_KEY, HubButton, HubRow};
 pub use window::view_key;
 
 /// The rice key of the Hub's pin: the studio or tool Sue opens into at
@@ -58,6 +58,9 @@ pub const INTERFACE_KEY: &str = "display.interface";
 /// The rice key that keeps the phone layout on a computer to a
 /// phone-wide column.
 pub const PHONE_FRAME_KEY: &str = "display.phone_frame";
+
+/// The rice key of the picture behind the windows: a path, empty for none.
+pub const WALLPAPER_KEY: &str = "display.wallpaper";
 
 /// How wide the phone-shaped column is, in points (a common phone's).
 const PHONE_FRAME_WIDTH: f32 = 412.0;
@@ -249,10 +252,17 @@ pub struct Shell {
     /// The applets' views in windows of their own (or floating), the
     /// front one last.
     views: Vec<window::View>,
-    /// The view whose window was asked for again, to bring to the front.
-    raise_view: Option<String>,
-    /// How many windows the system gives Sue.
-    window_support: sue_platform::WindowSupport,
+    /// The view the strip rests on (an index into `views`).
+    focus: usize,
+    /// Where the strip is, in tiles: it springs to wherever the wheel, the
+    /// bar or the keys put it, anywhere between the tiles.
+    strip: SpringDamper,
+    /// Where the Hub's strip of places is, in places (0 is Home): the
+    /// same spring as [`Self::strip`], along the page instead of down it.
+    hub_strip: SpringDamper,
+    /// The wallpaper: the path it was read from, its size and RGBA pixels
+    /// (`None`: no picture), and a version for the texture.
+    wallpaper: window::Wallpaper,
 }
 
 impl std::fmt::Debug for Shell {
@@ -329,8 +339,10 @@ impl Shell {
             working: Vec::new(),
             hidden: Vec::new(),
             views: Vec::new(),
-            raise_view: None,
-            window_support: sue_platform::WindowSupport::default(),
+            focus: 0,
+            strip: spring(0.0),
+            hub_strip: spring(0.0),
+            wallpaper: window::Wallpaper::default(),
             config,
             theme,
             applied_theme: None,
@@ -1056,11 +1068,14 @@ impl Shell {
             io.requests.push(ShellRequest::OpenFile(path));
         }
         self.global_keys(&ctx, io, now);
+        self.strip_keys(&ctx);
 
         // Springs.
         let mut moving = false;
         moving |= self.reveal.step(motion_dt);
         moving |= self.window_appear.step(motion_dt);
+        moving |= self.strip.step(motion_dt);
+        moving |= self.hub_strip.step(motion_dt);
         if let Some(palette) = self.palette.as_mut() {
             moving |= palette.step(motion_dt);
         }
@@ -1113,9 +1128,14 @@ impl Shell {
         // past it (a bouncy spring) does not uncover the Hub again, which
         // flickered.
         let settled = self.shown.is_some() && self.reveal.target() >= 1.0 && self.reveal.reached();
+        // The picture behind the tiles, in the gaps and the padding.
+        self.wallpaper_ui(root, layout.page, io, &theme);
+        // The main interface is the strip's first tile: the Hub, or the page
+        // over it, in the room the strip gives it.
+        let main = self.strip_tile(layout.page, &theme, 0);
         // The Hub, unless a page covers it whole.
         if !settled {
-            self.hub_ui(root, layout.page, io, &theme, now, dt);
+            self.hub_ui(root, main, io, &theme, now, dt);
         }
         // The page, wearing its own theme if it has one, with its menus in
         // the bar after the Sue button.
@@ -1125,9 +1145,10 @@ impl Shell {
             .map(|id| (id.clone(), self.page_theme(&id, &io.world.rice, &theme)));
         if let Some((id, page_theme)) = &page {
             self.with_theme(&ctx, page_theme, |shell| {
-                shell.page_layer(root, id, layout.page, !settled, io, page_theme, now, dt);
+                shell.page_layer(root, id, main, !settled, io, page_theme, now, dt);
             });
         }
+        self.main_tile_cover(&ctx, layout.page, main);
         let bar_theme = page.as_ref().map_or(&theme, |(_, theme)| theme).clone();
         self.with_theme(&ctx, &bar_theme, |shell| {
             shell.bar_ui(
@@ -1145,6 +1166,7 @@ impl Shell {
             self.status_ui(root, layout.status, io, &theme);
         }
         self.views_ui(&ctx, layout.page, io, &theme, now, dt);
+        self.strip_wheel_ui(&ctx, layout.page, &theme);
         // On a narrow Hub the places are a tab bar along the bottom of the
         // page: notices sit above it, so they never cover a place.
         let mut room = layout.page;
@@ -1154,7 +1176,7 @@ impl Shell {
                 .buttons
                 .iter()
                 .filter(|(button, rect)| {
-                    matches!(button, HubButton::Place(_)) && rect.bottom() >= room.bottom() - 1.0
+                    matches!(button, HubButton::Place(_)) && rect.bottom() >= main.bottom() - 1.0
                 })
                 .map(|(_, rect)| rect.top())
                 .reduce(f32::min)

@@ -1,18 +1,14 @@
-//! The color wheel every color control shares: a hue ring around a
-//! saturation and value square or a lightness and saturation triangle, an
-//! opacity bar, a hex code field, and a popup that holds them, opened by a
-//! swatch button ([`color_button`]) or at any place a caller names
-//! ([`color_popup_at`]). The popup knows nothing about what the color is
-//! for: it edits the bytes it is given and says when it closed.
+//! The color wheel every color control shares: a saturation and value
+//! square with a hue bar along its bottom, an opacity bar, a hex code
+//! field, and a popup that holds them, opened by a swatch button
+//! ([`color_button`]) or at any place a caller names ([`color_popup_at`]).
+//! The popup knows nothing about what the color is for: it edits the bytes
+//! it is given and says when it closed.
 
-use egui::{
-    Color32, Id, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
-};
+use egui::{Color32, Id, Mesh, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::Theme;
-use crate::ui::{
-    Density, Elevation, Layer, Radius, Space, TextRole, focus_ring, motion, text_field,
-};
+use crate::ui::{Elevation, Layer, Radius, Space, TextRole, focus_ring, motion, text_field};
 
 /// What a color control did this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,9 +19,6 @@ pub struct ColorPick {
     pub dragging: bool,
     /// A drag ended this frame: commit what it previewed.
     pub released: bool,
-    /// The wheel's shape button was pressed: every wheel shows the other
-    /// shape from now on (see [`wheel_shape`]).
-    pub reshaped: bool,
 }
 
 impl ColorPick {
@@ -34,55 +27,8 @@ impl ColorPick {
             changed: self.changed || other.changed,
             dragging: self.dragging || other.dragging,
             released: self.released || other.released,
-            reshaped: self.reshaped || other.reshaped,
         }
     }
-}
-
-/// What the color wheel shows. A button at the wheel's bottom right goes
-/// on to the next, and every wheel in Sue follows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum WheelShape {
-    /// Saturation across and value up a square: the HSV color space.
-    #[default]
-    Square,
-    /// A triangle between the hue, white and black: lightness from black
-    /// to white along one side, saturation toward the hue (HLS).
-    Triangle,
-    /// No ring: the saturation and value square with the hue in a bar
-    /// along its bottom (HSV again).
-    Band,
-}
-
-impl WheelShape {
-    /// The shape the button switches to: the square, the triangle, the
-    /// square with a hue band, and round again.
-    #[must_use]
-    pub const fn other(self) -> Self {
-        match self {
-            Self::Square => Self::Triangle,
-            Self::Triangle => Self::Band,
-            Self::Band => Self::Square,
-        }
-    }
-}
-
-/// Where the shape every wheel draws is kept.
-fn shape_id() -> Id {
-    Id::NULL.with("sue-wheel-shape")
-}
-
-/// The shape every color wheel draws.
-#[must_use]
-pub fn wheel_shape(ctx: &egui::Context) -> WheelShape {
-    ctx.data(|data| data.get_temp(shape_id()))
-        .unwrap_or_default()
-}
-
-/// Sets the shape every color wheel draws, for a studio that keeps the
-/// choice between sessions.
-pub fn set_wheel_shape(ctx: &egui::Context, shape: WheelShape) {
-    ctx.data_mut(|data| data.insert_temp(shape_id(), shape));
 }
 
 /// Hue (0 to 360), saturation and value (0 to 1) of sRGB bytes. Gray keeps
@@ -102,21 +48,6 @@ pub fn hsv_of([r, g, b]: [u8; 3]) -> [f32; 3] {
         60.0 * ((r - g) / delta + 4.0)
     };
     [h, if max <= 0.0 { 0.0 } else { delta / max }, max]
-}
-
-/// Hue (0 to 360), lightness and saturation (0 to 1) of sRGB bytes, the
-/// numbers of the triangle wheel. Gray keeps hue 0 and saturation 0.
-#[must_use]
-pub fn hls_of(rgb: [u8; 3]) -> [f32; 3] {
-    let [h, s, v] = hsv_of(rgb);
-    let l = v * (1.0 - s / 2.0);
-    let room = l.min(1.0 - l);
-    let saturation = if room <= 0.0 {
-        0.0
-    } else {
-        ((v - l) / room).clamp(0.0, 1.0)
-    };
-    [h, l, saturation]
 }
 
 /// sRGB bytes of hue (0 to 360), saturation and value (0 to 1).
@@ -173,39 +104,6 @@ fn shade(hue: f32, s: f32, v: f32) -> Color32 {
     opaque(rgb_of([hue, s, v]))
 }
 
-/// The hue ring. egui gives a mesh no antialiasing, so its two circular
-/// edges are drawn as four bands of vertices, the outermost and innermost
-/// fading to nothing: a one-point feather, laid inside the radius so
-/// nothing spills out of the wheel.
-fn ring_mesh(center: Pos2, inner: f32, outer: f32) -> Mesh {
-    let mut ring = Mesh::default();
-    let bands = [inner - 1.0, inner, outer - 1.0, outer];
-    let steps = (outer as usize).clamp(96, 360);
-    for step in 0..=steps {
-        let t = step as f32 / steps as f32;
-        let angle = t * std::f32::consts::TAU;
-        let direction = vec2(angle.cos(), angle.sin());
-        let color = shade(t * 360.0, 1.0, 1.0);
-        for (at, radius) in bands.iter().enumerate() {
-            let faded = at == 0 || at + 1 == bands.len();
-            ring.colored_vertex(
-                center + direction * *radius,
-                if faded { Color32::TRANSPARENT } else { color },
-            );
-        }
-        if step > 0 {
-            let back = bands.len() as u32;
-            let base = step as u32 * back;
-            for at in 0..back - 1 {
-                let low = base - back + at;
-                ring.add_triangle(low, low + 1, low + back);
-                ring.add_triangle(low + 1, low + back + 1, low + back);
-            }
-        }
-    }
-    ring
-}
-
 /// The saturation and value square at `hue`.
 fn square_mesh(square: Rect, hue: f32) -> Mesh {
     let mut mesh = Mesh::default();
@@ -236,203 +134,22 @@ fn square_mesh(square: Rect, hue: f32) -> Mesh {
     mesh
 }
 
-/// The triangle of the HLS wheel: its corners at the pure hue, at white
-/// and at black. The hue corner points at the hue on the ring.
-#[derive(Clone, Copy, Debug)]
-struct Triangle {
-    hue: Pos2,
-    white: Pos2,
-    black: Pos2,
-}
-
-impl Triangle {
-    /// The triangle inside a circle of `radius` around `center`, its hue
-    /// corner toward `hue` degrees.
-    fn new(center: Pos2, radius: f32, hue: f32) -> Self {
-        let corner = |turn: f32| {
-            let angle = (hue + turn).to_radians();
-            center + vec2(angle.cos(), angle.sin()) * radius
-        };
-        Self {
-            hue: corner(0.0),
-            white: corner(120.0),
-            black: corner(240.0),
-        }
-    }
-
-    /// The point of shares `hue` of the pure hue and `white` of white, the
-    /// rest black.
-    fn mix(&self, hue: f32, white: f32) -> Pos2 {
-        let black = 1.0 - hue - white;
-        pos2(
-            hue * self.hue.x + white * self.white.x + black * self.black.x,
-            hue * self.hue.y + white * self.white.y + black * self.black.y,
-        )
-    }
-
-    /// Where saturation `s` and value `v` lie: the color is the share
-    /// `s * v` of the pure hue plus `v * (1 - s)` of white.
-    fn at(&self, s: f32, v: f32) -> Pos2 {
-        self.mix(s * v, v * (1.0 - s))
-    }
-
-    /// The shares of the pure hue, white and black at `point`; one is
-    /// below 0 outside the triangle.
-    fn weights(&self, point: Pos2) -> [f32; 3] {
-        let (along, across, to) = (
-            self.white - self.hue,
-            self.black - self.hue,
-            point - self.hue,
-        );
-        let (d00, d01, d11) = (along.dot(along), along.dot(across), across.dot(across));
-        let (d20, d21) = (to.dot(along), to.dot(across));
-        let denominator = d00 * d11 - d01 * d01;
-        if denominator.abs() <= f32::EPSILON {
-            return [1.0, 0.0, 0.0];
-        }
-        let white = (d11 * d20 - d01 * d21) / denominator;
-        let black = (d00 * d21 - d01 * d20) / denominator;
-        [1.0 - white - black, white, black]
-    }
-
-    /// The point of the triangle nearest `point`.
-    fn nearest(&self, point: Pos2) -> Pos2 {
-        if self.weights(point).iter().all(|share| *share >= 0.0) {
-            return point;
-        }
-        let on_side = |a: Pos2, b: Pos2| {
-            let side = b - a;
-            let t = if side.length_sq() <= f32::EPSILON {
-                0.0
-            } else {
-                ((point - a).dot(side) / side.length_sq()).clamp(0.0, 1.0)
-            };
-            a + side * t
-        };
-        [
-            on_side(self.hue, self.white),
-            on_side(self.white, self.black),
-            on_side(self.black, self.hue),
-        ]
-        .into_iter()
-        .min_by(|a, b| a.distance(point).total_cmp(&b.distance(point)))
-        .unwrap_or(point)
-    }
-
-    /// Saturation and value of the point of the triangle nearest `point`.
-    fn pick(&self, point: Pos2) -> [f32; 2] {
-        let [hue, white, _] = self.weights(self.nearest(point));
-        let v = (hue + white).clamp(0.0, 1.0);
-        let s = if v <= 0.0 {
-            0.0
-        } else {
-            (hue / v).clamp(0.0, 1.0)
-        };
-        [s, v]
-    }
-
-    /// The triangle filled with its colors at `hue`, cut into small enough
-    /// pieces that its gradient shows no crease, its three sides feathered
-    /// over `feather` points outward, since egui antialiases no mesh.
-    fn mesh(&self, hue: f32, feather: f32) -> Mesh {
-        let color = |share_hue: f32, share_white: f32| {
-            let v = (share_hue + share_white).clamp(0.0, 1.0);
-            let s = if v <= 0.0 { 0.0 } else { share_hue / v };
-            shade(hue, s.clamp(0.0, 1.0), v)
-        };
-        let mut mesh = Mesh::default();
-        let steps = ((self.hue.distance(self.white) / 2.0).round() as usize).clamp(24, 96);
-        // Row `i` holds the points of hue share i/steps, from no white to
-        // all that is left.
-        let first = |i: usize| (i * (steps + 1) - i * i.saturating_sub(1) / 2) as u32;
-        for i in 0..=steps {
-            for j in 0..=steps - i {
-                let (a, w) = (i as f32 / steps as f32, j as f32 / steps as f32);
-                mesh.colored_vertex(self.mix(a, w), color(a, w));
-            }
-        }
-        for i in 0..steps {
-            let (row, next) = (first(i), first(i + 1));
-            for j in 0..(steps - i) as u32 {
-                mesh.add_triangle(row + j, next + j, row + j + 1);
-                if (j as usize) + 1 < steps - i {
-                    mesh.add_triangle(next + j, next + j + 1, row + j + 1);
-                }
-            }
-        }
-        // The feather along each side: the side's colors fading outward.
-        let middle = self.mix(1.0 / 3.0, 1.0 / 3.0);
-        let sides = [
-            ((1.0, 0.0), (0.0, 1.0)),
-            ((0.0, 1.0), (0.0, 0.0)),
-            ((0.0, 0.0), (1.0, 0.0)),
-        ];
-        for ((a0, w0), (a1, w1)) in sides {
-            let (from, to) = (self.mix(a0, w0), self.mix(a1, w1));
-            let mut out = (to - from).rot90().normalized();
-            if out.dot(from - middle) < 0.0 {
-                out = -out;
-            }
-            let base = mesh.vertices.len() as u32;
-            for step in 0..=steps {
-                let t = step as f32 / steps as f32;
-                let (a, w) = (a0 + (a1 - a0) * t, w0 + (w1 - w0) * t);
-                let at = from + (to - from) * t;
-                mesh.colored_vertex(at, color(a, w));
-                mesh.colored_vertex(at + out * feather, Color32::TRANSPARENT);
-                if step > 0 {
-                    let low = base + (step as u32 - 1) * 2;
-                    mesh.add_triangle(low, low + 1, low + 2);
-                    mesh.add_triangle(low + 1, low + 3, low + 2);
-                }
-            }
-        }
-        mesh
-    }
-}
-
-/// Where the square, the hue bar and the shape button lie in the
-/// [`WheelShape::Band`] layout of a wheel's area: the saturation and
-/// value rectangle filling the area's width and all of its height but the
-/// row under it, which holds the bar and, at its right end, the button.
+/// Where the square and the hue bar lie in a wheel's area: the saturation
+/// and value rectangle fills the area's width and all of its height but
+/// the bar under it, which fills the area's full width. Nothing pads
+/// either: they touch each other and the edges of the area.
 struct Band {
     square: Rect,
     bar: Rect,
-    button: Rect,
-    /// The whole row, which a press for the hue may begin anywhere in.
-    row: Rect,
 }
 
 impl Band {
     fn of(area: Rect) -> Self {
         let short = area.width().min(area.height());
-        let row = (short * 0.09).clamp(16.0, 28.0);
-        let gap = row * 0.6;
-        let square = Rect::from_min_size(
-            area.min,
-            vec2(area.width(), (area.height() - row - gap).max(1.0)),
-        );
-        let top = square.bottom() + gap;
-        let button = Rect::from_min_size(pos2(square.right() - row, top), Vec2::splat(row));
-        let thickness = row * 0.55;
-        let middle = top + row / 2.0;
-        let bar = Rect::from_min_max(
-            pos2(square.left() + row / 2.0, middle - thickness / 2.0),
-            pos2(
-                button.left() - gap * 0.6 - row / 2.0,
-                middle + thickness / 2.0,
-            ),
-        );
-        let row = Rect::from_min_max(
-            pos2(square.left(), top),
-            pos2(button.left() - gap * 0.6, top + row),
-        );
-        Self {
-            square,
-            bar,
-            button,
-            row,
-        }
+        let row = (short * 0.09).clamp(16.0, 28.0).min(area.height() / 2.0);
+        let square = Rect::from_min_size(area.min, vec2(area.width(), area.height() - row));
+        let bar = Rect::from_min_max(square.left_bottom(), area.max);
+        Self { square, bar }
     }
 
     /// The hue (0 to 360) under the pointer's `x`, held to the bar.
@@ -461,115 +178,24 @@ fn hue_bar_mesh(bar: Rect) -> Mesh {
     mesh
 }
 
-/// The side of the shape button of a wheel `side` points across, or
-/// `None` when the wheel's corner is too small to hold one.
-fn shape_button_side(ui: &Ui, side: f32) -> Option<f32> {
-    // The corner of the wheel's square outside the ring holds a square of
-    // a little over a quarter of the radius.
-    let room = side / 2.0 * 0.26;
-    let button = room.min(Density::of(ui).icon_button());
-    (button >= 12.0).then_some(button)
-}
-
-/// The button at the wheel's bottom right that switches its shape. Its
-/// picture is the shape it switches to.
-fn shape_button(ui: &mut Ui, rect: Option<Rect>, id: Id, shape: WheelShape) -> Option<Response> {
-    let rect = rect?;
-    let side = rect.width();
-    let response = ui.interact(rect, id.with("shape-button"), Sense::click());
-    let label = match shape.other() {
-        WheelShape::Triangle => tr!("color-wheel-show-triangle"),
-        WheelShape::Square => tr!("color-wheel-show-square"),
-        WheelShape::Band => tr!("color-wheel-show-band"),
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    // The fill, text and focus colors egui's own widgets have, which
-    // [`Theme::visuals`] sets from the color roles, since a wheel is drawn
-    // without a theme at hand.
-    let visuals = ui.visuals().widgets.clone();
-    let lit = response.hovered() || response.is_pointer_button_down_on();
-    let t = motion::hover_t(ui.ctx(), response.id, lit);
-    let corner = visuals.inactive.corner_radius;
-    let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        corner,
-        Color32::TRANSPARENT.lerp_to_gamma(visuals.hovered.weak_bg_fill, t),
-    );
-    let ink = visuals
-        .inactive
-        .fg_stroke
-        .color
-        .lerp_to_gamma(visuals.hovered.fg_stroke.color, t);
-    // The icon stroke rule of the tokens: 1.5 at 16 to 20 points.
-    let icon = side * 0.55;
-    let stroke = Stroke::new(1.5 * (icon / icon.clamp(16.0, 20.0)), ink);
-    let c = rect.center();
-    match shape.other() {
-        WheelShape::Square => {
-            painter.rect_stroke(
-                Rect::from_center_size(c, Vec2::splat(icon * 0.8)),
-                1.0,
-                stroke,
-                StrokeKind::Middle,
-            );
-        }
-        WheelShape::Triangle => {
-            let r = icon * 0.55;
-            let corners: Vec<Pos2> = [270.0_f32, 30.0, 150.0]
-                .iter()
-                .map(|degrees| {
-                    let angle = degrees.to_radians();
-                    c + vec2(angle.cos(), angle.sin()) * r + vec2(0.0, r * 0.12)
-                })
-                .collect();
-            painter.add(Shape::closed_line(corners, stroke));
-        }
-        WheelShape::Band => {
-            let half = icon * 0.4;
-            painter.rect_stroke(
-                Rect::from_min_max(c + vec2(-half, -half * 1.15), c + vec2(half, half * 0.35)),
-                1.0,
-                stroke,
-                StrokeKind::Middle,
-            );
-            painter.line_segment(
-                [c + vec2(-half, half * 0.95), c + vec2(half, half * 0.95)],
-                stroke,
-            );
-        }
-    }
-    if crate::ui::focus_visible(ui.ctx()) && response.has_focus() {
-        painter.rect_stroke(rect, corner, visuals.active.bg_stroke, StrokeKind::Outside);
-    }
-    Some(response.on_hover_text(label))
-}
-
-/// A hue ring around a saturation and value square or a lightness and
-/// saturation triangle ([`wheel_shape`]), `side` points across, editing
-/// `rgba` in place. A button at the bottom right switches the shape of
-/// every wheel. The hue of a gray is remembered under `id`, so dragging
-/// into gray and back keeps it.
+/// A saturation and value square with a hue bar under it, `side` points
+/// across, editing `rgba` in place. The hue of a gray is remembered under
+/// `id`, so dragging into gray and back keeps it.
 pub fn color_wheel(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], side: f32) -> ColorPick {
     color_wheel_sized(ui, id, rgba, Vec2::splat(side))
 }
 
-/// [`color_wheel`] in an area of `size`. The ring shapes stay round, as
-/// large as fit in the middle of it; the band layout
-/// ([`WheelShape::Band`]) stretches to fill all of it.
+/// [`color_wheel`] in an area of `size`: the square and the bar stretch to
+/// fill all of it, with no padding.
 pub fn color_wheel_sized(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], size: Vec2) -> ColorPick {
     let (area, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let center = area.center();
-    let outer = size.x.min(size.y) / 2.0;
-    let inner = outer * 0.84;
     let hue_id = id.with("hue");
-    let shape = wheel_shape(ui.ctx());
     let mut hsv = hsv_of([rgba[0], rgba[1], rgba[2]]);
     // The hue the wheel last picked, with the very color that pick made.
     // A gray carries no hue in its bytes, and a color's bytes round its
     // hue (by a degree or more near black or gray): while the color is
     // still the one the wheel made, the wheel keeps the hue it was given,
-    // so a drag inside the shape never turns the ring.
+    // so a drag inside the square never turns the bar.
     let kept: Option<(f32, [u8; 3])> = ui.data(|data| data.get_temp(hue_id));
     if let Some((hue, made)) = kept
         && (hsv[1] <= 0.0 || hsv[2] <= 0.0 || made == [rgba[0], rgba[1], rgba[2]])
@@ -578,46 +204,24 @@ pub fn color_wheel_sized(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], size: Vec2) ->
     }
 
     let band = Band::of(area);
-    if shape != WheelShape::Band {
-        ui.painter()
-            .add(Shape::mesh(ring_mesh(center, inner, outer)));
-    }
-    let square = match shape {
-        WheelShape::Band => band.square,
-        _ => Rect::from_center_size(center, Vec2::splat(inner * 0.7 * 2.0)),
-    };
-    let triangle = Triangle::new(center, inner * 0.94, hsv[0]);
-    let mark = match shape {
-        WheelShape::Square | WheelShape::Band => {
-            ui.painter().add(Shape::mesh(square_mesh(square, hsv[0])));
-            pos2(
-                square.left() + hsv[1] * square.width(),
-                square.top() + (1.0 - hsv[2]) * square.height(),
-            )
-        }
-        WheelShape::Triangle => {
-            ui.painter().add(Shape::mesh(triangle.mesh(hsv[0], 1.0)));
-            triangle.at(hsv[1], hsv[2])
-        }
-    };
+    let square = band.square;
+    ui.painter().add(Shape::mesh(square_mesh(square, hsv[0])));
+    ui.painter().add(Shape::mesh(hue_bar_mesh(band.bar)));
+    let mark = pos2(
+        square.left() + hsv[1] * square.width(),
+        square.top() + (1.0 - hsv[2]) * square.height(),
+    );
 
-    // Markers, white over black so they show on any color.
-    let angle = hsv[0].to_radians();
-    let (ring_mark, radius) = if shape == WheelShape::Band {
-        ui.painter().add(Shape::mesh(hue_bar_mesh(band.bar)));
-        (
-            pos2(
-                band.bar.left() + hsv[0] / 360.0 * band.bar.width(),
-                band.bar.center().y,
-            ),
-            band.row.height() / 2.0 - 1.0,
-        )
-    } else {
-        (
-            center + vec2(angle.cos(), angle.sin()) * (inner + outer) / 2.0,
-            (outer - inner) / 2.0,
-        )
-    };
+    // Markers, white over black so they show on any color. The hue marker
+    // stays inside the bar's ends.
+    let radius = band.bar.height() / 2.0 - 1.0;
+    let inset = radius + 1.0;
+    let ring_mark = pos2(
+        (band.bar.left() + hsv[0] / 360.0 * band.bar.width())
+            .max(band.bar.left() + inset)
+            .min(band.bar.right() - inset),
+        band.bar.center().y,
+    );
     ui.painter()
         .circle_stroke(ring_mark, radius, Stroke::new(1.5, Color32::WHITE));
     ui.painter()
@@ -627,83 +231,28 @@ pub fn color_wheel_sized(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], size: Vec2) ->
     ui.painter()
         .circle_stroke(mark, 5.5, Stroke::new(1.0, Color32::BLACK));
 
-    // The shape button lies over the wheel's corner, so a press on it is
-    // not a pick. egui hands a drag that starts on a click-only button to
-    // the wheel under it, so a hand that slips while pressing the button
-    // must not turn the hue either.
-    // egui forgets where the press began on the frame it ends, so it is
-    // remembered for the frame the drag stops.
-    let button_rect = match shape {
-        WheelShape::Band => Some(band.button),
-        _ => shape_button_side(ui, area.width())
-            .map(|side| Rect::from_min_max(area.max - Vec2::splat(side), area.max)),
-    };
-    let button = shape_button(ui, button_rect, id, shape);
-    let held_id = id.with("press-on-shape-button");
-    let on_button = match ui.input(|input| input.pointer.press_origin()) {
-        Some(origin) => {
-            let on = button
-                .as_ref()
-                .is_some_and(|button| button.rect.contains(origin));
-            ui.data_mut(|data| data.insert_temp(held_id, on));
-            on
-        }
-        None => ui
-            .data_mut(|data| data.remove_temp::<bool>(held_id))
-            .unwrap_or(false),
-    };
     let mut pick = ColorPick {
-        dragging: response.dragged() && !on_button,
-        released: response.drag_stopped() && !on_button,
+        dragging: response.dragged(),
+        released: response.drag_stopped(),
         ..ColorPick::default()
     };
-    if let Some(button) = button
-        && button.clicked()
-    {
-        set_wheel_shape(ui.ctx(), shape.other());
-        pick.reshaped = true;
-        ui.ctx().request_repaint();
-    }
 
-    // Picking: a press on the ring turns the hue, one inside sets
+    // Picking: a press on the bar turns the hue, one in the square sets
     // saturation and value, and the drag keeps doing what the press began.
     if let Some(pointer) = response.interact_pointer_pos()
-        && !on_button
         && (response.dragged() || response.clicked() || response.drag_started())
     {
         let press = ui
             .input(|input| input.pointer.press_origin())
             .unwrap_or(pointer);
         let mut next = hsv;
-        // The ring begins at its own inner edge: a press on the square's
-        // corner or just past the triangle's tip, both close to it,
-        // stays with the shape instead of turning the hue.
-        // With the band, the hue is the bar's row, the saturation and
-        // value the square, and a press anywhere else picks nothing.
-        let hue_press = match shape {
-            WheelShape::Band => band.row.contains(press),
-            _ => (press - center).length() >= inner,
-        };
-        if hue_press {
-            next[0] = match shape {
-                WheelShape::Band => band.hue_at(pointer.x),
-                _ => {
-                    let offset = pointer - center;
-                    offset.y.atan2(offset.x).to_degrees().rem_euclid(360.0)
-                }
-            };
-        } else if shape == WheelShape::Band && !band.square.contains(press) {
-            return pick;
+        if band.bar.contains(press) {
+            next[0] = band.hue_at(pointer.x);
+        } else if square.contains(press) {
+            next[1] = ((pointer.x - square.left()) / square.width()).clamp(0.0, 1.0);
+            next[2] = 1.0 - ((pointer.y - square.top()) / square.height()).clamp(0.0, 1.0);
         } else {
-            match shape {
-                WheelShape::Square | WheelShape::Band => {
-                    next[1] = ((pointer.x - square.left()) / square.width()).clamp(0.0, 1.0);
-                    next[2] = 1.0 - ((pointer.y - square.top()) / square.height()).clamp(0.0, 1.0);
-                }
-                WheelShape::Triangle => {
-                    [next[1], next[2]] = triangle.pick(pointer);
-                }
-            }
+            return pick;
         }
         let [r, g, b] = rgb_of(next);
         ui.data_mut(|data| data.insert_temp(hue_id, (next[0], [r, g, b])));
@@ -737,13 +286,13 @@ pub fn alpha_bar(ui: &mut Ui, rgba: &mut [u8; 4], width: f32) -> ColorPick {
     let handle = Rect::from_center_size(pos2(x, bar.center().y), vec2(5.0, bar.height() + 4.0));
     ui.painter().rect_stroke(
         handle,
-        1.0,
+        0.0,
         Stroke::new(1.5, Color32::WHITE),
         StrokeKind::Middle,
     );
     ui.painter().rect_stroke(
         handle.expand(1.0),
-        2.0,
+        0.0,
         Stroke::new(1.0, Color32::BLACK),
         StrokeKind::Middle,
     );
@@ -1016,16 +565,8 @@ fn color_popup(
     }
     // The numbers of the color space the wheel shows.
     let percent = |share: f32| share * 100.0;
-    let numbers = match wheel_shape(ui.ctx()) {
-        WheelShape::Square | WheelShape::Band => {
-            let [h, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
-            format!("H {h:.0}  S {:.0}  V {:.0}", percent(s), percent(v))
-        }
-        WheelShape::Triangle => {
-            let [h, l, s] = hls_of([rgba[0], rgba[1], rgba[2]]);
-            format!("H {h:.0}  L {:.0}  S {:.0}", percent(l), percent(s))
-        }
-    };
+    let [h, sat, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
+    let numbers = format!("H {h:.0}  S {:.0}  V {:.0}", percent(sat), percent(v));
     let numbers = if alpha {
         format!("{numbers}  A {:.0}%", f32::from(rgba[3]) / 2.55)
     } else {
@@ -1102,20 +643,6 @@ mod tests {
         }
         assert_eq!(code_of([58, 123, 213, 128], true), "#3a7bd580");
         assert_eq!(code_of([58, 123, 213, 128], false), "#3a7bd5");
-    }
-
-    #[test]
-    fn hls_numbers_follow_lightness_and_saturation() {
-        assert_eq!(hls_of([255, 0, 0]), [0.0, 0.5, 1.0]);
-        assert_eq!(hls_of([255, 255, 255]), [0.0, 1.0, 0.0]);
-        assert_eq!(hls_of([0, 0, 0]), [0.0, 0.0, 0.0]);
-        let [h, l, s] = hls_of([128, 128, 128]);
-        assert!(h == 0.0 && (l - 0.502).abs() < 0.01 && s == 0.0);
-        // A light, half saturated blue: lightness 0.75, saturation 0.5.
-        let [h, l, s] = hls_of([159, 159, 223]);
-        assert!((h - 240.0).abs() < 0.5, "{h}");
-        assert!((l - 0.749).abs() < 0.01, "{l}");
-        assert!((s - 0.5).abs() < 0.01, "{s}");
     }
 
     fn press(pos: Pos2, pressed: bool) -> Event {
@@ -1252,12 +779,17 @@ mod tests {
     fn the_wheel_picks_by_eye() {
         let ctx = egui::Context::default();
         let mut rgba = [255, 255, 255, 255];
-        let picks = wheel_frames(&ctx, &mut rgba, click_at(pos2(100.0, 100.0)));
+        let picks = wheel_frames(&ctx, &mut rgba, click_at(square_of_200().center()));
         // The middle of the square: half saturation, half value, hue 0.
         assert!(picks.iter().any(|pick| pick.changed));
         let [h, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
         assert!(h.abs() < 1.0 && (s - 0.5).abs() < 0.05 && (v - 0.5).abs() < 0.05);
         assert_eq!(rgba[3], 255, "opacity untouched");
+    }
+
+    /// The square of a 200 point wheel at the top left.
+    fn square_of_200() -> Rect {
+        Band::of(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0))).square
     }
 
     /// The hue the wheel under `Id::unique("test")` keeps.
@@ -1267,33 +799,17 @@ mod tests {
             .0
     }
 
-    /// The square's corners reach almost to the ring: a press there sets
-    /// saturation and value and leaves the hue alone.
+    /// A press in the square's far corner sets saturation and value and
+    /// leaves the hue alone.
     #[test]
     fn picking_the_squares_corner_keeps_the_hue() {
         let ctx = egui::Context::default();
         let mut rgba = [0, 128, 0, 255];
-        // Just inside the top right corner (full saturation and value),
-        // 0.98 of the way from the middle to the ring.
-        wheel_frames(&ctx, &mut rgba, click_at(pos2(158.0, 42.0)));
+        let corner = square_of_200().right_top() + vec2(-0.5, 0.5);
+        wheel_frames(&ctx, &mut rgba, click_at(corner));
         let [h, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
         assert!((h - 120.0).abs() < 1.0, "the hue stayed green: {rgba:?}");
         assert!(s > 0.95 && v > 0.95, "{rgba:?}");
-    }
-
-    /// Just past the triangle's hue corner, still inside the ring, takes
-    /// the corner's color and leaves the hue alone.
-    #[test]
-    fn picking_just_past_the_triangles_tip_keeps_the_hue() {
-        let ctx = egui::Context::default();
-        set_wheel_shape(&ctx, WheelShape::Triangle);
-        let center = pos2(100.0, 100.0);
-        let mut rgba = [0, 128, 0, 255];
-        let triangle = Triangle::new(center, 100.0 * 0.84 * 0.94, 120.0);
-        let past = center + (triangle.hue - center) * (0.99 / 0.94);
-        wheel_frames(&ctx, &mut rgba, click_at(past));
-        let [h, _, s] = hls_of([rgba[0], rgba[1], rgba[2]]);
-        assert!((h - 120.0).abs() < 1.0 && s > 0.9, "{rgba:?}");
     }
 
     /// Picks inside the square never turn the hue, not by the fraction
@@ -1302,10 +818,10 @@ mod tests {
     fn dragging_inside_the_square_keeps_the_hue_bit_exact() {
         let ctx = egui::Context::default();
         let mut rgba = [255, 0, 0, 255];
-        // A hue no byte holds exactly: 37.3 degrees on the ring.
-        let angle = 37.3_f32.to_radians();
-        let on_ring = pos2(100.0, 100.0) + vec2(angle.cos(), angle.sin()) * 92.0;
-        wheel_frames(&ctx, &mut rgba, click_at(on_ring));
+        // A hue no byte holds exactly: 37.3 degrees on the bar.
+        let bar = Band::of(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0))).bar;
+        let on_bar = pos2(bar.left() + bar.width() * 37.3 / 360.0, bar.center().y);
+        wheel_frames(&ctx, &mut rgba, click_at(on_bar));
         let hue = kept_hue(&ctx);
         assert!((hue - 37.3).abs() < 0.5, "{hue}");
         for at in [
@@ -1319,38 +835,11 @@ mod tests {
         }
     }
 
-    /// Crash tips, tip 17: the button at the wheel's bottom right switches
-    /// every wheel between the HSV square and the HLS triangle, and a
-    /// press on it picks no color.
+    /// The bar turns the hue and the square sets saturation and value,
+    /// keeping the hue.
     #[test]
-    fn the_shape_button_switches_every_wheel_between_square_and_triangle() {
+    fn the_bar_picks_hue_and_the_square_saturation_and_value() {
         let ctx = egui::Context::default();
-        let mut rgba = [200, 40, 40, 255];
-        assert_eq!(wheel_shape(&ctx), WheelShape::Square);
-        let corner = pos2(196.0, 196.0);
-        let picks = wheel_frames(&ctx, &mut rgba, click_at(corner));
-        assert_eq!(wheel_shape(&ctx), WheelShape::Triangle);
-        assert!(picks.iter().any(|pick| pick.reshaped));
-        assert!(!picks.iter().any(|pick| pick.changed), "the press picked");
-        assert_eq!(rgba, [200, 40, 40, 255]);
-        let picks = wheel_frames(&ctx, &mut rgba, click_at(corner));
-        assert_eq!(wheel_shape(&ctx), WheelShape::Band);
-        assert!(picks.iter().any(|pick| pick.reshaped));
-        // The band layout keeps its button at the end of the hue bar's
-        // row, and from there the wheel goes round to the square.
-        let band = Band::of(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0)));
-        let picks = wheel_frames(&ctx, &mut rgba, click_at(band.button.center()));
-        assert_eq!(wheel_shape(&ctx), WheelShape::Square);
-        assert!(picks.iter().any(|pick| pick.reshaped));
-        assert!(!picks.iter().any(|pick| pick.changed), "the press picked");
-    }
-
-    /// The hue bar of the band layout turns the hue and the square above
-    /// it sets saturation and value, keeping the hue.
-    #[test]
-    fn the_band_picks_hue_below_and_saturation_and_value_above() {
-        let ctx = egui::Context::default();
-        set_wheel_shape(&ctx, WheelShape::Band);
         let band = Band::of(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0)));
         // A third of the way along the bar: green, hue 120.
         let mut rgba = [200, 40, 40, 255];
@@ -1370,158 +859,62 @@ mod tests {
         );
         let [_, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
         assert!(s < 0.02 && v > 0.98, "s {s} v {v}");
-        // Beside the layout, nothing is picked.
-        let before = rgba;
-        wheel_frames(
-            &ctx,
-            &mut rgba,
-            click_at(pos2(100.0, band.square.bottom() + 1.0)),
-        );
-        assert_eq!(rgba, before);
     }
 
-    /// A press on the shape button that slips into a drag picks nothing:
-    /// egui hands that drag to the wheel under the button, which would
-    /// turn the hue to the corner's angle.
+    /// The square and the bar have no padding: they touch each other and
+    /// the area's edges all round.
     #[test]
-    fn a_drag_from_the_shape_button_picks_no_color() {
-        let ctx = egui::Context::default();
-        let mut rgba = [200, 40, 40, 255];
-        let corner = pos2(196.0, 196.0);
-        let mut frames = vec![
-            Vec::new(),
-            Vec::new(),
-            vec![Event::PointerMoved(corner)],
-            vec![press(corner, true)],
-        ];
-        let mut at = corner;
-        for _ in 0..3 {
-            at -= vec2(8.0, 4.0);
-            frames.push(vec![Event::PointerMoved(at)]);
-        }
-        frames.push(vec![press(at, false)]);
-        frames.push(Vec::new());
-        let picks = wheel_frames(&ctx, &mut rgba, frames);
-        assert_eq!(rgba, [200, 40, 40, 255], "the drag turned the hue");
-        assert!(
-            !picks
-                .iter()
-                .any(|pick| pick.changed || pick.dragging || pick.released),
-            "{picks:?}"
-        );
-        assert_eq!(wheel_shape(&ctx), WheelShape::Square, "a drag is no click");
+    fn the_square_and_the_bar_leave_no_padding() {
+        let area = Rect::from_min_size(pos2(10.0, 20.0), vec2(200.0, 160.0));
+        let band = Band::of(area);
+        assert_eq!(band.square.left_top(), area.left_top());
+        assert_eq!(band.square.right(), area.right());
+        assert_eq!(band.square.bottom(), band.bar.top());
+        assert_eq!(band.bar.left_bottom(), area.left_bottom());
+        assert_eq!(band.bar.right_bottom(), area.right_bottom());
     }
 
-    /// In the triangle, the middle of the side from white to black is a
-    /// middle gray, the hue corner the pure hue, and a press outside the
-    /// triangle (but inside the ring) takes the nearest color of its edge.
-    #[test]
-    fn the_triangle_picks_lightness_and_saturation() {
-        let ctx = egui::Context::default();
-        set_wheel_shape(&ctx, WheelShape::Triangle);
-        let center = pos2(100.0, 100.0);
-        let triangle = Triangle::new(center, 100.0 * 0.8 * 0.94, 0.0);
-
-        let mut rgba = [255, 0, 0, 255];
-        let gray = triangle.white.lerp(triangle.black, 0.5);
-        wheel_frames(&ctx, &mut rgba, click_at(gray));
-        let [_, l, s] = hls_of([rgba[0], rgba[1], rgba[2]]);
-        assert!((l - 0.5).abs() < 0.02 && s < 0.02, "{rgba:?}");
-
-        // Back to the hue corner, a little inside it.
-        let corner = triangle.hue.lerp(center, 0.02);
-        wheel_frames(&ctx, &mut rgba, click_at(corner));
-        let [h, l, s] = hls_of([rgba[0], rgba[1], rgba[2]]);
-        assert!(
-            h.abs() < 1.0 && (l - 0.5).abs() < 0.04 && s > 0.95,
-            "{rgba:?}"
-        );
-
-        // Beyond the white and black side, still inside the ring: the
-        // edge's gray.
-        let beyond = gray + (gray - center).normalized() * 6.0;
-        wheel_frames(&ctx, &mut rgba, click_at(beyond));
-        let [_, l, s] = hls_of([rgba[0], rgba[1], rgba[2]]);
-        assert!((l - 0.5).abs() < 0.04 && s < 0.02, "{rgba:?}");
-    }
-
-    #[test]
-    fn the_triangle_places_and_finds_every_color_alike() {
-        let triangle = Triangle::new(pos2(50.0, 50.0), 40.0, 210.0);
-        for s in [0.0, 0.25, 0.5, 1.0] {
-            for v in [0.1, 0.5, 0.9, 1.0] {
-                let [s2, v2] = triangle.pick(triangle.at(s, v));
-                assert!((v2 - v).abs() < 1e-3, "v {v} came back {v2}");
-                assert!((s2 - s).abs() < 1e-3, "s {s} at v {v} came back {s2}");
-            }
-        }
-    }
-
-    /// The wheel stays smooth at every size and in both shapes: the
-    /// ring's two circular edges and the triangle's sides are feathered,
-    /// because egui antialiases no mesh, and the inner mesh follows the
-    /// wheel so no grid shows in its gradient.
+    /// The meshes follow the wheel's size, so no grid shows in the
+    /// square's gradient at any size.
     #[test]
     fn the_wheel_stays_smooth_at_every_size() {
-        for shape in [WheelShape::Square, WheelShape::Triangle] {
-            let ctx = egui::Context::default();
-            set_wheel_shape(&ctx, shape);
-            let mut largest = Vec::new();
-            for side in [140.0_f32, 300.0] {
-                let mut rgba = [255, 0, 0, 255];
-                let mut faded = Vec::new();
-                let mut biggest = 0;
-                let raw = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(
-                        Pos2::ZERO,
-                        vec2(side + 20.0, side + 20.0),
-                    )),
-                    ..egui::RawInput::default()
-                };
-                let output = ctx.run_ui(raw, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::ZERO;
-                    color_wheel(ui, Id::unique("test"), &mut rgba, side);
-                });
-                // The meshes can sit in a layer's shape list inside another.
-                fn look(shape: &Shape, faded: &mut Vec<usize>, biggest: &mut usize) {
-                    match shape {
-                        Shape::Mesh(mesh) => {
-                            faded.push(
-                                mesh.vertices
-                                    .iter()
-                                    .filter(|vertex| vertex.color.a() == 0)
-                                    .count(),
-                            );
-                            *biggest = (*biggest).max(mesh.vertices.len());
+        let ctx = egui::Context::default();
+        let mut largest = Vec::new();
+        for side in [140.0_f32, 300.0] {
+            let mut rgba = [255, 0, 0, 255];
+            let mut biggest = 0;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    vec2(side + 20.0, side + 20.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            let output = ctx.run_ui(raw, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                color_wheel(ui, Id::unique("test"), &mut rgba, side);
+            });
+            // The meshes can sit in a layer's shape list inside another.
+            fn look(shape: &Shape, biggest: &mut usize) {
+                match shape {
+                    Shape::Mesh(mesh) => *biggest = (*biggest).max(mesh.vertices.len()),
+                    Shape::Vec(shapes) => {
+                        for shape in shapes {
+                            look(shape, biggest);
                         }
-                        Shape::Vec(shapes) => {
-                            for shape in shapes {
-                                look(shape, faded, biggest);
-                            }
-                        }
-                        _ => {}
                     }
+                    _ => {}
                 }
-                for clipped in &output.shapes {
-                    look(&clipped.shape, &mut faded, &mut biggest);
-                }
-                output.drop_without_applying_deltas();
-                assert!(
-                    faded.first().is_some_and(|count| *count > 0),
-                    "the ring has no feathered edge at {side} points across"
-                );
-                if shape == WheelShape::Triangle {
-                    assert!(
-                        faded.get(1).is_some_and(|count| *count > 0),
-                        "the triangle has no feathered side at {side} points across"
-                    );
-                }
-                largest.push(biggest);
             }
-            assert!(
-                largest[1] > largest[0],
-                "the meshes do not follow the wheel's size: {largest:?}"
-            );
+            for clipped in &output.shapes {
+                look(&clipped.shape, &mut biggest);
+            }
+            output.drop_without_applying_deltas();
+            largest.push(biggest);
         }
+        assert!(
+            largest[1] > largest[0],
+            "the meshes do not follow the wheel's size: {largest:?}"
+        );
     }
 }

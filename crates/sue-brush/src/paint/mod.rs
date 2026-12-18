@@ -13,6 +13,7 @@
 //! | Tip pictures, flips and the paper laid dab by dab | [`stamp`] |
 //! | Strokes whose dabs differ in color, and how their dabs meet (over or darken) | [`color_buffer`] |
 //! | Mixing (amount of paint, density of paint, color stretch, blur) and the blend tools | [`wet`] |
+//! | The paper: where it is laid, on each dab or the whole stroke | [`paper`] |
 //! | The dual brush, the paper laid on the whole stroke, anti-overflow, the watercolor edge, tone scraping | [`finish`] |
 //! | Sharp angles | [`corners`] |
 //! | The anti-overflow region | [`overflow`] |
@@ -34,6 +35,7 @@ pub mod finish;
 pub mod lay;
 pub mod math;
 pub mod overflow;
+pub mod paper;
 pub mod plan;
 mod settings;
 pub mod stamp;

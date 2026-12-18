@@ -150,15 +150,4 @@ impl SuePaint {
         let height = if at > 0 { y + row } else { y };
         (places, height)
     }
-
-    /// How high Quick Access's body is when it shows the set it shows
-    /// whole, `width` points wide: the sets' tabs and every button (an
-    /// empty set: the room its note takes). The palette that pops out of
-    /// the strip is made this high when the window has the room.
-    pub(crate) fn quick_access_height(&self, width: f32, density: Density, theme: &Theme) -> f32 {
-        let pad = theme.space(Space::S2);
-        let holder = Holder::QuickAccess(self.quick_access.shown);
-        let (_, height) = self.quick_access_places(holder, width - pad * 2.0, density, theme);
-        density.tab_strip() + pad * 2.0 + height.max(density.row() * 2.0)
-    }
 }

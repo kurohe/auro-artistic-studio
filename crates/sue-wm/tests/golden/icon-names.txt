@@ -190,8 +190,6 @@ palette-brush-grid
 palette-color-wheel
 palette-color-sliders
 palette-color-set
-palette-intermediate
-palette-approximate
 palette-color-history
 palette-navigator
 palette-sub-view

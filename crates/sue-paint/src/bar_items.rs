@@ -109,12 +109,10 @@ const DEFAULT_SET_2: [&[&str]; 2] = [
 
 /// The palettes that can pop up from a button, as Clip Studio Paint's
 /// "Pop-up palettes".
-pub(crate) const POPUP_PALETTES: [Palette; 13] = [
+pub(crate) const POPUP_PALETTES: [Palette; 11] = [
     Palette::Color,
     Palette::ColorSlider,
     Palette::ColorSet,
-    Palette::Intermediate,
-    Palette::Approximate,
     Palette::ColorHistory,
     Palette::SubTool,
     Palette::ToolProperty,
@@ -378,8 +376,6 @@ pub(crate) const fn palette_icon_name(palette: Palette) -> &'static str {
         Palette::Color => "palette-color-wheel",
         Palette::ColorSlider => "palette-color-sliders",
         Palette::ColorSet => "palette-color-set",
-        Palette::Intermediate => "palette-intermediate",
-        Palette::Approximate => "palette-approximate",
         Palette::ColorHistory => "palette-color-history",
         Palette::Navigator => "palette-navigator",
         Palette::SubView => "palette-sub-view",
@@ -392,6 +388,7 @@ pub(crate) const fn palette_icon_name(palette: Palette) -> &'static str {
         Palette::Cels => "palette-cels",
         Palette::Layer => "layers",
         Palette::LayerProperty => "layer-property",
+        Palette::Canvas => "palette-navigator",
     }
 }
 

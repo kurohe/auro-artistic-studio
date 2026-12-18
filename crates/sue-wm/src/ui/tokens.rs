@@ -379,21 +379,16 @@ impl Theme {
     /// corner can be: the painter holds it to half the short side.
     #[must_use]
     pub fn radius(&self, step: Radius) -> f32 {
-        match step {
-            Radius::Xs => self.control_radius / 3.0,
-            Radius::Sm => self.control_radius * 2.0 / 3.0,
-            Radius::Md => self.control_radius,
-            Radius::Lg => self.card_radius,
-            Radius::Xl => self.pill_radius,
-            Radius::Full => 255.0,
-        }
-        .max(0.0)
+        // Square corners everywhere: no step is rounded.
+        let _ = step;
+        0.0
     }
 
     /// A corner radius step, as egui takes it.
     #[must_use]
     pub fn corner(&self, step: Radius) -> CornerRadius {
-        CornerRadius::same(self.radius(step).round().clamp(0.0, 255.0) as u8)
+        let _ = step;
+        CornerRadius::ZERO
     }
 
     /// A step of the spacing scale, in points.
@@ -730,13 +725,17 @@ mod tests {
     #[test]
     fn radii_follow_the_rice() {
         let theme = default_theme();
-        assert_eq!(theme.radius(Radius::Xs), 2.0);
-        assert_eq!(theme.radius(Radius::Sm), 4.0);
-        assert_eq!(theme.radius(Radius::Md), 6.0);
-        assert_eq!(theme.radius(Radius::Lg), 10.0);
-        assert_eq!(theme.radius(Radius::Xl), 14.0);
-        assert_eq!(theme.corner(Radius::Md), CornerRadius::same(6));
-        assert_eq!(theme.corner(Radius::Full), CornerRadius::same(255));
+        for step in [
+            Radius::Xs,
+            Radius::Sm,
+            Radius::Md,
+            Radius::Lg,
+            Radius::Xl,
+            Radius::Full,
+        ] {
+            assert_eq!(theme.radius(step), 0.0);
+            assert_eq!(theme.corner(step), CornerRadius::ZERO);
+        }
         // A sharp theme is sharp all the way down.
         let sharp = Theme {
             control_radius: 0.0,

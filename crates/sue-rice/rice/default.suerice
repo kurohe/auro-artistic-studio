@@ -32,7 +32,9 @@ display {
   interface: "auto";                /* {auto|desktop|tablet|phone} Layout: auto follows the device (touch layouts on tablets and phones); pick one to switch */
   phone_frame: false;               /* On a computer, draw the phone layout in a phone-wide column in the middle of the window */
   gpu_preference: "auto";           /* {auto|integrated|discrete} GPU that draws the window; auto uses the display's GPU (applies after a restart) */
+  hub_layout: "";                   /* @text Where the panels of the Hub's Home sit; Sue keeps this itself (empty: default layout) */
   dialog_places: "";                /* @text Where each dialog was last put and the size it was made; Sue keeps this itself (empty opens every dialog in the middle again) */
+  hub_order: "";                    /* @text The order a person dragged the Hub's projects into; Sue keeps this itself (empty: newest first) */
 }
 
 input {

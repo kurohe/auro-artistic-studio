@@ -102,7 +102,7 @@ impl Disc {
 }
 
 /// A rectangle of layer pixels: `x0..x1` by `y0..y1`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PixelRect {
     /// The first column.
     pub x0: i32,

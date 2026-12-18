@@ -477,6 +477,8 @@ pub struct SuePaint {
     pub(crate) menus_hidden: bool,
     /// Where the palettes are docked, floating or collapsed.
     pub(crate) dock: crate::dock::Dock,
+    /// Vertical position of the shared palette-and-canvas workspace.
+    pub(crate) layout_scroll_y: f32,
     /// The Sub View's reference pictures.
     pub(crate) sub_view: crate::subview::SubView,
     /// The Selection tool's layer while a selection is being drawn with the
@@ -786,12 +788,6 @@ pub struct SuePaint {
     pub(crate) eraser_end: crate::tools::EraserEnd,
     pub(crate) panels: Panels,
     pub(crate) color_tab: u8,
-    /// The Intermediate Color palette's corner colors (top left, top right,
-    /// bottom left, bottom right) and how many steps it blends them in.
-    pub(crate) intermediate: ([[u8; 3]; 4], u32),
-    /// The Approximate Color palette's axes (across, down: 0 hue, 1
-    /// saturation, 2 brightness) and how far it reaches, 0 to 1.
-    pub(crate) approximate: (u8, u8, f32),
     pub(crate) set_tab: u8,
     pub(crate) tool_tab: u8,
     pub(crate) layer_tab: u8,
@@ -1079,16 +1075,6 @@ impl Default for SuePaint {
             eraser_end: crate::tools::EraserEnd::default(),
             panels: Panels::default(),
             color_tab: 0,
-            intermediate: (
-                [
-                    [220, 60, 60],
-                    [250, 220, 70],
-                    [60, 110, 220],
-                    [255, 255, 255],
-                ],
-                6,
-            ),
-            approximate: (0, 2, 0.5),
             set_tab: 0,
             tool_tab: 1,
             layer_tab: 0,
@@ -1110,6 +1096,7 @@ impl Default for SuePaint {
             transparent: false,
             menus_hidden: false,
             dock: crate::dock::Dock::default(),
+            layout_scroll_y: 0.0,
             sub_view: crate::subview::SubView::default(),
             selection_session: None,
             selection_confirm: false,
@@ -1125,7 +1112,7 @@ impl Default for SuePaint {
             ready: true,
             cover: 1.0,
             present: false,
-            layout_style: crate::layout_style::CLASSIC,
+            layout_style: crate::layout_style::SUE_PAINT,
             hidden_all: None,
             strip_as_tab: false,
             current_workspace: None,

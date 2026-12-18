@@ -410,7 +410,7 @@ fn sue_paint_starts_in_the_clip_studio_style() {
     paint.step(vec![egui::Event::PointerMoved(egui::pos2(720.0, 400.0))]);
     paint.settle(30);
     // Sub Tool, Tool Property and Brush Size stacked at the left, over the
-    // six color palettes as tabs.
+    // four color palettes as tabs.
     let sub = below(&paint, "Sub Tool", top).expect("Sub Tool");
     let property = below(&paint, "Tool Property", top).expect("Tool Property");
     let size = below(&paint, "Brush Size", top).expect("Brush Size");
@@ -419,8 +419,6 @@ fn sue_paint_starts_in_the_clip_studio_style() {
         "color",
         "color_slider",
         "color_set",
-        "intermediate_color",
-        "approximate_color",
         "color_history",
     ] {
         let tab = sue_wm::dock::tab_place(&paint.ctx, key).expect(key);
@@ -551,7 +549,7 @@ fn sue_paint_palette_menu_sits_top_left_and_hides_its_palette() {
 }
 
 /// Every palette that can show in Sue Paint's dock, by key and name.
-const PALETTES: [(&str, &str); 21] = [
+const PALETTES: [(&str, &str); 19] = [
     ("sub_tool", "Sub Tool"),
     ("tool_property", "Tool Property"),
     ("brush_grid", "Brush Size"),
@@ -559,8 +557,6 @@ const PALETTES: [(&str, &str); 21] = [
     ("color", "Color Wheel"),
     ("color_slider", "Color Slider"),
     ("color_set", "Color Set"),
-    ("intermediate_color", "Intermediate Color"),
-    ("approximate_color", "Approximate Color"),
     ("color_history", "Color History"),
     ("navigator", "Navigator"),
     ("sub_view", "Sub View"),

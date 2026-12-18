@@ -231,8 +231,8 @@ impl Make {
     /// Each dab is a puff of `density` drops `size` of the brush's size,
     /// gathered toward the middle by `deviation` (0 to 1).
     fn spray(mut self, size: f32, density: f32, deviation: f32) -> Self {
-        extra(&mut self.preset, paint_field::SPRAY, &[1]);
-        extra(&mut self.preset, paint_field::SPRAY_LINKED, &[1]);
+        self.preset.set_extra(paint_field::SPRAY, &[1]);
+        self.preset.set_extra(paint_field::SPRAY_LINKED, &[1]);
         self.set(paint_key::PARTICLE_SIZE, size)
             .set(paint_key::PARTICLE_DENSITY, density)
             .set(paint_key::SPRAY_DEVIATION, deviation)
@@ -350,7 +350,7 @@ impl Make {
 
     /// Sets the paint behaviours' flag `key`.
     fn flag(mut self, key: &str) -> Self {
-        extra(&mut self.preset, key, &[1]);
+        self.preset.set_extra(key, &[1]);
         self
     }
 
@@ -389,12 +389,8 @@ impl Make {
                     TextureMode::Subtract | TextureMode::Height => ModelTextureMode::Subtract,
                     _ => ModelTextureMode::Multiply,
                 };
-                extra(&mut preset, paint_field::TEXTURE_PAPER, name.as_bytes());
-                extra(
-                    &mut preset,
-                    paint_field::TEXTURE_MODE,
-                    mode.name().as_bytes(),
-                );
+                preset.set_extra(paint_field::TEXTURE_PAPER, name.as_bytes());
+                preset.set_extra(paint_field::TEXTURE_MODE, mode.name().as_bytes());
             }
             preset.texture = Some(texture);
             preset.set(param::TEXTURE_STRENGTH, self.grain);
@@ -409,7 +405,7 @@ impl Make {
             preset.mix = Some(mixing);
         }
         if let Some((range, opacity, darkness, blur)) = self.watercolor {
-            extra(&mut preset, paint_field::WATERCOLOR, &[1]);
+            preset.set_extra(paint_field::WATERCOLOR, &[1]);
             preset.set(paint_key::WATERCOLOR_RANGE, range);
             preset.set(paint_key::WATERCOLOR_OPACITY, opacity);
             preset.set(paint_key::WATERCOLOR_DARKNESS, darkness);
@@ -476,15 +472,6 @@ impl Make {
             preset.engine = EngineKind::Blend(name.to_owned());
         }
         preset
-    }
-}
-
-/// Sets the field `key` of `preset` to `bytes`.
-fn extra(preset: &mut BrushPreset, key: &str, bytes: &[u8]) {
-    if let Some(slot) = preset.extra.iter_mut().find(|(k, _)| k == key) {
-        slot.1 = bytes.to_vec();
-    } else {
-        preset.extra.push((key.to_owned(), bytes.to_vec()));
     }
 }
 

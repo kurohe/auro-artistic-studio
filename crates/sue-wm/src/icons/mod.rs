@@ -1007,12 +1007,6 @@ icons! {
     PaletteColorSliders = "palette-color-sliders" => PLACEHOLDER,
     /// Three color cards fanned out from one rivet: a set of colors to pick from.
     PaletteColorSet = "palette-color-set" => PLACEHOLDER,
-    /// A strip cut into three cells, the middle one solid: a color that lies between the colors
-    /// on either side of it.
-    PaletteIntermediate = "palette-intermediate" => PLACEHOLDER,
-    /// A square cut into three by three cells, the middle one solid: colors close to the current
-    /// one.
-    PaletteApproximate = "palette-approximate" => PLACEHOLDER,
     /// An arrow pointing back to the left over a row of three color chips, the first one solid:
     /// the colors used before.
     PaletteColorHistory = "palette-color-history" => PLACEHOLDER,

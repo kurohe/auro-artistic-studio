@@ -1,8 +1,6 @@
 //! Each frame: the language, the layout for the device, the body, and
 //! keeping the canvases in step with the arena.
 
-use std::path::PathBuf;
-
 use egui::{Rect, Ui};
 use sue_core::txn::{Batch, SetProperty};
 use sue_core::{Arena, EntityId};
@@ -197,8 +195,6 @@ impl SuePaint {
             self.engine_settle(cx);
         }
         self.follow_language(cx);
-        // The layout style, changed in Settings, the Window menu or by undo.
-        self.follow_layout_style(cx);
         self.pen_curve = cx
             .rice()
             .get_str(crate::dialogs::PEN_PRESSURE)
@@ -218,8 +214,6 @@ impl SuePaint {
         }
         self.sync_docs(&cx.world.arena);
         self.selection_tick(cx);
-        self.hub
-            .forget_old_cache(cx.catalog.folders.get("cache").map(PathBuf::as_path));
         if present {
             // A material the Hub's Materials place put on the canvas.
             self.paste_from_hub(cx);
@@ -324,11 +318,9 @@ impl SuePaint {
     }
 
     /// Puts the palettes where `form`'s layout wants them, once, when the
-    /// studio first shows in it or the interface changes: a tablet keeps the
-    /// tool strip and the layers docked and the rest as icons beside the
-    /// canvas, ready to pop out over it.
+    /// studio first shows in it or the interface changes: every form factor
+    /// uses the same vertically scrolling rows, with no floating palettes.
     pub(super) fn lay_out_for(&mut self, form: sue_platform::FormFactor) {
-        use crate::dock::Palette;
         self.laid_for = Some(form);
         self.sheet = None;
         match form {
@@ -337,18 +329,6 @@ impl SuePaint {
                     self.desk_dock = Some(self.dock.clone());
                 }
                 self.dock = self.style_layout();
-                // Every palette but the tools and the layers as icons, a
-                // group's tabs sharing one.
-                for palette in [
-                    Palette::SubTool,
-                    Palette::ToolProperty,
-                    Palette::BrushGrid,
-                    Palette::Color,
-                    Palette::Navigator,
-                    Palette::LayerProperty,
-                ] {
-                    self.dock.iconize_group(palette);
-                }
             }
             // Back from a tablet: the desktop's layout as it was.
             sue_platform::FormFactor::Desktop => {
@@ -360,9 +340,9 @@ impl SuePaint {
         }
     }
 
-    /// Lays out the palettes around the canvas: docked, tabbed, collapsed
-    /// or floating (`dock`), the timeline and other palettes under the
-    /// canvas, and the canvas; and keeps the layout for the next run.
+    /// Lays out the palette rows, with the canvas as a tile of one of
+    /// them, in one vertical
+    /// scrolling workspace, and keeps the layout for the next run.
     pub(super) fn body(
         &mut self,
         ui: &mut Ui,
@@ -371,7 +351,12 @@ impl SuePaint {
         theme: &sue_wm::Theme,
     ) {
         let center = self.dock_ui(ui, body, cx, theme);
-        self.canvas_area(ui, center, cx, theme);
+        let original_clip = ui.clip_rect();
+        ui.set_clip_rect(body);
+        if center.is_positive() {
+            self.canvas_area(ui, center, cx, theme);
+        }
+        ui.set_clip_rect(original_clip);
         if self.ready {
             self.keep_layout(ui.ctx(), cx);
             self.tool_palettes_frame(ui.ctx(), cx, theme);

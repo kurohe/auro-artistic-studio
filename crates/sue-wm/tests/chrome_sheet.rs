@@ -16,10 +16,7 @@ use sue_platform::{EguiPainter, GpuContext, wgpu};
 use sue_rice::{RiceSchema, ThemePreset, builtin_presets};
 use sue_wm::ui::Density;
 use sue_wm::widgets::{self, CurveLabels};
-use sue_wm::{
-    Palette, PaletteEntry, SpringMode, SpringParams, Theme, WheelShape, color_button,
-    set_wheel_shape,
-};
+use sue_wm::{Palette, PaletteEntry, SpringMode, SpringParams, Theme, color_button};
 use zune_core::bit_depth::BitDepth;
 use zune_core::colorspace::ColorSpace;
 use zune_core::options::EncoderOptions;
@@ -179,18 +176,13 @@ impl Sheet {
                 &theme,
             );
         });
-        Self::label(ui2, "Color wheel: HSV square, HLS triangle", &theme);
+        Self::label(ui2, "Color wheel: HSV square with hue bar", &theme);
         ui2.horizontal_top(|ui| {
-            set_wheel_shape(ui.ctx(), WheelShape::Square);
             let _ = sue_wm::color_wheel(ui, Id::unique("sheet-square"), &mut self.colors[0], 176.0);
-            ui.add_space(8.0);
-            set_wheel_shape(ui.ctx(), WheelShape::Triangle);
-            let _ =
-                sue_wm::color_wheel(ui, Id::unique("sheet-triangle"), &mut self.colors[1], 176.0);
         });
         Self::label(
             ui2,
-            "Small wheels: gray, and too small for the button",
+            "Small wheels: gray, and small",
             &theme,
         );
         ui2.horizontal_top(|ui| {

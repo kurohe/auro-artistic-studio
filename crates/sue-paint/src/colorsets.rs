@@ -129,44 +129,17 @@ impl Standard {
         }
     }
 
-    /// The set.
+    /// The set: the colors of its text file in `assets/colorsets/`, one
+    /// hex code a line.
     #[must_use]
     pub fn set(self) -> ColorSet {
-        let colors: Vec<[u8; 3]> = match self {
-            Self::Default => color::DEFAULT_SET.to_vec(),
-            Self::Grays => (0..=16_u32)
-                .map(|step| {
-                    let value = u8::try_from(step * 255 / 16).unwrap_or(u8::MAX);
-                    [value, value, value]
-                })
-                .collect(),
-            Self::SkinTones => vec![
-                [255, 224, 196],
-                [250, 208, 176],
-                [241, 194, 160],
-                [224, 172, 135],
-                [198, 141, 104],
-                [168, 112, 80],
-                [141, 88, 60],
-                [113, 68, 45],
-                [86, 52, 36],
-                [60, 38, 28],
-                [255, 200, 190],
-                [230, 160, 150],
-            ],
-            Self::Pastels => vec![
-                [255, 209, 220],
-                [255, 228, 196],
-                [255, 250, 205],
-                [214, 245, 214],
-                [204, 236, 255],
-                [221, 214, 255],
-                [245, 214, 255],
-                [255, 236, 236],
-                [230, 255, 245],
-                [240, 240, 255],
-            ],
+        let text = match self {
+            Self::Default => include_str!("../assets/colorsets/default.txt"),
+            Self::Grays => include_str!("../assets/colorsets/grays.txt"),
+            Self::SkinTones => include_str!("../assets/colorsets/skin-tones.txt"),
+            Self::Pastels => include_str!("../assets/colorsets/pastels.txt"),
         };
+        let colors: Vec<[u8; 3]> = text.lines().filter_map(color::parse_hex).collect();
         ColorSet::of(&self.name(), &colors)
     }
 }

@@ -29,7 +29,8 @@ use super::wet::{Backdrop, SharedTips, Wet, WetCanvas, blender};
 use crate::buffer::{Combine, MergeError, StrokeBuffer, TILE, TileKey};
 use crate::input::StrokePoint;
 use crate::raster::{Disc, PixelRect, Ribbon, RibbonPoint, TipImage};
-use crate::texture::{Paper, Texture, TextureSettings};
+use super::paper::PaperOption;
+use crate::texture::{Paper, Texture};
 
 /// The colors a stroke paints with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,7 +121,7 @@ pub struct PaintStroke {
     dual_pictures: Arc<[TipImage]>,
     /// The width of a hard round rim's antialiasing.
     edge: f32,
-    texture: Option<(Arc<Paper>, TextureSettings)>,
+    texture: PaperOption,
     overflow: Option<Arc<Region>>,
     /// Committed points not yet planned, kept while corners are rounded
     /// (sharp angles off), with the points before them they read.
@@ -238,10 +239,10 @@ impl PaintStroke {
             buffer: StrokeBuffer::new(Combine::Max),
         });
         let edge = edge_of(preset.antialias);
-        let texture = match (&behaviours.texture, resources.paper) {
+        let texture = PaperOption::new(match (&behaviours.texture, resources.paper) {
             (Some(choice), Some(paper)) => Some((paper, choice.settings)),
             _ => None,
-        };
+        });
         Self {
             behaviours: behaviours.clone(),
             lay,
@@ -368,11 +369,7 @@ impl PaintStroke {
         // A wet stroke's paper, unless laid by dab, holds its paint
         // back where it meets the layer ([`Self::paper`]), as a whole
         // stroke's does.
-        let texture = self
-            .texture
-            .as_ref()
-            .filter(|(_, settings)| settings.per_dab)
-            .map(|(paper, settings)| Texture::new(paper, *settings));
+        let texture = self.texture.per_dab();
         let texture = texture.as_ref();
         let tips = Tips {
             pictures: &self.pictures,
@@ -390,11 +387,7 @@ impl PaintStroke {
                         let shared = SharedTips {
                             pictures: Arc::clone(&self.pictures),
                             edge: self.edge,
-                            texture: self
-                                .texture
-                                .as_ref()
-                                .filter(|(_, settings)| settings.per_dab)
-                                .cloned(),
+                            texture: self.texture.shared_per_dab(),
                         };
                         if let Err(error) = stamp_coverage_shared(
                             &mut painter,
@@ -425,11 +418,7 @@ impl PaintStroke {
                             let shared = SharedTips {
                                 pictures: Arc::clone(&self.pictures),
                                 edge: self.edge,
-                                texture: self
-                                    .texture
-                                    .as_ref()
-                                    .filter(|(_, settings)| settings.per_dab)
-                                    .cloned(),
+                                texture: self.texture.shared_per_dab(),
                             };
                             if let Err(error) = canvas.stamp_shared(backdrop, dabs, &shared, pool) {
                                 self.failed = Some(error);
@@ -687,11 +676,7 @@ impl PaintStroke {
     fn finishing(&self, live: bool) -> Finish<'_> {
         Finish {
             dual: self.dual.as_ref().map(|d| (&d.buffer, d.settings.mode)),
-            texture: self
-                .texture
-                .as_ref()
-                .filter(|(_, settings)| !settings.per_dab)
-                .map(|(paper, settings)| Texture::new(paper, *settings)),
+            texture: self.texture.whole_stroke(),
             overflow: self.overflow.as_deref(),
             watercolor: self
                 .behaviours
@@ -703,10 +688,7 @@ impl PaintStroke {
 
     /// The paper laid once on the whole stroke (not by dab), if any.
     fn paper(&self) -> Option<Texture<'_>> {
-        self.texture
-            .as_ref()
-            .filter(|(_, settings)| !settings.per_dab)
-            .map(|(paper, settings)| Texture::new(paper, *settings))
+        self.texture.whole_stroke()
     }
 
     /// For a mixing stroke, layer pixel `(x, y)` as the live view shows

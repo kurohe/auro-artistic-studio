@@ -9,42 +9,32 @@
 //! file, the command `window.layout_style.<id>` and the layout files), so
 //! it never changes; its name is one language key.
 //!
-//! "Clip Studio" (`classic`) arranges the palettes as Clip Studio Paint
-//! does. "Sue Paint" (`sue_paint`) is listed for later, grayed out: it is
-//! not built, so it can never be the style in use ([`current`]).
+//! Sue Paint has one active layout: a vertically scrolling strip of rows.
+//! Legacy style identifiers are ignored so old settings cannot restore
+//! the retired dock arrangement.
 
 use sue_rice::RiceSchema;
 use sue_wm::Choice;
-use sue_wm::dock::{DockPanel, LayoutStyle};
+use sue_wm::dock::LayoutStyle;
 
 use crate::dock::Palette;
 
 /// The setting that names the style in use.
 pub(crate) const KEY: &str = "sue_paint.layout_style";
 
-/// The "Clip Studio" style: Clip Studio Paint's arrangement.
-pub(crate) const CLASSIC: &str = "classic";
-
-/// The "Sue Paint" style, listed for later and not built yet.
+/// The active vertically scrolling workspace.
 pub(crate) const SUE_PAINT: &str = "sue_paint";
 
 /// The commands that choose a style: `window.layout_style.<id>`.
 pub(crate) const COMMAND_PREFIX: &str = "window.layout_style.";
 
-/// Every layout style, the default one first.
-pub(crate) static STYLES: [LayoutStyle<Palette>; 2] = [
-    LayoutStyle {
-        id: CLASSIC,
-        label: "layout-style-classic",
-        available: true,
-        layout: crate::dock::classic_layout,
-    },
+/// Sue Paint's scrolling layout is the sole selectable default.
+pub(crate) static STYLES: [LayoutStyle<Palette>; 1] = [
     LayoutStyle {
         id: SUE_PAINT,
         label: "layout-style-sue-paint",
-        available: false,
-        // Not built: until it is, it would look like the default.
-        layout: crate::dock::classic_layout,
+        available: true,
+        layout: crate::dock::scrolling_layout,
     },
 ];
 
@@ -52,9 +42,8 @@ pub(crate) static STYLES: [LayoutStyle<Palette>; 2] = [
 /// yet, is the default (someone can still type it into the settings
 /// file).
 #[must_use]
-pub(crate) fn current(rice: &RiceSchema) -> &'static LayoutStyle<Palette> {
-    let id = rice.get_str(KEY).unwrap_or(CLASSIC);
-    Palette::style(id).unwrap_or(&STYLES[0])
+pub(crate) fn current(_rice: &RiceSchema) -> &'static LayoutStyle<Palette> {
+    &STYLES[0]
 }
 
 /// The style a registry id names, built or not.
@@ -85,9 +74,6 @@ pub(crate) fn choices() -> Vec<Choice> {
 /// (`layout.sue_paint.txt`), so switching styles and back loses nothing.
 #[must_use]
 pub(crate) fn file_for(id: &str, file: &str) -> String {
-    if id == CLASSIC {
-        return file.to_owned();
-    }
     match file.rsplit_once('.') {
         Some((stem, extension)) => format!("{stem}.{id}.{extension}"),
         None => format!("{file}.{id}"),
@@ -98,52 +84,23 @@ pub(crate) fn file_for(id: &str, file: &str) -> String {
 mod tests {
     use super::*;
 
-    fn rice_naming(id: Option<&str>) -> RiceSchema {
-        match id {
-            Some(id) => RiceSchema::parse(&format!("sue_paint {{\n  layout_style: \"{id}\";\n}}\n"))
-                .expect("a settings file with the style"),
-            None => RiceSchema::new(),
-        }
-    }
-
     #[test]
-    fn the_first_style_is_built_and_is_the_default() {
-        assert_eq!(STYLES[0].id, CLASSIC);
+    fn scrolling_layout_is_the_only_available_default() {
+        assert_eq!(STYLES.len(), 1);
+        assert_eq!(STYLES[0].id, SUE_PAINT);
         assert!(STYLES[0].available);
-        assert_eq!(Palette::styles()[0].id, CLASSIC);
-        assert_eq!(current(&rice_naming(None)).id, CLASSIC);
-        let _english = sue_lang::scope(sue_lang::ENGLISH);
-        assert_eq!(label(&STYLES[0]), "Clip Studio");
-        assert_eq!(label(&STYLES[1]), "Sue Paint (Coming Later)");
+        assert_eq!(current(&RiceSchema::new()).id, SUE_PAINT);
+        assert_eq!(choices().len(), 1);
+        assert!(choices()[0].enabled);
     }
 
     #[test]
-    fn a_style_that_is_not_built_is_never_the_one_in_use() {
-        assert!(!by_id(SUE_PAINT).is_some_and(|style| style.available));
-        for named in [SUE_PAINT, "no-such-style", ""] {
-            assert_eq!(current(&rice_naming(Some(named))).id, CLASSIC, "{named}");
+    fn old_style_names_cannot_select_the_deprecated_layout() {
+        for id in ["classic", "no-such-style", ""] {
+            let rice = RiceSchema::parse(&format!(
+                "sue_paint {{\n  layout_style: \"{id}\";\n}}\n"
+            )).expect("valid settings");
+            assert_eq!(current(&rice).id, SUE_PAINT);
         }
-        let choices = choices();
-        assert_eq!(choices.len(), STYLES.len());
-        assert!(choices[0].enabled);
-        assert!(!choices[1].enabled, "listed, grayed out");
-    }
-
-    #[test]
-    fn ids_are_names_a_settings_file_and_a_command_can_hold() {
-        for style in &STYLES {
-            assert!(
-                style.id.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
-                "{}",
-                style.id
-            );
-            assert!(sue_lang::has("paint", style.label), "{}", style.label);
-        }
-        assert_eq!(file_for(CLASSIC, "layout.txt"), "layout.txt");
-        assert_eq!(file_for(SUE_PAINT, "layout.txt"), "layout.sue_paint.txt");
-        assert_eq!(
-            file_for(SUE_PAINT, "default_workspace.txt"),
-            "default_workspace.sue_paint.txt"
-        );
     }
 }

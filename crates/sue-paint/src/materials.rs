@@ -498,6 +498,32 @@ fn draw(size: [u32; 2], color: [u8; 3], ink: fn(f32, f32) -> f32) -> RasterTile2
         .unwrap_or_else(|_| RasterTile2D::new(1, 1, PixelFormat::Rgba8).expect("one pixel"))
 }
 
+/// A tile written as an SVG, repeated over a `size` picture: black in the
+/// file, `color` here, the file's coverage as the ink.
+fn draw_svg(svg: &str, size: [u32; 2], color: [u8; 3]) -> Option<RasterTile2D> {
+    let (w, h) = (size[0].max(1), size[1].max(1));
+    let options = resvg::usvg::Options::default();
+    let tile = resvg::usvg::Tree::from_str(svg, &options).ok()?;
+    let (tw, th) = (tile.size().width(), tile.size().height());
+    // The file's own shapes, repeated by an SVG pattern the size of its tile.
+    let inner = svg.get(svg.find('>')? + 1..svg.rfind("</svg>")?)?;
+    let wrapped = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><pattern id="t" patternUnits="userSpaceOnUse" width="{tw}" height="{th}">{inner}</pattern></defs><rect width="{w}" height="{h}" fill="url(#t)"/></svg>"#
+    );
+    let tree = resvg::usvg::Tree::from_str(&wrapped, &options).ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for pixel in pixmap.data().chunks_exact(4) {
+        pixels.extend_from_slice(&[color[0], color[1], color[2], pixel[3]]);
+    }
+    RasterTile2D::from_bytes(w, h, PixelFormat::Rgba8, pixels).ok()
+}
+
 /// A material drawn whole into a `size` box: its ink in `color` over
 /// white paper, on clear.
 fn draw_framed(
@@ -587,6 +613,7 @@ pub fn picture(material: &Material, size: [u32; 2], color: [u8; 3]) -> Option<Ra
     match &material.source {
         Source::Builtin(index) => match OWN.get(*index)?.2 {
             Art::Tiled(ink) => Some(draw(size, color, ink)),
+            Art::Svg(svg) => draw_svg(svg, size, color),
             // Effect lines take the canvas's shape; balloons keep theirs.
             Art::Framed { ink, .. } if material.placement == Placement::Cover => {
                 Some(draw_framed(size, color, ink))

@@ -459,7 +459,8 @@ pub enum LabelEdit {
     },
     /// Removes a label from the list and from every file.
     Remove(String),
-    /// Puts a label on a file (`on`) or takes it off.
+    /// Puts a label on a file (`on`) or takes it off. A label that no file
+    /// wears any more is dropped from the list.
     Mark {
         /// The file.
         path: PathBuf,
@@ -591,6 +592,11 @@ impl WorkList {
                     .retain(|(name, marked)| !(name == label && marked == path));
                 if *on && labels.names.contains(label) {
                     labels.marks.push((label.clone(), path.clone()));
+                }
+                // A tag is only what the files wear: once the last file
+                // lets go of it, it is gone from the list too.
+                if !*on && !labels.marks.iter().any(|(name, _)| name == label) {
+                    labels.names.retain(|known| known != label);
                 }
             }
             LabelEdit::Favorite { path, on } => {
@@ -1117,6 +1123,40 @@ mod tests {
         let again = WorkList::open(root.join("work"));
         assert_eq!(again.labels(), ["Manga".to_owned()]);
         assert!(!again.has_label(&picture, &work) && !again.is_favorite(&picture));
+        let _ = sue_platform::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_tag_no_file_wears_any_more_is_gone() {
+        let root = temp("tag-gone");
+        let one = root.join("one.png");
+        let two = root.join("two.png");
+        let mut list = WorkList::open(root.join("work"));
+        list.edit_labels(&LabelEdit::Add("cat".to_owned())).unwrap();
+        for path in [&one, &two] {
+            list.edit_labels(&LabelEdit::Mark {
+                path: path.clone(),
+                label: "cat".to_owned(),
+                on: true,
+            })
+            .unwrap();
+        }
+        let off = |list: &mut WorkList, path: &PathBuf| {
+            list.edit_labels(&LabelEdit::Mark {
+                path: path.clone(),
+                label: "cat".to_owned(),
+                on: false,
+            })
+            .unwrap();
+        };
+        // One file still wears it: it stays.
+        off(&mut list, &one);
+        assert!(list.labels().contains(&"cat".to_owned()));
+        // The last one lets go: the tag is gone, and stays gone.
+        off(&mut list, &two);
+        assert!(!list.labels().contains(&"cat".to_owned()));
+        let again = WorkList::open(root.join("work"));
+        assert!(!again.labels().contains(&"cat".to_owned()));
         let _ = sue_platform::fs::remove_dir_all(&root);
     }
 

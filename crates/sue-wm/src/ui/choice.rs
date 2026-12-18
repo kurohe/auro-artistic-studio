@@ -1072,7 +1072,11 @@ impl<'a> Chip<'a> {
                 } else {
                     theme.fill_hover().gamma_multiply(cross.hover)
                 };
-                painter.circle_filled(center, place.height() * 0.36, mix(under, ink, 0.12));
+                painter.rect_filled(
+                    Rect::from_center_size(center, egui::Vec2::splat(place.height() * 0.72)),
+                    0.0,
+                    mix(under, ink, 0.12),
+                );
             }
             let arm = (place.height() * 0.14).max(3.0);
             let pen = Stroke::new(icons::weight(arm * 4.0), ink);

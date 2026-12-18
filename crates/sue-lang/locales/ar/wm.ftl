@@ -96,8 +96,6 @@ entities = { $count ->
 }
 curve-pen-pressure = ضغط القلم
 curve-output = المخرج
-color-wheel-show-triangle = إظهار مثلث HLS
-color-wheel-show-square = إظهار مربع HSV
 window-minimize = تصغير
 window-maximize = تكبير
 window-restore = استعادة
@@ -125,6 +123,7 @@ start-cancel = إلغاء
 start-clear-completed = مسح عمليات النقل المكتملة
 start-data-transfers = عمليات نقل البيانات
 start-date-modified = تاريخ التعديل
+start-arranged = ترتيب يدوي
 start-delete-label = حذف التصنيف
 start-details = التفاصيل
 start-discard = تجاهل هذا العمل غير المحفوظ

@@ -4,8 +4,9 @@
 //! finished transfers).
 
 use egui::Ui;
+use sue_rice::RiceValue;
 
-use super::{HubAct, HubButton, HubRow, kit};
+use super::{HubAct, HubButton, HubRow};
 use crate::files::{Event, Item, ProjectKey, Spot, Studio, Type};
 use crate::icons::Icon;
 use crate::{AppletRole, ItemState, MenuItem, ShellRequest, ShellView, Theme};
@@ -75,45 +76,63 @@ impl Shell {
         }
     }
 
-    /// Jump back in: the most recent work as one feed in a row of Home. Its
-    /// heading has the upkeep menu; the cards draw straight into the page,
-    /// which scrolls them, so there is no box of fixed height and no scroll
-    /// of their own.
-    #[allow(clippy::too_many_arguments, reason = "one section of Home")]
-    pub(super) fn files_section(
+    /// Jump Back In's top: the search field and the upkeep menu at its
+    /// right. The panel's header already says its name.
+    pub(super) fn jump_back_in_ui(
         &mut self,
         ui: &mut Ui,
         width: f32,
+        io: &mut ShellIo<'_>,
+        theme: &Theme,
+    ) {
+        let side = crate::ui::Density::of(ui).icon_button();
+        let gap = ui.spacing().item_spacing.x;
+        let mut more = None;
+        ui.horizontal(|ui| {
+            crate::files::search(
+                ui,
+                (width - side - gap).max(60.0),
+                &mut self.hub.files,
+                Some(tr!("hub-search-files")),
+                theme,
+            );
+            more = Some(
+                crate::ui::icon_button("sue-hub-upkeep", Icon::More, &tr!("hub-upkeep"))
+                    .quiet()
+                    .show(ui, theme),
+            );
+        });
+        let Some(more) = more else { return };
+        self.hub.buttons.push((HubButton::Upkeep, more.rect));
+        self.hub.walk.push(more.clone());
+        let items = upkeep_items();
+        let picked = self.hub.upkeep.dropdown(
+            ui,
+            more.rect,
+            more.clicked(),
+            &items,
+            &|_| ItemState::on(),
+            theme,
+        );
+        if let Some(command) = picked {
+            self.hub_upkeep(&command, io);
+        }
+    }
+
+    /// The most recent work, as cards that move. They draw straight into
+    /// `ui`, so the panel scrolls them.
+    #[allow(clippy::too_many_arguments, reason = "one panel of Home")]
+    pub(super) fn feed_ui(
+        &mut self,
+        ui: &mut Ui,
         io: &mut ShellIo<'_>,
         theme: &Theme,
         view: ShellView,
         full: bool,
         acts: &mut Vec<HubAct>,
     ) {
-        if let Some(more) = kit::heading(
-            ui,
-            width,
-            &tr!("hub-jump-back-in"),
-            Some((&tr!("hub-upkeep"), Icon::More)),
-            theme,
-        ) {
-            self.hub.buttons.push((HubButton::Upkeep, more.rect));
-            self.hub.walk.push(more.clone());
-            let items = upkeep_items();
-            let picked = self.hub.upkeep.dropdown(
-                ui,
-                more.rect,
-                more.clicked(),
-                &items,
-                &|_| ItemState::on(),
-                theme,
-            );
-            if let Some(command) = picked {
-                self.hub_upkeep(&command, io);
-            }
-        }
         let studios = studios(io);
-        self.hub.browse.hint = Some(tr!("hub-search-files"));
+        let arranged = (self.hub.files.order.clone(), self.hub.files.sort);
         self.hub.browse.discard_armed = self.discard_armed.take();
         let events = {
             let (_, mut cx) = split(io, theme, view.clone());
@@ -127,6 +146,14 @@ impl Shell {
             )
         };
         self.discard_armed = self.hub.browse.discard_armed.take();
+        // A card moved (or the sort changed to or from the arranged order):
+        // kept for the next run. Not an edit of anyone's: no undo step.
+        if (self.hub.files.order.clone(), self.hub.files.sort) != arranged
+            && (!self.hub.files.order.is_empty() || !arranged.0.is_empty())
+        {
+            let text = crate::files::order_text(&self.hub.files);
+            let _ = io.world.rice.set(super::HUB_ORDER_KEY, RiceValue::Text(text));
+        }
         self.files_done(ui, events, &studios, io, theme, view, full, acts);
     }
 

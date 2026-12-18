@@ -184,9 +184,9 @@ impl Theme {
             shadow: paint("colors.shadow", 0x00),
             padding: number("layout.padding", 8.0),
             border_width: number("layout.border_width", 1.0),
-            control_radius: number("layout.control_radius", 6.0),
-            card_radius: number("layout.card_radius", 10.0),
-            pill_radius: number("layout.pill_radius", 14.0),
+            control_radius: 0.0,
+            card_radius: 0.0,
+            pill_radius: 0.0,
             pill_height: number("layout.pill_height", 34.0),
             settings_sidebar_width: number("layout.settings_sidebar_width", 190.0),
             shadow_blur: number("layout.shadow_blur", 18.0),
@@ -447,7 +447,7 @@ fn reshape(shape: &mut egui::Shape) {
             };
             rect.rect = egui::Rect::from_center_size(rect.rect.center(), size);
             // Square, not a pill: `[]`.
-            rect.corner_radius = CornerRadius::same(1);
+            rect.corner_radius = CornerRadius::ZERO;
         }
         _ => {}
     }
@@ -563,7 +563,7 @@ mod tests {
         let theme = Theme::from_rice(&rice);
         assert_eq!(
             (theme.control_radius, theme.card_radius, theme.pill_radius),
-            (6.0, 10.0, 14.0)
+            (0.0, 0.0, 0.0)
         );
         assert_eq!(theme.title_size, 15.0);
         let visuals = theme.visuals(None);
@@ -575,10 +575,10 @@ mod tests {
             &widgets.active,
             &widgets.open,
         ] {
-            assert_eq!(widget.corner_radius, CornerRadius::same(6));
+            assert_eq!(widget.corner_radius, CornerRadius::ZERO);
         }
-        assert_eq!(visuals.window_corner_radius, CornerRadius::same(14));
-        assert_eq!(visuals.menu_corner_radius, CornerRadius::same(14));
+        assert_eq!(visuals.window_corner_radius, CornerRadius::ZERO);
+        assert_eq!(visuals.menu_corner_radius, CornerRadius::ZERO);
         // A focus stroke: on the widget that holds focus, and around the
         // text field that does.
         assert_eq!(widgets.active.bg_stroke, theme.focus_stroke());
@@ -592,7 +592,7 @@ mod tests {
             .unwrap();
         let sharp = Theme::from_rice(&rice).visuals(None);
         assert_eq!(sharp.widgets.inactive.corner_radius, CornerRadius::ZERO);
-        assert_eq!(sharp.window_corner_radius, CornerRadius::same(3));
+        assert_eq!(sharp.window_corner_radius, CornerRadius::ZERO);
     }
 
     #[test]

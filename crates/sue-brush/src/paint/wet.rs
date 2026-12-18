@@ -83,7 +83,7 @@ impl Backdrop for RasterBackdrop<'_> {
 /// How a wet brush mixes, all 0 to 1. Built from the brush model's
 /// [`Mixing`] and the density of paint, and driven per dab by the
 /// multipliers a pen may drive.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wet {
     /// How much of the color under it the reservoir takes up a dab.
     pub pickup: f32,
@@ -139,91 +139,26 @@ const REFILL: f32 = 0.7;
 /// they do; the numbers are Sue's own.
 pub const BLENDERS: &[(&str, Wet)] = &[
     // Smooths colors into each other where it passes.
-    (
-        "blend",
-        Wet {
-            pickup: 0.6,
-            amount: 0.0,
-            stretch: 0.35,
-            blur: 0.45,
-            density: 0.9,
-            smear: 0.0,
-        },
-    ),
+    ("blend", dry(0.6, 0.35, 0.45, 0.9, 0.0)),
     // Blurs and moves nothing.
-    (
-        "blur",
-        Wet {
-            pickup: 1.0,
-            amount: 0.0,
-            stretch: 0.0,
-            blur: 1.0,
-            density: 1.0,
-            smear: 0.0,
-        },
-    ),
+    ("blur", dry(1.0, 0.0, 1.0, 1.0, 0.0)),
     // Drags the picture it lands on along the stroke, as a finger does:
     // edges and detail move with it and fade over a few brush widths.
-    (
-        "finger-tip",
-        Wet {
-            pickup: 0.35,
-            amount: 0.0,
-            stretch: 0.75,
-            blur: 0.0,
-            density: 1.0,
-            smear: 1.0,
-        },
-    ),
+    ("finger-tip", dry(0.35, 0.75, 0.0, 1.0, 1.0)),
     // Wet paint that bleeds: picks up a lot, softens, lays thinly.
-    (
-        "wet-bleed",
-        Wet {
-            pickup: 0.8,
-            amount: 0.0,
-            stretch: 0.55,
-            blur: 0.7,
-            density: 0.55,
-            smear: 0.0,
-        },
-    ),
+    ("wet-bleed", dry(0.8, 0.55, 0.7, 0.55, 0.0)),
     // A gentle wash over watercolor: softens and lays very thinly.
-    (
-        "soothing-watercolor",
-        Wet {
-            pickup: 0.9,
-            amount: 0.0,
-            stretch: 0.2,
-            blur: 0.85,
-            density: 0.3,
-            smear: 0.0,
-        },
-    ),
+    ("soothing-watercolor", dry(0.9, 0.2, 0.85, 0.3, 0.0)),
     // Moves paint in strokes that keep their marks.
-    (
-        "painterly",
-        Wet {
-            pickup: 0.5,
-            amount: 0.0,
-            stretch: 0.8,
-            blur: 0.0,
-            density: 0.8,
-            smear: 0.35,
-        },
-    ),
+    ("painterly", dry(0.5, 0.8, 0.0, 0.8, 0.35)),
     // Like blend, broken up by the paper (give it a texture laid by dab).
-    (
-        "textured",
-        Wet {
-            pickup: 0.6,
-            amount: 0.0,
-            stretch: 0.5,
-            blur: 0.25,
-            density: 0.7,
-            smear: 0.0,
-        },
-    ),
+    ("textured", dry(0.6, 0.5, 0.25, 0.7, 0.0)),
 ];
+
+/// A blender's wet settings: no paint of its own (`amount` 0).
+const fn dry(pickup: f32, stretch: f32, blur: f32, density: f32, smear: f32) -> Wet {
+    Wet { pickup, amount: 0.0, stretch, blur, density, smear }
+}
 
 /// The blender stored as `name`.
 #[must_use]
@@ -279,7 +214,7 @@ const UNKNOWN: u32 = u32::MAX;
 
 /// The tiles under one dab, each found once: where tile `key` is kept
 /// in its band, for the tiles of a rectangle.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Grid {
     x0: i32,
     y0: i32,
@@ -302,13 +237,7 @@ impl Grid {
         );
         slots.clear();
         if width <= 0 || height <= 0 || width * height > 1 << 16 {
-            return Self {
-                x0: 0,
-                y0: 0,
-                width: 0,
-                height: 0,
-                slots,
-            };
+            return Self { slots, ..Self::default() };
         }
         slots.resize((width * height) as usize, UNKNOWN);
         Self {
@@ -330,7 +259,7 @@ impl Grid {
 
 /// One dab, worked out as far as every pixel shares it: what the write
 /// of each pixel reads. Shared by the threads that write the dab.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct DabWork {
     /// The dab's own rectangle, and its width.
     rect: PixelRect,
@@ -353,40 +282,6 @@ struct DabWork {
     wet: Wet,
     share: f32,
     capped: bool,
-}
-
-impl Default for DabWork {
-    fn default() -> Self {
-        Self {
-            rect: PixelRect {
-                x0: 0,
-                y0: 0,
-                x1: 0,
-                y1: 0,
-            },
-            w: 0,
-            reach: 0,
-            ow: 0,
-            under: Vec::new(),
-            blurred: Vec::new(),
-            blurs: false,
-            carried: Vec::new(),
-            smears: false,
-            cover: Vec::new(),
-            paint: [0.0; 4],
-            local: 0.0,
-            wet: Wet {
-                pickup: 0.0,
-                amount: 0.0,
-                stretch: 0.0,
-                blur: 0.0,
-                density: 0.0,
-                smear: 0.0,
-            },
-            share: 0.0,
-            capped: false,
-        }
-    }
 }
 
 impl DabWork {

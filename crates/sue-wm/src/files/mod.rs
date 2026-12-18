@@ -18,8 +18,12 @@ pub mod browser;
 pub mod model;
 pub mod thumbs;
 
-pub use browser::{Browse, Event, Spot, browse, feed, project_popup, projects_ui, transfers_popup};
+pub use browser::{
+    Browse, Event, Spot, browse, feed, filters, project_popup, projects_ui, search,
+    transfers_popup, visible,
+};
 pub use model::{
-    Item, ProjectKey, ProjectsState, Shelf, Studio, Type, View, forget, items, shown, texture_key,
+    ARRANGED, Item, ProjectKey, ProjectsState, Shelf, Studio, Type, View, arrange, forget, items,
+    order_text, read_order, shown, texture_key,
 };
 pub use thumbs::{Thumb, Thumbnailer, Thumbs};

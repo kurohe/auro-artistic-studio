@@ -551,14 +551,6 @@ fn materials_bytes(materials: &[(ContentHash, String, Vec<u8>)]) -> Vec<u8> {
     out.into_bytes()
 }
 
-fn put_extra(preset: &mut BrushPreset, key: &str, bytes: Vec<u8>) {
-    if let Some(slot) = preset.extra.iter_mut().find(|(known, _)| known == key) {
-        slot.1 = bytes;
-    } else {
-        preset.extra.push((key.to_owned(), bytes));
-    }
-}
-
 // ----- Units -----------------------------------------------------------------
 
 /// A length in Clip Studio's unit `unit` (0 pixels, 1 centimeters, 2
@@ -1771,13 +1763,13 @@ pub fn import_named(bytes: &[u8], fallback: &str) -> Result<Vec<SutBrush>, Strin
                 preset
             }
         };
-        put_extra(&mut preset, kept::VARIANT, row.to_bytes());
+        preset.set_extra(kept::VARIANT, row.to_bytes());
         if let Some(initial) = node.int("NodeInitVariantID").and_then(variant) {
-            put_extra(&mut preset, kept::INITIAL, initial.to_bytes());
+            preset.set_extra(kept::INITIAL, initial.to_bytes());
         }
-        put_extra(&mut preset, kept::NODE, node.to_bytes());
+        preset.set_extra(kept::NODE, node.to_bytes());
         if let Some(manager) = &manager {
-            put_extra(&mut preset, kept::MANAGER, manager.to_bytes());
+            preset.set_extra(kept::MANAGER, manager.to_bytes());
         }
         let used: Vec<(ContentHash, String, Vec<u8>)> = materials
             .iter()
@@ -1791,7 +1783,7 @@ pub fn import_named(bytes: &[u8], fallback: &str) -> Result<Vec<SutBrush>, Strin
             })
             .collect();
         if !used.is_empty() {
-            put_extra(&mut preset, kept::MATERIALS, materials_bytes(&used));
+            preset.set_extra(kept::MATERIALS, materials_bytes(&used));
         }
         out.push(SutBrush {
             preset,

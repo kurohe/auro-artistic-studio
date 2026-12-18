@@ -53,7 +53,7 @@ newer Sue opens in an older one.
 Palettes are named by their keys: `command_bar`, `tool`, `sub_tool`,
 `tool_property`, `brush_grid` (Brush Size), `brush_size` (Tool
 Sliders), `color` (Color Wheel), `color_slider`, `color_set`,
-`intermediate_color`, `approximate_color`, `color_history`,
+`color_history`,
 `navigator`, `sub_view`, `layer`, `layer_property`, `history`,
 `animation_cels`, `timeline`, `auto_action`, `item_bank`, `info`,
 `material`.
@@ -80,7 +80,7 @@ Sliders), `color` (Color Wheel), `color_slider`, `color_set`,
 
 A palette the lines lack goes where the layout style has it. A layout
 kept by Sue Paint 0.0.75 or older, where Tool Property, Brush Size,
-Color Slider, Intermediate Color, Approximate Color and Color History
+Color Slider and Color History
 were tabs inside other palettes, gets them back as tabs of those
 palettes. A workspace kept before it held the command bar (no `bar`
 line, no `quick` line) leaves the command bar and Quick Access as they

@@ -80,8 +80,6 @@ entities = { $count ->
 }
 curve-pen-pressure = Pressione penna
 curve-output = Uscita
-color-wheel-show-triangle = Mostra il triangolo HLS
-color-wheel-show-square = Mostra il quadrato HSV
 window-minimize = Riduci a icona
 window-maximize = Ingrandisci
 window-restore = Ripristina
@@ -109,6 +107,7 @@ start-cancel = Annulla
 start-clear-completed = Cancella trasferimenti completati
 start-data-transfers = Trasferimenti dati
 start-date-modified = Data di modifica
+start-arranged = Disposto a mano
 start-delete-label = Elimina l'etichetta
 start-details = Dettagli
 start-discard = Elimina questo lavoro non salvato

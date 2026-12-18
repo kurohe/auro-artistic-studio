@@ -333,7 +333,7 @@ fn paint_handle(painter: &Painter, center: Pos2, density: Density, theme: &Theme
         Stroke::new(1.5, theme.surface(1)),
         StrokeKind::Outside,
     );
-    focus::paint_focus_ring(painter, rect.expand(1.5), radius + 1.5, look.focus, theme);
+    focus::paint_focus_ring(painter, rect.expand(1.5), if radius > 0.0 { radius + 1.5 } else { 0.0 }, look.focus, theme);
 }
 
 /// Paints a round knob on `center`, `radius` across, as the tall slider

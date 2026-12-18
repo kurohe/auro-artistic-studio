@@ -303,14 +303,10 @@ fn paint_alert(painter: &Painter, rect: Rect, ink: Color32) {
     painter.circle_filled(pos2(center.x, center.y + radius * 0.45), pen * 0.6, ink);
 }
 
-/// Paints a cross into the square `rect`, under a round hover fill.
+/// Paints a cross into the square `rect`, under a square hover fill.
 fn paint_clear(painter: &Painter, rect: Rect, theme: &Theme, hover: f32, ink: Color32) {
     if hover > 0.0 {
-        painter.circle_filled(
-            rect.center(),
-            rect.width() / 2.0,
-            theme.fill_hover().gamma_multiply(hover),
-        );
+        painter.rect_filled(rect, 0.0, theme.fill_hover().gamma_multiply(hover));
     }
     let arm = rect.width() * 0.2;
     let center = rect.center();

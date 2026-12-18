@@ -604,53 +604,46 @@ impl Behaviours {
     /// are; a setting at its default is still written, so what a person
     /// chose reads back the same in a build whose defaults differ.
     pub fn write_to(&self, preset: &mut BrushPreset) {
-        let mut put = |field: &str, bytes: Vec<u8>| {
-            if let Some(slot) = preset.extra.iter_mut().find(|(k, _)| k == field) {
-                slot.1 = bytes;
-            } else {
-                preset.extra.push((field.to_owned(), bytes));
-            }
-        };
-        put(field::TIP_ORDER, self.tip_order.name().as_bytes().to_vec());
-        put(field::FLIP_X, self.flip[0].name().as_bytes().to_vec());
-        put(field::FLIP_Y, self.flip[1].name().as_bytes().to_vec());
-        put(field::GAP_DENSITY, flag(self.gap_density));
-        put(field::TIP_BLEND, self.tip_blend.name().as_bytes().to_vec());
-        put(field::SHARP_ANGLES, flag(self.sharp_angles));
-        put(field::BEHIND, flag(self.behind));
-        put(field::ALL_LAYERS, flag(self.all_layers));
-        put(field::SPRAY, flag(self.spray.is_some()));
+        preset.set_extra(field::TIP_ORDER, self.tip_order.name().as_bytes().to_vec());
+        preset.set_extra(field::FLIP_X, self.flip[0].name().as_bytes().to_vec());
+        preset.set_extra(field::FLIP_Y, self.flip[1].name().as_bytes().to_vec());
+        preset.set_extra(field::GAP_DENSITY, flag(self.gap_density));
+        preset.set_extra(field::TIP_BLEND, self.tip_blend.name().as_bytes().to_vec());
+        preset.set_extra(field::SHARP_ANGLES, flag(self.sharp_angles));
+        preset.set_extra(field::BEHIND, flag(self.behind));
+        preset.set_extra(field::ALL_LAYERS, flag(self.all_layers));
+        preset.set_extra(field::SPRAY, flag(self.spray.is_some()));
         if let Some(spray) = &self.spray {
-            put(field::SPRAY_LINKED, flag(spray.linked));
-            put(
+            preset.set_extra(field::SPRAY_LINKED, flag(spray.linked));
+            preset.set_extra(
                 field::SPRAY_DIRECTION,
                 spray.direction.name().as_bytes().to_vec(),
             );
         }
-        put(field::CONTINUOUS, flag(self.continuous.is_some()));
-        put(field::DUAL, flag(self.dual.is_some()));
+        preset.set_extra(field::CONTINUOUS, flag(self.continuous.is_some()));
+        preset.set_extra(field::DUAL, flag(self.dual.is_some()));
         if let Some(dual) = &self.dual {
-            put(field::DUAL_MODE, dual.mode.name().as_bytes().to_vec());
-            put(field::DUAL_LINKED, flag(dual.linked));
-            put(field::DUAL_HARDNESS, dual.hardness.to_string().into_bytes());
-            put(field::DUAL_PICTURES, dual.pictures.concat());
+            preset.set_extra(field::DUAL_MODE, dual.mode.name().as_bytes().to_vec());
+            preset.set_extra(field::DUAL_LINKED, flag(dual.linked));
+            preset.set_extra(field::DUAL_HARDNESS, dual.hardness.to_string().into_bytes());
+            preset.set_extra(field::DUAL_PICTURES, dual.pictures.concat());
         }
-        put(field::WATERCOLOR, flag(self.watercolor.is_some()));
+        preset.set_extra(field::WATERCOLOR, flag(self.watercolor.is_some()));
         if let Some(edge) = &self.watercolor {
-            put(field::WATERCOLOR_AFTER, flag(edge.after_stroke));
+            preset.set_extra(field::WATERCOLOR_AFTER, flag(edge.after_stroke));
         }
-        put(field::TONE, flag(self.tone.is_some()));
+        preset.set_extra(field::TONE, flag(self.tone.is_some()));
         if let Some(tone) = &self.tone {
-            put(field::TONE_SHAPE, tone.shape.name().as_bytes().to_vec());
+            preset.set_extra(field::TONE_SHAPE, tone.shape.name().as_bytes().to_vec());
         }
         if let Some(texture) = &self.texture {
             let s = &texture.settings;
-            put(field::TEXTURE_MODE, s.mode.name().as_bytes().to_vec());
-            put(field::TEXTURE_INVERT, flag(s.invert));
-            put(field::TEXTURE_EMPHASIZE, flag(s.emphasize));
-            put(field::TEXTURE_PER_DAB, flag(s.per_dab));
+            preset.set_extra(field::TEXTURE_MODE, s.mode.name().as_bytes().to_vec());
+            preset.set_extra(field::TEXTURE_INVERT, flag(s.invert));
+            preset.set_extra(field::TEXTURE_EMPHASIZE, flag(s.emphasize));
+            preset.set_extra(field::TEXTURE_PER_DAB, flag(s.per_dab));
             if let PaperChoice::Builtin(name) = &texture.paper {
-                put(field::TEXTURE_PAPER, name.as_bytes().to_vec());
+                preset.set_extra(field::TEXTURE_PAPER, name.as_bytes().to_vec());
             }
         }
 

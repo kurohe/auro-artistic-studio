@@ -261,6 +261,7 @@ fn tall_slider(
     label: f32,
     at: f32,
     fading: bool,
+    ticks: &[f32],
     salt: &str,
     theme: &Theme,
 ) -> Option<f32> {
@@ -314,19 +315,39 @@ fn tall_slider(
         painter.add(Shape::mesh(mesh));
     } else {
         // Dark above the knob, lit from the bottom up to it.
-        painter.rect_filled(track, 2.0, theme.void);
+        painter.rect_filled(track, 0.0, theme.void);
         painter.rect_filled(
             Rect::from_min_max(pos2(track.left(), y), track.right_bottom()),
-            2.0,
+            0.0,
             lit,
         );
     }
     let knob = pos2(track.center().x, y);
     painter.circle_filled(knob, 7.5, lit);
+    // Markers (0..=1 along the track): short ticks beside it, one per preset.
+    for &t in ticks {
+        let ty = track.bottom() - t * track.height();
+        let stroke = egui::Stroke::new(1.0, lit);
+        painter.line_segment(
+            [pos2(track.left() - 5.0, ty), pos2(track.left() - 2.0, ty)],
+            stroke,
+        );
+        painter.line_segment(
+            [pos2(track.right() + 2.0, ty), pos2(track.right() + 5.0, ty)],
+            stroke,
+        );
+    }
     let pointer = response
         .interact_pointer_pos()
         .filter(|_| response.dragged() || response.clicked())?;
-    Some(((track.bottom() - pointer.y) / track.height()).clamp(0.0, 1.0))
+    let raw = ((track.bottom() - pointer.y) / track.height()).clamp(0.0, 1.0);
+    // Within 4 px of a marker, the value sticks to it.
+    let snapped = ticks
+        .iter()
+        .copied()
+        .find(|t| (t - raw).abs() * track.height() < 4.0)
+        .unwrap_or(raw);
+    Some(snapped)
 }
 
 impl SuePaint {
@@ -375,8 +396,6 @@ impl SuePaint {
                 let mut inner = child(ui, body.shrink(8.0), "color-slider-palette");
                 self.color_sliders(&mut inner, theme);
             }
-            Palette::Intermediate => self.intermediate_colors(ui, body.shrink(8.0), theme),
-            Palette::Approximate => self.approximate_colors(ui, body.shrink(8.0), theme),
             Palette::ColorHistory => {
                 let was = self.set_tab;
                 self.set_tab = 1;

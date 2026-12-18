@@ -72,9 +72,8 @@ pub use catalog::{
     PropertyGroup, SettingsGroup, SettingsItem, SettingsPage,
 };
 pub use color_pick::{
-    ColorPick, ColorPopup, PopupClose, WheelShape, alpha_bar, checker_fill, color_button,
-    color_popup_at, color_wheel, color_wheel_sized, hls_of, hsv_of, rgb_of, set_wheel_shape,
-    swatch, wheel_shape,
+    ColorPick, ColorPopup, PopupClose, alpha_bar, checker_fill, color_button, color_popup_at,
+    color_wheel, color_wheel_sized, hsv_of, rgb_of, swatch,
 };
 pub use commands::{Call, Command, CommandRegistry, Facts, Flags};
 pub use config::{
@@ -97,7 +96,7 @@ pub use palette::{Palette, PaletteOutcome, fuzzy_score};
 pub use scheduler::{Damage, FrameScheduler, FrameTicket, RenderDemand};
 pub use shell::view_key;
 pub use shell::{
-    HUB_HOME, HubButton, HubRow, INTERFACE_KEY, PHONE_FRAME_KEY, PIN_KEY, Shell,
+    HUB_HOME, HUB_LAYOUT_KEY, HUB_ORDER_KEY, HubButton, HubRow, INTERFACE_KEY, PHONE_FRAME_KEY, PIN_KEY, Shell, WALLPAPER_KEY,
     ShellIo, pinned, profile_label,
 };
 pub use spring::{SpringDamper, SpringMode, SpringParams};

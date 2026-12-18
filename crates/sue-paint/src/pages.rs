@@ -604,7 +604,7 @@ impl SuePaint {
             if chosen || target {
                 ui.painter().rect_stroke(
                     paper.expand(2.0),
-                    2.0,
+                    0.0,
                     egui::Stroke::new(2.0, theme.border_active),
                     egui::StrokeKind::Outside,
                 );

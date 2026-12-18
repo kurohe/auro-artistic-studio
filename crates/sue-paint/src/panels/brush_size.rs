@@ -1,6 +1,6 @@
 //! The brush size palette and the brush size sliders column.
 
-use egui::{Align2, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Id, Rect, Sense, Ui, pos2, vec2};
 use sue_wm::Theme;
 use sue_wm::ui::{Radius, Space, TextRole};
 
@@ -15,6 +15,13 @@ const SIZES: [f32; 40] = [
     30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 150.0, 170.0, 200.0, 250.0, 300.0, 400.0,
     500.0, 600.0, 700.0, 800.0, 1000.0, 1200.0, 1500.0, 1700.0, 2000.0,
 ];
+
+/// The size box's text and the size it last showed, kept between frames.
+#[derive(Clone, Default)]
+struct SizeBox {
+    text: String,
+    size: f32,
+}
 
 /// A size as Brush Size writes it under its dot.
 fn size_text(size: f32) -> String {
@@ -123,8 +130,10 @@ impl SuePaint {
         }
     }
 
-    /// Clip Studio Paint's Tool Sliders: the brush size and opacity as two
-    /// tall sliders side by side, their values above them.
+    /// Clip Studio Paint's Tool Sliders: a size box (a dropdown of the
+    /// presets over a text field) above the brush size and opacity as two
+    /// tall sliders side by side. The size slider has a marker at each
+    /// preset.
     pub(crate) fn size_column(&mut self, ui: &mut Ui, rect: Rect, theme: &Theme) {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::ZERO, theme.panel);
@@ -142,6 +151,16 @@ impl SuePaint {
         }
         let locked = self.toolbox.current().locked;
         let tip = self.toolbox.current().tip;
+        let pad = theme.space(Space::S1);
+        let field = Rect::from_min_size(
+            body.min + vec2(pad, pad),
+            vec2(body.width() - 2.0 * pad, theme.space(Space::S8)),
+        );
+        self.size_box(ui, field, locked, tip.size, theme);
+        let body = Rect::from_min_max(
+            pos2(body.left(), field.bottom() + theme.space(Space::S2)),
+            body.max,
+        );
         let half = body.width() / 2.0;
         let label = theme.space(Space::S8) - theme.space(Space::S1);
         let lanes = [
@@ -150,27 +169,26 @@ impl SuePaint {
         ];
         let disc_radius = theme.space(Space::S5) + theme.space(Space::S1) / 2.0;
         let value_font = theme.text_font(TextRole::Micro);
-        // Size, from small at the bottom to large at the top, its value in
-        // a disc as Clip Studio Paint shows it.
+        // Size, from small at the bottom to large at the top. Its markers
+        // are the presets that fall on this track (up to 1000 px).
         let (low, high) = (0.5_f32.ln(), 1000.0_f32.ln());
-        let disc = pos2(lanes[0].center().x, lanes[0].top() + label / 2.0);
-        ui.painter()
-            .circle_filled(disc, disc_radius, theme.surface(3));
-        ui.painter().circle_stroke(
-            disc,
-            disc_radius,
-            Stroke::new(theme.hairline().width, theme.border),
-        );
-        ui.painter().text(
-            disc,
-            Align2::CENTER_CENTER,
-            format!("{:.1}\npx", tip.size),
-            value_font.clone(),
-            theme.text,
-        );
         let at = (tip.size.max(0.5).ln() - low) / (high - low);
-        let size = tall_slider(ui, lanes[0], label, at, false, "sue-paint-tool-size", theme)
-            .map(|t| (low + t * (high - low)).exp());
+        let ticks: Vec<f32> = SIZES
+            .iter()
+            .map(|preset| (preset.ln() - low) / (high - low))
+            .filter(|t| (0.0..=1.0).contains(t))
+            .collect();
+        let size = tall_slider(
+            ui,
+            lanes[0],
+            label,
+            at,
+            false,
+            &ticks,
+            "sue-paint-tool-size",
+            theme,
+        )
+        .map(|t| (low + t * (high - low)).exp());
         // Opacity, its value in a disc as Clip Studio Paint shows it.
         let disc = pos2(lanes[1].center().x, lanes[1].top() + label / 2.0);
         ui.painter().circle_filled(disc, disc_radius, theme.text);
@@ -187,6 +205,7 @@ impl SuePaint {
             label,
             tip.opacity,
             true,
+            &[],
             "sue-paint-tool-opacity",
             theme,
         );
@@ -201,5 +220,38 @@ impl SuePaint {
                 sub.tip.opacity = opacity;
             }
         }
+    }
+
+    /// The size box: a dropdown of the presets over a text field. A preset
+    /// picked or a number typed takes at once; otherwise it shows the
+    /// tool's size.
+    fn size_box(&mut self, ui: &mut Ui, field: Rect, locked: bool, size: f32, theme: &Theme) {
+        let id = Id::unique("sue-paint-tool-size-box");
+        let mut shown: SizeBox = ui.data_mut(|data| data.get_temp(id)).unwrap_or_default();
+        if shown.size != size {
+            shown.text = size_text(size);
+            shown.size = size;
+        }
+        let presets: Vec<String> = SIZES.iter().map(|preset| size_text(*preset)).collect();
+        let response = sue_wm::ui::combo(
+            "sue-paint-tool-size-combo",
+            &mut shown.text,
+            presets.as_slice(),
+        )
+        .label(&tr!("brush-size"))
+        .enabled(!locked)
+        .show_at(ui, field, theme);
+        if response.changed()
+            && !locked
+            && let Ok(typed) = shown.text.trim().parse::<f32>()
+            && typed > 0.0
+        {
+            let size = typed.clamp(0.5, 2000.0);
+            shown.size = size;
+            if let Some(sub) = self.toolbox.settings_mut() {
+                sub.tip.size = size;
+            }
+        }
+        ui.data_mut(|data| data.insert_temp(id, shown));
     }
 }

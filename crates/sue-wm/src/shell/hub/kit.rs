@@ -1,17 +1,16 @@
 //! The Hub's own pieces, drawn from the design system's tokens: the rail
-//! and the tab bar of places, the studio cards
-//! and the headings of sections. Each answers the pointer with a fill
+//! and the tab bar of places and the headings of sections. Each answers the pointer with a fill
 //! that fades on the riced motion (and snaps when transitions are
 //! instant), darkens while pressed and draws the focus ring when the
 //! keyboard is on it.
 
 use egui::{
-    Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, Rect, Response, Sense, Ui, Vec2, pos2, vec2,
 };
 
 use crate::Theme;
 use crate::icons::{self, Icon, IconStyle};
-use crate::ui::{Density, Elevation, Radius, Space, TextRole, focus_ring, motion};
+use crate::ui::{Density, Radius, Space, TextRole, focus_ring, motion};
 
 /// The color `t` of the way from `from` to `to`.
 fn blend(from: Color32, to: Color32, t: f32) -> Color32 {
@@ -106,7 +105,8 @@ pub(super) fn places(
         let caption = theme.text_size(TextRole::Caption);
         let block = icon_side + theme.space(Space::S3) + caption;
         let top = rect.center().y - block / 2.0;
-        // The pill behind the icon: solid when chosen, faint on hover.
+        // The icon's spot, and the whole cell filled behind it: solid when
+        // chosen, faint on hover.
         let pill = Rect::from_center_size(
             pos2(rect.center().x, top + icon_side / 2.0),
             vec2(icon_side * 2.5, icon_side + theme.space(Space::S3)),
@@ -119,7 +119,7 @@ pub(super) fn places(
             blend(Color32::TRANSPARENT, theme.fill_hover(), t)
         };
         if fill != Color32::TRANSPARENT {
-            painter.rect_filled(pill, theme.radius(Radius::Full), fill);
+            painter.rect_filled(rect, 0.0, fill);
         }
         let ink = if on {
             theme.text
@@ -158,229 +158,6 @@ pub(super) fn places(
         rects.push((id.clone(), response));
     }
     (clicked, rects)
-}
-
-/// A raised surface that answers the pointer: its shadow, fill and
-/// outline. `attention` gives it the strong outline (work waiting).
-/// Returns its fill, for the ink drawn on it.
-fn surface(ui: &Ui, response: &Response, radius: f32, attention: bool, theme: &Theme) -> Color32 {
-    let rect = response.rect;
-    let painter = ui.painter();
-    let (t, down) = lit(ui, response);
-    if t > 0.0 {
-        let mut shadow = theme.elevation(Elevation::Raised);
-        shadow.color = shadow.color.gamma_multiply(t);
-        painter.add(shadow.as_shape(rect, CornerRadius::same(radius.round() as u8)));
-    }
-    let fill = if down {
-        theme.fill_pressed()
-    } else {
-        blend(theme.surface(2), theme.fill_hover(), t)
-    };
-    painter.rect_filled(rect, radius, fill);
-    let edge = if attention {
-        theme.selected_stroke()
-    } else {
-        Stroke::new(
-            theme.border_width.max(1.0),
-            blend(theme.border, theme.border_strong_on(fill), t),
-        )
-    };
-    painter.rect_stroke(rect, radius, edge, StrokeKind::Inside);
-    fill
-}
-
-/// A rounded square with an icon in it, as cards and buttons lead with.
-fn badge(ui: &Ui, rect: Rect, icon: Icon, theme: &Theme) {
-    let painter = ui.painter();
-    painter.rect_filled(rect, theme.radius(Radius::Md), theme.surface(3));
-    painter.rect_stroke(
-        rect,
-        theme.radius(Radius::Md),
-        theme.hairline(),
-        StrokeKind::Inside,
-    );
-    let side = rect.width() * 0.56;
-    icons::paint(
-        painter,
-        Rect::from_center_size(rect.center(), Vec2::splat(side)),
-        icon,
-        theme.text,
-    );
-}
-
-/// What a studio card shows.
-pub(super) struct Studio<'a> {
-    pub name: &'a str,
-    pub summary: &'a str,
-    pub icon: Icon,
-    pub pinned: bool,
-}
-
-/// What a studio card reports: the card, its pin, and whether either
-/// was clicked.
-pub(super) struct StudioOutput {
-    /// The card, for the keyboard's walk.
-    pub response: Response,
-    pub card: Rect,
-    pub pin: Rect,
-    pub open: bool,
-    pub toggle_pin: bool,
-}
-
-/// A studio's card, `size` big: its icon on a badge, its name and what it
-/// does, and a round pin at its top right that shows on hover, on touch
-/// and while pinned. A short card (a phone's row) puts it all on a line.
-pub(super) fn studio_card(
-    ui: &mut Ui,
-    size: Vec2,
-    studio: &Studio<'_>,
-    salt: &str,
-    theme: &Theme,
-) -> StudioOutput {
-    let density = Density::of(ui);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let response = ui.interact(
-        rect,
-        ui.scope_id().with(("sue-hub-studio", salt)),
-        Sense::click(),
-    );
-    let row = size.y < density.row() * 3.5;
-    let pad = theme.card_padding();
-    let side = density.icon_button();
-    let pin = if row {
-        Rect::from_center_size(
-            pos2(rect.right() - pad - side / 2.0, rect.center().y),
-            Vec2::splat(side),
-        )
-    } else {
-        Rect::from_min_size(
-            pos2(rect.right() - pad - side, rect.top() + pad),
-            Vec2::splat(side),
-        )
-    };
-    // The pin is made after the card, so a click on it is the pin's.
-    let pin_response = ui
-        .interact(
-            pin,
-            ui.scope_id().with(("sue-hub-pin", salt)),
-            Sense::click(),
-        )
-        .on_hover_text(if studio.pinned {
-            tr!("pinned-sue-opens-here-launch-click")
-        } else {
-            tr!("pin-sue-opens-here-launch")
-        });
-    let fill = surface(ui, &response, theme.radius(Radius::Lg), false, theme);
-    let painter = ui.painter().clone();
-    let badge_side = if row {
-        rect.height() - pad * 2.0
-    } else {
-        density.row() * 1.6
-    };
-    let badge_rect = Rect::from_min_size(rect.min + Vec2::splat(pad), Vec2::splat(badge_side));
-    badge(ui, badge_rect, studio.icon, theme);
-    let soft = theme.text_muted_on(fill);
-    let text_left = if row {
-        badge_rect.right() + theme.space(Space::S5)
-    } else {
-        rect.left() + pad
-    };
-    let text_right = if row {
-        pin.left() - theme.space(Space::S4)
-    } else {
-        rect.right() - pad
-    };
-    let room = (text_right - text_left).max(0.0);
-    let name = painter.layout_no_wrap(
-        studio.name.to_owned(),
-        theme.text_font(TextRole::Title),
-        theme.text,
-    );
-    let summary_font = theme.text_font(TextRole::Caption);
-    let mut summary =
-        egui::text::LayoutJob::simple(studio.summary.to_owned(), summary_font, soft, room);
-    summary.wrap.max_rows = if row { 1 } else { 2 };
-    summary.wrap.break_anywhere = false;
-    summary.wrap.overflow_character = Some('\u{2026}');
-    let summary = painter.layout_job(summary);
-    let clip = Rect::from_min_max(pos2(text_left, rect.top()), pos2(text_right, rect.bottom()));
-    let text = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
-    if row {
-        let block = name.size().y + theme.space(Space::S1) + summary.size().y;
-        let top = rect.center().y - block / 2.0;
-        text.galley(pos2(text_left, top), name.clone(), theme.text);
-        text.galley(
-            pos2(text_left, top + name.size().y + theme.space(Space::S1)),
-            summary,
-            soft,
-        );
-    } else {
-        let top = badge_rect.bottom() + theme.space(Space::S5);
-        text.galley(pos2(text_left, top), name.clone(), theme.text);
-        text.galley(
-            pos2(text_left, top + name.size().y + theme.space(Space::S2)),
-            summary,
-            soft,
-        );
-    }
-    // The pin: round, shown on hover, on touch, with focus and while
-    // pinned.
-    let touch = density == Density::Touch;
-    let shown_t = motion::hover_t(
-        ui.ctx(),
-        response.id.with("sue-hub-pin-shown"),
-        ui.is_enabled()
-            && (response.hovered()
-                || response.has_focus()
-                || pin_response.hovered()
-                || pin_response.has_focus()),
-    );
-    let show = if studio.pinned || touch { 1.0 } else { shown_t };
-    if show > 0.0 {
-        let (t, down) = lit(ui, &pin_response);
-        let pin_fill = if down {
-            theme.fill_pressed()
-        } else if studio.pinned {
-            blend(theme.fill_selected(), theme.fill_hover(), t)
-        } else {
-            blend(Color32::TRANSPARENT, theme.fill_hover(), t)
-        };
-        if pin_fill != Color32::TRANSPARENT {
-            painter.rect_filled(
-                pin,
-                theme.radius(Radius::Full),
-                pin_fill.gamma_multiply(show),
-            );
-        }
-        let ink = if studio.pinned {
-            theme.text
-        } else {
-            blend(soft, theme.text, t)
-        };
-        icons::paint_styled(
-            &painter,
-            Rect::from_center_size(pin.center(), Vec2::splat(density.icon())),
-            Icon::Pin,
-            if studio.pinned {
-                IconStyle::Solid
-            } else {
-                IconStyle::Line
-            },
-            ink.gamma_multiply(show),
-        );
-    }
-    focus_ring(ui, &pin_response, theme.radius(Radius::Full), theme);
-    focus_ring(ui, &response, theme.radius(Radius::Lg), theme);
-    let toggle_pin = pin_response.clicked();
-    let open = response.clicked() && !toggle_pin;
-    StudioOutput {
-        response,
-        card: rect,
-        pin,
-        open,
-        toggle_pin,
-    }
 }
 
 /// A section's heading across `width`, with an optional quiet link at its
@@ -447,12 +224,4 @@ pub(super) fn heading(
     );
     focus_ring(ui, &response, theme.radius(Radius::Md), theme);
     Some(response)
-}
-
-/// The columns of a grid of cards at least `least` wide in `width`, and
-/// the width each takes so that a row ends flush.
-pub(super) fn grid(width: f32, least: f32, gap: f32) -> (usize, f32) {
-    let columns = ((width + gap) / (least + gap)).floor().max(1.0) as usize;
-    let each = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
-    (columns, each)
 }

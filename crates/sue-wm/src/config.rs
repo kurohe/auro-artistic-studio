@@ -100,11 +100,33 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
         )
         .labeled("Phone Shaped"),
         declare(
+            crate::WALLPAPER_KEY,
+            RiceParameter::Text {
+                value: String::new(),
+            },
+            "A picture behind the windows, in the gaps around them (a path to a PNG, JPEG, WebP or other picture; empty for none)",
+        )
+        .labeled("Wallpaper"),
+        declare(
             crate::ui::dialog::places::PLACES_KEY,
             RiceParameter::Text {
                 value: String::new(),
             },
             "Where each dialog was last put and the size it was made; Sue keeps this itself (empty opens every dialog in the middle again)",
+        ),
+        declare(
+            crate::HUB_ORDER_KEY,
+            RiceParameter::Text {
+                value: String::new(),
+            },
+            "The order a person dragged the Hub's projects into; Sue keeps this itself (empty: newest first)",
+        ),
+        declare(
+            crate::HUB_LAYOUT_KEY,
+            RiceParameter::Text {
+                value: String::new(),
+            },
+            "Where the panels of the Hub's Home sit; Sue keeps this itself (empty: default layout)",
         ),
         declare(
             "display.gpu_preference",

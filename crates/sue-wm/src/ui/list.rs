@@ -504,7 +504,7 @@ impl<'a> ListRow<'a> {
                     color.gamma_multiply(DISABLED_PICTURE)
                 };
                 let center = pos2(right - side / 2.0, middle);
-                painter.circle_filled(center, side / 2.0, color);
+                painter.rect_filled(Rect::from_center_size(center, egui::Vec2::splat(side)), 0.0, color);
                 right -= side + pad;
             }
             if let Some(note) = self.note {
@@ -963,7 +963,7 @@ mod tests {
         let mut dot = None;
         let mut text_right = f32::NEG_INFINITY;
         let mut look = |shape: &Shape| match shape {
-            Shape::Circle(circle) if circle.fill == color => dot = Some(circle.center),
+            Shape::Rect(square) if square.fill == color => dot = Some(square.rect.center()),
             Shape::Text(text) => {
                 text_right = text_right.max(text.pos.x + text.galley.size().x);
             }

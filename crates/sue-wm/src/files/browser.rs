@@ -7,7 +7,8 @@
 use egui::{Id, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use super::model::{
-    Item, ProjectKey, ProjectsState, Shelf, Studio, Type, View, forget, items, shown, texture_key,
+    Item, ProjectKey, ProjectsState, Shelf, Studio, Type, View, arrange, forget, items, shown,
+    tag_key, tags_of, texture_key,
 };
 use super::thumbs::Thumbs;
 use crate::icons::Icon;
@@ -43,17 +44,6 @@ fn kind_label(item: &Item, studios: &[Studio<'_>]) -> String {
     item.kind.label()
 }
 
-/// What a type chip reads. With more than one studio's work shown, a file
-/// that is not a project is not always a picture (a Sue Writer text is
-/// one too), so that chip reads "File" there.
-fn type_label(kind: Type, studios: &[Studio<'_>]) -> String {
-    if kind == Type::Picture && studios.len() > 1 {
-        tr!("start-type-file")
-    } else {
-        kind.label()
-    }
-}
-
 /// What the browser draws besides what [`ProjectsState`] keeps: its shape
 /// for the room it has, and where it drew each card, for the host's tests
 /// and its keyboard.
@@ -73,6 +63,17 @@ pub struct Browse {
     /// Every card the last frame drew, in reading order, for the host's
     /// keyboard walk.
     pub focus: Vec<egui::Response>,
+    /// The card being dragged to another place (a press on a card and a
+    /// pull moves it; Escape lets it go where it was).
+    pub dragging: Option<ProjectKey>,
+    /// The file whose + was pressed, and the tags typed for it so far.
+    pub tagging: Option<(ProjectKey, String)>,
+    /// The card a press started on, and where, until the pointer moves
+    /// far enough to pick it up (or the press ends).
+    pub press: Option<(ProjectKey, egui::Pos2)>,
+    /// How many cards the Jump Back In feed shows; `0` means one page.
+    /// Grows as the feed's end scrolls into view (infinite scroll).
+    pub feed_limit: usize,
 }
 
 /// A place on a card that [`Browse::drawn`] reports.
@@ -188,7 +189,7 @@ pub fn browse(
                 view: state.view,
                 tick: !compact,
                 armed: options.discard_armed.clone(),
-                single: false,
+                lanes: None,
             };
             let drawn = cards(ui, &shown, &pictures, studios, &shape, state, theme);
             card_spots(ui, &shown, drawn, state.view, theme, options, cx, &mut clicks);
@@ -197,26 +198,9 @@ pub fn browse(
     events
 }
 
-/// The browser's header, drawn into `area` (`width` wide): the search,
-/// the studio and type chips, and the tags. With `toolbar`, the toolbar
-/// (sort, view, select, move, remove) follows. Returns the items shown,
-/// after the search, chips and tags have filtered them.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the browser's header: its parts are the browser's"
-)]
-fn header(
-    area: &mut Ui,
-    width: f32,
-    state: &mut ProjectsState,
-    hint: Option<String>,
-    compact: bool,
-    studios: &[Studio<'_>],
-    all: &[Item],
-    cx: &mut AppletContext<'_>,
-    theme: &Theme,
-    toolbar: bool,
-) -> Vec<Item> {
+/// A label just added is renamed once it shows; a shelf whose label is gone
+/// shows everything again.
+fn settle_shelf(state: &mut ProjectsState, cx: &AppletContext<'_>) {
     // A label just added is renamed once it shows.
     if let Some(name) = state.adding.take() {
         if cx.work.labels().contains(&name) {
@@ -232,7 +216,16 @@ fn header(
     {
         state.shelf = Shelf::All;
     }
+}
 
+/// The search field, `width` wide.
+pub fn search(
+    area: &mut Ui,
+    width: f32,
+    state: &mut ProjectsState,
+    hint: Option<String>,
+    theme: &Theme,
+) {
     page::search_box(
         area,
         &mut state.search,
@@ -241,6 +234,45 @@ fn header(
         theme,
     );
     area.add_space(8.0);
+}
+
+/// Items the chips, tags and search let through; run by whoever draws the
+/// cards, whether or not the chips are on the same panel.
+pub fn visible(
+    state: &mut ProjectsState,
+    studios: &[Studio<'_>],
+    cx: &mut AppletContext<'_>,
+) -> Vec<Item> {
+    settle_shelf(state, cx);
+    let all = items(cx.work, studios);
+    let shown = shown(&all, state, cx.work);
+    state
+        .chosen
+        .retain(|key| all.iter().any(|item| &item.key == key));
+    shown
+}
+
+/// What a type chip reads. With more than one studio's work shown, a file
+/// that is not a project is not always a picture (a Sue Writer text is
+/// one too), so that chip reads "File" there.
+fn type_label(kind: Type, studios: &[Studio<'_>]) -> String {
+    if kind == Type::Picture && studios.len() > 1 {
+        tr!("start-type-file")
+    } else {
+        kind.label()
+    }
+}
+
+
+/// The studio and type chips and the tags.
+pub fn filters(
+    area: &mut Ui,
+    state: &mut ProjectsState,
+    studios: &[Studio<'_>],
+    all: &[Item],
+    cx: &mut AppletContext<'_>,
+    theme: &Theme,
+) {
     // With two rows of chips, both rows start where the wider name ends.
     let names = (studios.len() > 1).then(|| {
         let font = theme.font(theme.small_size + 1.0);
@@ -387,6 +419,32 @@ fn header(
         }
     });
     area.add_space(8.0);
+}
+
+
+/// The browser's header, drawn into `area` (`width` wide): the search,
+/// the studio and type chips, and the tags. With `toolbar`, the toolbar
+/// (sort, view, select, move, remove) follows. Returns the items shown,
+/// after the search, chips and tags have filtered them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the browser's header: its parts are the browser's"
+)]
+fn header(
+    area: &mut Ui,
+    width: f32,
+    state: &mut ProjectsState,
+    hint: Option<String>,
+    compact: bool,
+    studios: &[Studio<'_>],
+    all: &[Item],
+    cx: &mut AppletContext<'_>,
+    theme: &Theme,
+    toolbar: bool,
+) -> Vec<Item> {
+    settle_shelf(state, cx);
+    search(area, width, state, hint, theme);
+    filters(area, state, studios, all, cx, theme);
     let shown = shown(all, state, cx.work);
     state
         .chosen
@@ -407,7 +465,11 @@ fn header(
                     "sue-paint-start-project-sort",
                     &mut state.sort,
                     &mut state.reversed,
-                    &[tr!("start-date-modified"), tr!("start-name")],
+                    &[
+                        tr!("start-date-modified"),
+                        tr!("start-name"),
+                        tr!("start-arranged"),
+                    ],
                     theme,
                 );
             });
@@ -499,7 +561,11 @@ fn header(
                 "sue-paint-start-project-sort",
                 &mut state.sort,
                 &mut state.reversed,
-                &[tr!("start-date-modified"), tr!("start-name")],
+                &[
+                        tr!("start-date-modified"),
+                        tr!("start-name"),
+                        tr!("start-arranged"),
+                    ],
                 theme,
             );
         });
@@ -512,8 +578,8 @@ fn header(
 }
 
 
-/// Jump back in, as a feed: the header of the browser (search, studio and
-/// type chips, tags) over the most recent work, one card per row, in a
+/// Jump back in, as a feed: the most recent work (what the search, chips and
+/// tags let through), in three lanes of cards, in a
 /// column of at most [`FEED_WIDTH`] centred in `ui`. Its cards draw
 /// straight into `ui`, so the page it sits in scrolls them: there is no
 /// box and no scroll of its own. Kept work's cards carry Recover and
@@ -531,19 +597,24 @@ pub fn feed(
     let all = items(cx.work, studios);
     let available = ui.available_width();
     let width = available.min(FEED_WIDTH);
-    let hint = options.hint.clone();
     let mut events = Vec::new();
     let mut clicks = Vec::new();
     let mut shown = Vec::new();
+    let page = FEED_PAGE_ROWS * FEED_LANES;
     ui.horizontal(|ui| {
         ui.add_space(((available - width) / 2.0).max(0.0));
         ui.allocate_ui_with_layout(
             vec2(width, 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                shown = header(
-                    ui, width, state, hint, false, studios, &all, cx, theme, false,
-                );
+                shown = visible(state, studios, cx);
+                let total = shown.len();
+                let limit = if options.feed_limit == 0 {
+                    page
+                } else {
+                    options.feed_limit
+                };
+                shown.truncate(limit);
                 if shown.is_empty() {
                     let message = if all.is_empty() {
                         tr!("start-no-projects")
@@ -557,15 +628,35 @@ pub fn feed(
                     );
                     return;
                 }
+                tag_bar(ui, &all, options, cx, theme);
                 let pictures = picture_textures(&shown, thumbs, cx);
                 let shape = Shape {
                     view: View::Large,
                     tick: false,
                     armed: options.discard_armed.clone(),
-                    single: true,
+                    lanes: Some(FEED_LANES),
                 };
                 let drawn = cards(ui, &shown, &pictures, studios, &shape, state, theme);
+                let rects: Vec<(usize, Rect)> = drawn
+                    .iter()
+                    .map(|(index, _, response)| (*index, response.rect))
+                    .collect();
+                // While a card is held, nothing else under it is clicked.
+                let held = options.dragging.is_some();
                 card_spots(ui, &shown, drawn, View::Large, theme, options, cx, &mut clicks);
+                if held {
+                    clicks.clear();
+                }
+                drag_cards(ui, &all, &shown, &rects, state, options, theme);
+                // More cards wait below: when this marker scrolls into view,
+                // the next page loads (infinite scroll).
+                if total > shown.len() {
+                    let (marker, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
+                    if ui.is_rect_visible(marker) {
+                        options.feed_limit = shown.len() + page;
+                        ui.ctx().request_repaint();
+                    }
+                }
             },
         );
     });
@@ -573,9 +664,116 @@ pub fn feed(
     events
 }
 
-/// The widest a feed card grows, in points: a phone's width is the feed's
+/// How far from the top or bottom of the room a held card's pointer has
+/// to be for the page to scroll, in points.
+const DRAG_EDGE: f32 = 56.0;
+
+/// Cards that move: a press on a card and a pull picks it up, as a window
+/// is picked up by its title bar. Nothing is laid over the cards, so their
+/// buttons keep their clicks. The card being held is outlined where it
+/// would go, and letting go there puts it in that place (the browser then
+/// follows the arranged order). Near the top or bottom of the room the page
+/// scrolls. Escape gives it back.
+fn drag_cards(
+    ui: &mut Ui,
+    all: &[Item],
+    shown: &[Item],
+    rects: &[(usize, Rect)],
+    state: &mut ProjectsState,
+    options: &mut Browse,
+    theme: &Theme,
+) {
+    let ctx = ui.ctx().clone();
+    if options.dragging.is_none() {
+        let (pressed, origin, released, moved) = ctx.input(|input| {
+            (
+                input.pointer.primary_pressed(),
+                input.pointer.press_origin(),
+                input.pointer.any_released(),
+                input.pointer.is_decidedly_dragging(),
+            )
+        });
+        if pressed {
+            options.press = origin.and_then(|at| {
+                rects
+                    .iter()
+                    .find(|(_, rect)| rect.contains(at))
+                    .map(|(index, _)| (shown[*index].key.clone(), at))
+            });
+        }
+        if moved && let Some((key, _)) = options.press.take() {
+            options.dragging = Some(key);
+        } else if released {
+            options.press = None;
+        }
+    }
+    let Some(held) = options.dragging.clone() else {
+        return;
+    };
+    let Some(from) = shown.iter().position(|item| item.key == held) else {
+        options.dragging = None;
+        return;
+    };
+    let pointer = ctx.pointer_latest_pos();
+    let radius = theme.radius(crate::ui::Radius::Md);
+    let source = rects
+        .iter()
+        .find(|(index, _)| *index == from)
+        .map_or(Rect::NOTHING, |(_, rect)| *rect);
+    let target = pointer.and_then(|at| {
+        rects
+            .iter()
+            .find(|(index, rect)| *index != from && rect.contains(at))
+            .copied()
+    });
+    let painter = ui.painter();
+    painter.rect_filled(source, radius, egui::Color32::from_black_alpha(110));
+    if let Some((_, rect)) = target {
+        painter.rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(2.0, theme.border_active),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // The page follows a card held at its top or bottom edge.
+    let room = ui.clip_rect();
+    if let Some(at) = pointer {
+        let speed = if at.y < room.top() + DRAG_EDGE {
+            14.0
+        } else if at.y > room.bottom() - DRAG_EDGE {
+            -14.0
+        } else {
+            0.0
+        };
+        if speed != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, speed));
+        }
+    }
+    ctx.request_repaint();
+    let cancelled = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    let released = ctx.input(|input| input.pointer.any_released());
+    if cancelled {
+        options.dragging = None;
+    } else if released {
+        options.dragging = None;
+        if let Some((to, _)) = target {
+            arrange(state, all, shown, from, to);
+        }
+    }
+}
+
+/// The widest the feed grows, in points: a phone's width is the feed's
 /// width when it is narrower.
-pub const FEED_WIDTH: f32 = 720.0;
+pub const FEED_WIDTH: f32 = 1240.0;
+
+/// How many lanes of cards the feed lays out side by side. A room too
+/// narrow for three cards of the least width keeps fewer.
+pub const FEED_LANES: usize = 3;
+
+/// How many rows of the feed load at a time; more load as its end scrolls
+/// into view.
+pub const FEED_PAGE_ROWS: usize = 6;
 
 /// Each item's picture, made in the background: its texture and size, or
 /// `None` while it is not ready.
@@ -649,6 +847,89 @@ fn card_spots(
     }
 }
 
+/// The text bar that tags the file its + was pressed on: tags typed with
+/// spaces between them. Enter adds them (a tag that is not a label yet
+/// becomes one), Escape gives it back.
+fn tag_bar(
+    ui: &mut Ui,
+    all: &[Item],
+    options: &mut Browse,
+    cx: &mut AppletContext<'_>,
+    theme: &Theme,
+) {
+    let Some((key, _)) = options.tagging.clone() else {
+        return;
+    };
+    let Some(item) = all.iter().find(|item| item.key == key).cloned() else {
+        options.tagging = None;
+        return;
+    };
+    let Some((_, text)) = options.tagging.as_mut() else {
+        return;
+    };
+    let (mut apply, mut cancel) = (false, false);
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(format!("{} {}", tr!("start-tags-for"), item.title))
+                .color(theme.muted)
+                .size(theme.ui_size),
+        );
+        let response = ui.add(
+            egui::TextEdit::singleline(text)
+                .hint_text(tr!("start-tags-hint"))
+                .desired_width(f32::INFINITY)
+                .font(theme.font(theme.ui_size)),
+        );
+        response.request_focus();
+        ui.input(|input| {
+            apply |= input.key_pressed(egui::Key::Enter);
+            cancel |= input.key_pressed(egui::Key::Escape);
+        });
+    });
+    if cancel {
+        options.tagging = None;
+    } else if apply {
+        let typed = options.tagging.take().map(|(_, text)| text).unwrap_or_default();
+        let mut wanted: Vec<String> = Vec::new();
+        for tag in typed.split_whitespace().map(tag_key) {
+            let built_in = ["favorite", "picture", "project", "unsaved"].contains(&tag.as_str());
+            if !tag.is_empty() && !built_in && !wanted.contains(&tag) {
+                wanted.push(tag);
+            }
+        }
+        // The text is the file's whole list of tags: one that is no longer
+        // in it is taken off the file (and gone, if no file wears it).
+        for label in tags_of(&item, cx.work) {
+            if !wanted.contains(&tag_key(&label)) {
+                cx.request(ShellRequest::Labels(LabelEdit::Mark {
+                    path: item.path.clone(),
+                    label,
+                    on: false,
+                }));
+            }
+        }
+        let have = tags_of(&item, cx.work);
+        for tag in wanted {
+            if have.iter().any(|label| tag_key(label) == tag) {
+                continue;
+            }
+            let label = cx
+                .work
+                .labels()
+                .iter()
+                .find(|label| tag_key(label) == tag)
+                .cloned()
+                .unwrap_or(tag);
+            cx.request(ShellRequest::Labels(LabelEdit::Add(label.clone())));
+            cx.request(ShellRequest::Labels(LabelEdit::Mark {
+                path: item.path.clone(),
+                label,
+                on: true,
+            }));
+        }
+    }
+}
+
 /// Acts on the clicks [`card_spots`] collected: opens, ticks, favorites,
 /// details, and the two steps of a discard. Returns what the host must do.
 fn take_clicks(
@@ -679,6 +960,18 @@ fn take_clicks(
                 on: !item.favorite,
             })),
             Click::Details => events.push(Event::Details(item.key.clone())),
+            Click::Tag => {
+                // The bar opens holding the file's tags, to add to or cut from.
+                let mut typed = tags_of(item, cx.work)
+                    .iter()
+                    .map(|label| tag_key(label))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !typed.is_empty() {
+                    typed.push(' ');
+                }
+                options.tagging = Some((item.key.clone(), typed));
+            }
             Click::Discard => {
                 if let ProjectKey::Kept(id) = &item.key {
                     if options.discard_armed.as_deref() == Some(id.as_str()) {
@@ -715,6 +1008,8 @@ enum Click {
     Choose,
     /// Make it a favorite, or not.
     Favorite,
+    /// Add tags to it.
+    Tag,
     /// Say what it is.
     Details,
     /// Bring kept work back.
@@ -730,8 +1025,9 @@ struct Shape {
     tick: bool,
     /// The kept work whose Discard asks again.
     armed: Option<String>,
-    /// One card per row, whatever the width (the feed).
-    single: bool,
+    /// The most lanes (columns) of cards to lay out, however wide the
+    /// room is (the feed); `None` fits as many as the width allows.
+    lanes: Option<usize>,
 }
 
 /// Lays the cards of `shown` out as `shape` says, in the width there is:
@@ -756,6 +1052,7 @@ fn cards(
         tr!("start-details"),
         tr!("start-select-all"),
     );
+    let add_tags = tr!("start-add-tags");
     let (recover, discard, really) = (
         tr!("recover"),
         tr!("start-discard"),
@@ -777,6 +1074,7 @@ fn cards(
             ProjectKey::File(_) => vec![
                 RowAction::new(Icon::Heart, &favorite).on(item.favorite),
                 RowAction::new(Icon::Details, &details),
+                RowAction::new(Icon::Plus, &add_tags),
             ],
         };
         let picture = pictures.get(index).copied().flatten();
@@ -821,7 +1119,8 @@ fn cards(
                 (true, 0) => Click::Recover,
                 (true, _) => Click::Discard,
                 (false, 0) => Click::Favorite,
-                (false, _) => Click::Details,
+                (false, 1) => Click::Details,
+                (false, _) => Click::Tag,
             })
         } else if response.clicked() {
             Some(
@@ -854,10 +1153,10 @@ fn cards(
     } else {
         theme.space(Space::S9) * 3.0
     };
-    let columns = if shape.single {
-        1
-    } else {
-        ((width + gap) / (least + gap)).floor().max(1.0) as usize
+    let fit = ((width + gap) / (least + gap)).floor().max(1.0) as usize;
+    let columns = match shape.lanes {
+        Some(lanes) => lanes.min(fit).max(1),
+        None => fit,
     };
     let card_width = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
     let footer = ListRow::height(theme, density, true);

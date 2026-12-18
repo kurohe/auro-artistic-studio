@@ -553,20 +553,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         palette_state,
     ),
     c(
-        "window.intermediate",
-        "intermediate-color",
-        "palette-intermediate",
-        palette,
-        palette_state,
-    ),
-    c(
-        "window.approximate",
-        "approximate-color",
-        "palette-approximate",
-        palette,
-        palette_state,
-    ),
-    c(
         "window.navigator",
         "navigator",
         "palette-navigator",
@@ -987,8 +973,6 @@ mod tests {
         "window.color_wheel",
         "window.color_slider",
         "window.color_set",
-        "window.intermediate",
-        "window.approximate",
         "window.color_history",
         "window.layer",
         "window.layer_property",
@@ -1116,7 +1100,7 @@ mod tests {
             paint.panels.tool = false;
             registry().run(&mut paint, cx, "window.workspace.reset");
             assert_eq!(paint.panels, Panels::default());
-            assert_eq!(paint.dock, crate::dock::classic_layout());
+            assert_eq!(paint.dock, crate::dock::scrolling_layout());
             assert!(!paint.menus_hidden);
             // Use Current Workspace as Default (here with no data folder,
             // so kept for this run only), then Reset goes back to it.
@@ -1159,39 +1143,21 @@ mod tests {
     }
 
     #[test]
-    fn a_layout_style_not_built_is_grayed_and_never_chosen() {
+    fn the_rotated_niri_layout_is_the_only_selectable_style() {
         let mut paint = paint_with(1);
         with_context(|cx| {
-            let classic = "window.layout_style.classic";
-            let later = "window.layout_style.sue_paint";
-            assert!(checked(&paint, cx, classic));
-            assert!(!enabled(&paint, cx, later));
+            let old = "window.layout_style.classic";
+            let active = "window.layout_style.sue_paint";
+            assert!(!enabled(&paint, cx, old));
+            assert!(enabled(&paint, cx, active));
+            assert!(checked(&paint, cx, active));
             let dock = paint.dock.clone();
-            registry().run(&mut paint, cx, later);
-            assert_eq!(paint.layout_style, crate::layout_style::CLASSIC);
+            registry().run(&mut paint, cx, old);
+            assert_eq!(paint.layout_style, crate::layout_style::SUE_PAINT);
             assert_eq!(paint.dock, dock);
             assert!(cx.requests.is_empty(), "{:?}", cx.requests);
             assert!(!enabled(&paint, cx, "window.layout_style.nothing"));
         });
-    }
-
-    #[test]
-    fn switching_layout_styles_and_back_keeps_each_ones_palettes() {
-        // The second style is not built, so the switch is made directly
-        // (as the setting will make it once it is).
-        let mut paint = paint_with(1);
-        paint.panels.navigator = false;
-        paint.dock.float(Palette::Layer, egui::pos2(200.0, 100.0));
-        let classic = paint.workspace_now("").lines;
-        paint.switch_layout_style(crate::layout_style::SUE_PAINT, None, false);
-        assert_eq!(paint.layout_style, crate::layout_style::SUE_PAINT);
-        assert!(paint.panels.navigator, "the other style's own palettes");
-        assert_ne!(paint.workspace_now("").lines, classic);
-        paint.panels.color = false;
-        paint.switch_layout_style(crate::layout_style::CLASSIC, None, false);
-        assert_eq!(paint.workspace_now("").lines, classic);
-        paint.switch_layout_style(crate::layout_style::SUE_PAINT, None, false);
-        assert!(!paint.panels.color, "and the other style's as left");
     }
 
     #[test]

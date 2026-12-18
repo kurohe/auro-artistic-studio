@@ -13,9 +13,11 @@
 //! motion and snap when transitions are instant, so an idle Hub asks for
 //! no frame.
 
+mod board;
 mod files;
 mod home;
 mod kit;
+mod strip;
 
 use std::path::PathBuf;
 
@@ -35,6 +37,12 @@ pub const NARROW: f32 = 560.0;
 
 /// The id of the Hub's Home place.
 pub const HUB_HOME: &str = "home";
+
+/// The rice key that keeps the order a person dragged the projects into
+/// between runs.
+pub const HUB_ORDER_KEY: &str = "display.hub_order";
+
+pub use board::HUB_LAYOUT_KEY;
 
 /// What a card or a row of the Hub's Files place does when clicked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,10 +84,6 @@ pub enum HubButton {
 enum HubAct {
     /// Go to a place.
     Place(String),
-    /// Open a studio or tool.
-    Applet(AppletId),
-    /// Pin a studio, or take its pin away.
-    Pin(AppletId),
     /// Hand the engine a request.
     Request(Box<ShellRequest>),
     /// Open a file, or forget it with a word when it is gone.
@@ -118,6 +122,22 @@ pub(super) struct HubState {
     /// the one focus starts on.
     walk: Vec<egui::Response>,
     first: Option<egui::Response>,
+    /// The arranged order of the projects was read from the rice.
+    order_read: bool,
+    /// Where each panel of Home sits.
+    board: board::Board,
+    /// The Home panel layout was read from the rice.
+    board_read: bool,
+    /// How far Home's strip of rows is scrolled down.
+    board_scroll: f32,
+    /// The strip of places started on the place shown, and the place it
+    /// rests on (or springs to).
+    strip_ready: bool,
+    strip_focus: usize,
+    /// The sideways wheel's turn so far, and whether it has moved a place
+    /// and waits for the wheel to rest.
+    wheel: f32,
+    wheel_spent: bool,
 }
 
 impl Default for HubState {
@@ -134,6 +154,14 @@ impl Default for HubState {
             buttons: Vec::new(),
             walk: Vec::new(),
             first: None,
+            order_read: false,
+            board: board::Board::default(),
+            board_read: false,
+            board_scroll: 0.0,
+            strip_ready: false,
+            strip_focus: 0,
+            wheel: 0.0,
+            wheel_spent: false,
         }
     }
 }
@@ -196,7 +224,12 @@ impl Shell {
         now: Instant,
         dt: f32,
     ) {
-        root.painter().rect_filled(area, 0.0, theme.surface(0));
+        if !self.hub.order_read {
+            // What a person arranged by hand, kept between runs.
+            let saved = io.world.rice.get_str(HUB_ORDER_KEY).unwrap_or("").to_owned();
+            crate::files::read_order(&mut self.hub.files, &saved);
+            self.hub.order_read = true;
+        }
         self.hub.buttons.clear();
         self.hub.walk.clear();
         self.hub.first = None;
@@ -214,6 +247,18 @@ impl Shell {
         let narrow = area.width() < NARROW;
         let places = Self::hub_places(io);
         let current = self.hub_current(&places);
+        // With a strip of places the page behind the tiles is the void,
+        // as it is behind the views' tiles; a Hub of Home alone is one
+        // surface.
+        root.painter().rect_filled(
+            area,
+            0.0,
+            if places.len() > 1 {
+                theme.void
+            } else {
+                theme.surface(0)
+            },
+        );
         let mut ui = root.new_child(
             UiBuilder::new()
                 .max_rect(area)
@@ -257,42 +302,36 @@ impl Shell {
             if let Some(id) = clicked {
                 acts.push(HubAct::Place(id));
             }
-            let mut pane_ui = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(pane)
-                    .id_salt(("sue-hub-place", current.as_str()))
-                    .layout(Layout::top_down(Align::Min)),
-            );
-            pane_ui.set_clip_rect(pane.intersect(area));
-            match current.as_str() {
-                HUB_HOME => {
-                    let view = self.view(now, dt);
-                    self.home_ui(
-                        &mut pane_ui,
-                        pane,
-                        io,
-                        theme,
-                        view,
-                        narrow,
-                        narrow || touch,
-                        &mut acts,
-                    );
-                }
-                place => {
-                    let view = self.view(now, dt);
-                    if let Some(id) = places
-                        .iter()
-                        .find(|known| known.id == place)
-                        .and_then(|known| known.applet.clone())
-                    {
-                        let _language =
-                            sue_lang::scope(&crate::applet_language(&io.world.rice, &id));
-                        let (applets, mut cx) = split(io, theme, view);
-                        if let Some(applet) = applets.get_mut(&id) {
-                            applet.hub_ui(place, &mut pane_ui, &mut cx);
-                        }
-                    }
-                }
+            if places.len() < 2 {
+                // Home alone: its page takes the whole Hub.
+                let mut pane_ui = ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(pane)
+                        .id_salt(("sue-hub-place", current.as_str()))
+                        .layout(Layout::top_down(Align::Min)),
+                );
+                pane_ui.set_clip_rect(pane.intersect(area));
+                let view = self.view(now, dt);
+                self.home_ui(
+                    &mut pane_ui,
+                    pane,
+                    io,
+                    theme,
+                    view,
+                    narrow,
+                    narrow || touch,
+                    &mut acts,
+                );
+            } else {
+                // The places are tiles of a strip, as the views are.
+                let index = places
+                    .iter()
+                    .position(|place| place.id == current)
+                    .unwrap_or(0);
+                self.hub_strip_ui(
+                    ui, pane, &places, index, io, theme, now, dt, narrow, touch, density,
+                    &mut acts,
+                );
             }
         });
         // The keyboard: Tab is the command palette's, so the arrow keys
@@ -337,11 +376,6 @@ impl Shell {
             HubAct::Place(id) => {
                 self.discard_armed = None;
                 self.hub_place = (id != HUB_HOME).then_some(id);
-            }
-            HubAct::Applet(id) => self.open(id, io.applets),
-            HubAct::Pin(id) => {
-                let again = super::pinned(&io.world.rice, io.applets).as_ref() == Some(&id);
-                self.pin((!again).then_some(id), io);
             }
             HubAct::Request(request) => io.requests.push(*request),
             HubAct::OpenFile(path) => {

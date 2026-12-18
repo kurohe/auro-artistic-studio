@@ -14,6 +14,7 @@ pub(crate) use crate::panels::auto_action::AutoAction;
 pub(crate) use crate::panels::auto_action::AutoActions;
 pub(crate) use crate::panels::item_bank::Item;
 use crate::studio::{Panels, SuePaint};
+use crate::dock::Dock;
 
 /// The Sue Paint Guide (Help), as headings (`# `) and paragraphs.
 #[must_use]
@@ -164,11 +165,6 @@ pub(crate) struct Workspace {
     pub lines: Vec<String>,
 }
 
-/// The workspaces a new `workspaces.txt` starts with (Illustration and
-/// Animation): the file `workspaces.txt` beside this crate's `Cargo.toml`,
-/// in the format the app itself writes.
-const FIRST_WORKSPACES: &str = include_str!("../workspaces.txt");
-
 // ----- The lines a layout or workspace is kept as -------------------------
 //
 // These lines are a file format (docs/paint-workspace-files.md), never
@@ -269,19 +265,6 @@ fn menus_from(line: &str) -> Option<bool> {
     }
 }
 
-/// `line` as Sue Paint writes it now: a `panels` or `menus` line in
-/// another language becomes the English one; any other line is kept.
-#[must_use]
-pub(crate) fn canonical_line(line: &str) -> String {
-    if let Some(panels) = panels_from(line) {
-        return panels_line(&panels);
-    }
-    if let Some(shown) = menus_from(line) {
-        return format!("{MENUS_WORD} {}", u8::from(shown));
-    }
-    line.to_owned()
-}
-
 pub(crate) fn read(folder: Option<&Path>, file: &str) -> Option<String> {
     sue_platform::fs::read_to_string(folder?.join(file)).ok()
 }
@@ -291,28 +274,6 @@ pub(crate) fn write(folder: Option<&Path>, file: &str, text: &str) -> Result<(),
     sue_platform::fs::create_dir_all(folder)
         .and_then(|()| sue_platform::fs::write(folder.join(file), text))
         .map_err(|error| error.to_string())
-}
-
-/// Workspaces from a `workspaces.txt` text, their lines as Sue Paint
-/// writes them now, and whether any line changed (a file written in
-/// another language, to be written again).
-fn workspaces_from(text: &str) -> (Vec<Workspace>, bool) {
-    let mut changed = false;
-    let spaces = sections(text)
-        .into_iter()
-        .map(|(name, lines)| {
-            let lines: Vec<String> = lines
-                .into_iter()
-                .map(|line| {
-                    let tidy = canonical_line(&line);
-                    changed |= tidy != line;
-                    tidy
-                })
-                .collect();
-            Workspace { name, lines }
-        })
-        .collect();
-    (spaces, changed)
 }
 
 fn workspaces_text(spaces: &[Workspace]) -> String {
@@ -383,57 +344,19 @@ impl SuePaint {
     /// and, when `remember`, its palettes where they were left (else where
     /// people chose as the default, else the style's own arrangement).
     /// Files written in another language are written again in English.
-    fn load_style_files(&mut self, folder: Option<&Path>, remember: bool) {
-        let style = self.layout_style;
-        let file = |name: &str| crate::layout_style::file_for(style, name);
-        let text = read(folder, &file(WORKSPACES_FILE));
-        // No `workspaces.txt` yet: it starts with Illustration, and is
-        // written so that it can be edited like any other.
-        let first_run = text.is_none() && folder.is_some() && style == crate::layout_style::CLASSIC;
-        let (spaces, old) = text
-            .as_deref()
-            .or(first_run.then_some(FIRST_WORKSPACES))
-            .map(workspaces_from)
-            .unwrap_or_default();
-        self.workspaces = spaces;
-        if old || first_run {
-            let _ = write(
-                folder,
-                &file(WORKSPACES_FILE),
-                &workspaces_text(&self.workspaces),
-            );
-        }
-        let (default, old) = read(folder, &file(DEFAULT_FILE))
-            .map(|text| workspaces_from(&text))
-            .unwrap_or_default();
-        self.default_workspace = default.into_iter().next();
-        if old && let Some(space) = &self.default_workspace {
-            let _ = write(
-                folder,
-                &file(DEFAULT_FILE),
-                &workspaces_text(std::slice::from_ref(space)),
-            );
-        }
+    fn load_style_files(&mut self, _folder: Option<&Path>, _remember: bool) {
+        // The book-stack is the only layout. Never read layout.txt,
+        // default_workspace.txt or workspaces.txt to arrange palettes.
+        self.dock = Dock::default();
+        self.panels = Panels::default();
+        self.panels_seen = Panels::default();
+        self.workspaces.clear();
+        self.default_workspace = None;
         self.current_workspace = None;
         self.hidden_all = None;
+        self.layout_kept.clear();
+        self.layout_changed = None;
         self.refresh_workspace_menu();
-        let kept = remember
-            .then(|| read(folder, &file(LAYOUT_FILE)))
-            .flatten()
-            .map(|text| text.lines().map(str::to_owned).collect::<Vec<String>>());
-        if let Some(lines) = kept {
-            self.apply_layout(&lines);
-        } else if let Some(space) = self.default_workspace.clone() {
-            self.apply_layout(&space.lines);
-        } else {
-            self.dock = self.style_layout();
-            self.panels = Panels::default();
-        }
-        // A file in the old form is written again by `keep_layout`, since
-        // its lines differ from these.
-        self.layout_kept = read(folder, &file(LAYOUT_FILE))
-            .map(|text| text.lines().map(str::to_owned).collect())
-            .unwrap_or_else(|| self.workspace_now("").lines);
     }
 
     /// Follows the setting `sue_paint.layout_style` (changed in Settings,
@@ -813,46 +736,8 @@ mod tests {
         }
         assert!(english.contains(&"panels 1111111011".to_owned()));
         assert!(english.contains(&"menus 0".to_owned()));
-        assert!(english.contains(&"style classic".to_owned()));
+        assert!(english.contains(&"style sue_paint".to_owned()));
         assert!(english.contains(&"bar command layer.new".to_owned()));
-    }
-
-    #[test]
-    fn lines_written_in_another_language_are_read_once_and_kept_in_english() {
-        let panels = Panels {
-            timeline: false,
-            ..Panels::default()
-        };
-        for line in [
-            "Panels 1111111110",
-            "cases 1111111110",
-            "لوحات 1111111110",
-            "パネル 1111111110",
-            "panels 1111111110",
-        ] {
-            assert_eq!(panels_from(line), Some(panels), "{line}");
-            assert_eq!(canonical_line(line), "panels 1111111110", "{line}");
-        }
-        for (line, shown) in [("Menüs 0", false), ("menu 1", true), ("菜单 0", false)] {
-            assert_eq!(menus_from(line), Some(shown), "{line}");
-        }
-        assert_eq!(canonical_line("Menüs 0"), "menus 0");
-        // Not a palette line: kept as it is.
-        assert_eq!(canonical_line("Panels 12"), "Panels 12");
-        assert_eq!(
-            canonical_line("column left 46 1:tool"),
-            "column left 46 1:tool"
-        );
-        // A registered workspace written in German.
-        let text = "[Inking]\ncolumn left 46 1:tool\nPanels 1111111110\nMenüs 0\n";
-        let (spaces, old) = workspaces_from(text);
-        assert!(old);
-        assert_eq!(
-            spaces[0].lines,
-            ["column left 46 1:tool", "panels 1111111110", "menus 0"]
-        );
-        let (_, old) = workspaces_from(&workspaces_text(&spaces));
-        assert!(!old, "written again in English, read as it is");
     }
 
     #[test]
