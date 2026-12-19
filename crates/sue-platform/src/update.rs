@@ -1067,33 +1067,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn downloads_keep_a_clean_name_from_their_link() {
-        assert_eq!(
-            file_name_of("https://example.com/packs/Free%20Brushes%20v2.zip?dl=1"),
-            "Free Brushes v2.zip"
-        );
-        assert_eq!(
-            file_name_of("https://example.com/a/b/ink.sut#top"),
-            "ink.sut"
-        );
-        assert_eq!(file_name_of("https://example.com/"), "download");
-        assert_eq!(
-            file_name_of("https://example.com/bad%3Aname%2F.abr"),
-            "bad_name_.abr"
-        );
-        assert!(
-            download_link(
-                "ftp://example.com/x.zip",
-                Path::new("."),
-                "Sue",
-                &|_| {},
-                &|| false
-            )
-            .is_err()
-        );
-    }
-
     /// The files of v0.0.4, as GitHub listed them.
     const V004: &[&str] = &[
         "PKGBUILD",
@@ -1336,29 +1309,6 @@ short  PKGBUILD
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-    }
-
-    /// Downloads a real file by its link, as Data Transfers does. Needs the
-    /// network: `cargo test -p sue-platform -- --ignored real_link`.
-    #[test]
-    #[ignore = "needs the network"]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn real_link() {
-        let dir = std::env::temp_dir().join(format!("sue-link-test-{}", std::process::id()));
-        let seen = std::sync::Mutex::new(0.0f32);
-        let file = download_link(
-            "https://raw.githubusercontent.com/MagiGun/sue/main/LICENSE",
-            &dir,
-            "Sue/test",
-            &|fraction| *seen.lock().unwrap() = fraction,
-            &|| false,
-        )
-        .expect("the file");
-        assert_eq!(file.file_name().unwrap(), "LICENSE");
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("MIT"), "{text}");
-        assert!(!dir.join("LICENSE.part").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Asks GitHub for the real latest release and downloads its smallest

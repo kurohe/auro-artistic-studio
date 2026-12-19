@@ -701,73 +701,6 @@ mod tests {
     }
 
     #[test]
-    fn each_packet_is_a_sample_along_the_pointers_path() {
-        let mut router = Router::default();
-        let mut stream = Stream::new();
-        router.moved([0.0, 0.0], 0.9);
-        router.flush(&mut stream, &[]);
-        stream.take();
-        // One frame: the pointer made two moves while the tablet sent
-        // four packets, the tip going down in the second.
-        router.moved([10.0, 0.0], 1.016);
-        router.moved([20.0, 0.0], 1.016);
-        let packets = [
-            reading(1.000, None),
-            reading(1.005, Some(0.2)),
-            reading(1.010, Some(0.5)),
-            reading(1.015, Some(0.4)),
-        ];
-        router.flush(&mut stream, &packets);
-        let samples = stream.take();
-        let pen = |kind, x: f32, time, pressure| PenSample {
-            kind,
-            pressure,
-            ..PenSample::at(PenSource::WinTab, [x, 0.0], time)
-        };
-        assert_eq!(
-            samples,
-            [
-                pen(PenKind::Move, 5.0, 1.000, None),
-                pen(PenKind::Down, 10.0, 1.005, Some(0.2)),
-                pen(PenKind::Move, 15.0, 1.010, Some(0.5)),
-                pen(PenKind::Move, 20.0, 1.015, Some(0.4)),
-            ]
-        );
-        assert_eq!(stream.pressure(), Some(0.4));
-        // Each pointer event reads the packet made where it is, not the
-        // frame's last.
-        let paired: Vec<_> = std::mem::take(&mut stream.paired).into();
-        assert_eq!(paired.len(), 2);
-        assert!(paired[0].is_for(SampleKind::Move, [10.0, 0.0]));
-        assert_eq!(paired[0].pressure, Some(0.2));
-        assert!(paired[1].is_for(SampleKind::Move, [20.0, 0.0]));
-        assert_eq!(paired[1].pressure, Some(0.4));
-        // The next frame: the tip lifts, then the button's release comes.
-        router.moved([30.0, 0.0], 1.033);
-        router.button(true, false, 1.033);
-        router.flush(
-            &mut stream,
-            &[reading(1.020, Some(0.3)), reading(1.025, None)],
-        );
-        let more = stream.take();
-        assert_eq!(
-            more,
-            [
-                pen(PenKind::Move, 25.0, 1.020, Some(0.3)),
-                pen(PenKind::Up, 30.0, 1.025, None),
-            ]
-        );
-        let all: Vec<_> = samples.into_iter().chain(more).collect();
-        assert_sound(&all);
-        // The release reads what the tip had just before it lifted, and
-        // so does the latest pressure until the frame has run.
-        let paired: Vec<_> = std::mem::take(&mut stream.paired).into();
-        assert_eq!(paired[1].kind, SampleKind::Release);
-        assert_eq!(paired[1].pressure, Some(0.3));
-        assert_eq!(stream.pressure(), Some(0.3));
-    }
-
-    #[test]
     fn packets_sit_where_the_pen_had_travelled_to() {
         let mut router = Router::default();
         let mut stream = Stream::new();
@@ -869,29 +802,6 @@ mod tests {
                 .iter()
                 .all(|sample| sample.source == PenSource::Mouse)
         );
-    }
-
-    #[test]
-    fn whoever_kept_the_pens_last_reading_is_told_it_has_gone() {
-        let mut router = Router::default();
-        let mut stream = Stream::new();
-        // A touch too light to click: packets with pressure, moves, no
-        // button.
-        router.moved([0.0, 0.0], 1.0);
-        router.flush(&mut stream, &[reading(1.0, Some(0.05))]);
-        let paired: Vec<_> = std::mem::take(&mut stream.paired).into();
-        assert_eq!(paired[0].pressure, Some(0.05));
-        // It lifts without the pointer moving again, and goes away.
-        router.flush(&mut stream, &[reading(1.1, None)]);
-        stream.end_frame();
-        // Much later a mouse moves: its first event says "no pressure".
-        router.moved([5.0, 0.0], 9.0);
-        router.moved([6.0, 0.0], 9.1);
-        router.flush(&mut stream, &[]);
-        let paired: Vec<_> = std::mem::take(&mut stream.paired).into();
-        assert_eq!(paired.len(), 1, "told once");
-        assert!(paired[0].is_for(SampleKind::Move, [5.0, 0.0]));
-        assert_eq!(paired[0].pressure, None);
     }
 
     #[test]

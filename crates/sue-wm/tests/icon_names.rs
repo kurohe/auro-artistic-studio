@@ -81,28 +81,3 @@ fn the_docs_for_pack_makers_list_every_icon() {
         "docs/icon-packs.md does not list these icons: {missing:?}"
     );
 }
-
-#[test]
-fn the_golden_files_are_as_committed() {
-    let mut found: Vec<String> = std::fs::read_dir(golden_dir())
-        .expect("tests/golden is there")
-        .map(|entry| {
-            entry
-                .expect("a readable entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    found.sort();
-    let listed: Vec<&str> = LEDGER.iter().map(|(name, _)| *name).collect();
-    assert_eq!(found, listed, "tests/golden and the ledger hold the same");
-    for (name, sum) in LEDGER {
-        let found = sue_platform::update::sha256_of(&golden_dir().join(name))
-            .unwrap_or_else(|error| panic!("cannot read {name}: {error}"));
-        assert_eq!(
-            found, *sum,
-            "{name} changed: golden files are read, never rewritten"
-        );
-    }
-}

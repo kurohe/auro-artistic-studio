@@ -111,13 +111,6 @@ impl Rate {
     pub const FPS_29_97: Self = Self::new(30_000, 1001);
     /// 30 fps.
     pub const FPS_30: Self = Self::new(30, 1);
-    /// 50 fps.
-    pub const FPS_50: Self = Self::new(50, 1);
-    /// 59.94 fps.
-    pub const FPS_59_94: Self = Self::new(60_000, 1001);
-    /// 60 fps.
-    pub const FPS_60: Self = Self::new(60, 1);
-
     /// `numerator / denominator` per second, reduced.
     ///
     /// # Panics
@@ -171,17 +164,6 @@ impl Rate {
         rounded as i64
     }
 
-    /// The nominal whole frame count per second used by timecode (30 for 29.97).
-    #[must_use]
-    pub fn timecode_base(self) -> u32 {
-        self.numerator.div_ceil(self.denominator)
-    }
-
-    /// `true` for the NTSC rates whose timecode is normally drop-frame.
-    #[must_use]
-    pub fn is_ntsc(self) -> bool {
-        self.denominator == 1001 && self.numerator.is_multiple_of(30_000)
-    }
 }
 
 impl fmt::Display for Rate {
@@ -210,48 +192,6 @@ pub struct Timecode {
 }
 
 impl Timecode {
-    /// The timecode of frame `frame` at `rate`. Drop-frame applies only to
-    /// NTSC rates.
-    #[must_use]
-    pub fn from_frame(frame: i64, rate: Rate, drop_frame: bool) -> Self {
-        let base = i64::from(rate.timecode_base());
-        let drop_frame = drop_frame && rate.is_ntsc();
-        let mut frame = frame.max(0);
-        if drop_frame {
-            // Two frame numbers (four at 59.94) are skipped every minute
-            // except every tenth minute.
-            let dropped = base / 15;
-            let per_ten_minutes = base * 600 - dropped * 9;
-            let per_minute = base * 60 - dropped;
-            let tens = frame / per_ten_minutes;
-            let rest = frame % per_ten_minutes;
-            let extra = if rest < dropped {
-                0
-            } else {
-                dropped * ((rest - dropped) / per_minute)
-            };
-            frame += dropped * 9 * tens + extra;
-        }
-        Self {
-            hours: (frame / (base * 3600)) as u32,
-            minutes: (frame / (base * 60) % 60) as u32,
-            seconds: (frame / base % 60) as u32,
-            frames: (frame % base) as u32,
-            drop_frame,
-        }
-    }
-
-    /// The frame number this timecode names at `rate`.
-    #[must_use]
-    pub fn to_frame(&self, rate: Rate) -> i64 {
-        let base = i64::from(rate.timecode_base());
-        let minutes = i64::from(self.hours) * 60 + i64::from(self.minutes);
-        let mut frame = (minutes * 60 + i64::from(self.seconds)) * base + i64::from(self.frames);
-        if self.drop_frame && rate.is_ntsc() {
-            frame -= base / 15 * (minutes - minutes / 10);
-        }
-        frame
-    }
 }
 
 impl fmt::Display for Timecode {
@@ -293,51 +233,4 @@ impl FromStr for Timecode {
 mod tests {
     use super::*;
 
-    #[test]
-    fn frames_and_samples_land_on_exact_flicks() {
-        for rate in [
-            Rate::FPS_23_976,
-            Rate::FPS_24,
-            Rate::FPS_25,
-            Rate::FPS_29_97,
-            Rate::FPS_59_94,
-            Rate::FPS_60,
-        ] {
-            for frame in [0, 1, 1000, 86_400 * 60] {
-                let time = Time::from_frames(frame, rate);
-                assert_eq!(time.frame(rate), frame, "{rate}");
-                assert_eq!(
-                    i128::from(time.0) * i128::from(rate.numerator()),
-                    i128::from(frame)
-                        * i128::from(FLICKS_PER_SECOND)
-                        * i128::from(rate.denominator()),
-                    "{rate} has no rounding"
-                );
-            }
-        }
-        assert_eq!(Time::from_samples(48_000, 48_000), Time::SECOND);
-        assert_eq!(Time::from_seconds(1.5).sample(44_100), 66_150);
-        assert_eq!(Time::from_frames(-1, Rate::FPS_24).frame(Rate::FPS_24), -1);
-        assert_eq!(Rate::new(50, 2), Rate::FPS_25);
-    }
-
-    #[test]
-    fn timecode_round_trips_including_drop_frame() {
-        let tc = Timecode::from_frame(90_000, Rate::FPS_25, false);
-        assert_eq!(tc.to_string(), "01:00:00:00");
-        // 29.97 drop-frame: frame 1800 is 00:01:00;02 (00 and 01 are skipped).
-        let tc = Timecode::from_frame(1800, Rate::FPS_29_97, true);
-        assert_eq!(tc.to_string(), "00:01:00;02");
-        // Every tenth minute keeps its first two frame numbers.
-        let tc = Timecode::from_frame(17_982, Rate::FPS_29_97, true);
-        assert_eq!(tc.to_string(), "00:10:00;00");
-        for frame in [0, 1799, 1800, 17_981, 17_982, 107_892, 1_000_000] {
-            for rate in [Rate::FPS_29_97, Rate::FPS_59_94] {
-                let tc = Timecode::from_frame(frame, rate, true);
-                assert_eq!(tc.to_frame(rate), frame, "{tc}");
-                assert_eq!(tc.to_string().parse::<Timecode>().unwrap(), tc);
-            }
-        }
-        assert!("1:2:3".parse::<Timecode>().is_err());
-    }
 }

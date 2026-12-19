@@ -483,12 +483,6 @@ impl FilePick {
         self
     }
 
-    /// The kind of file `path` is among the offered ones.
-    #[must_use]
-    pub fn type_of(&self, path: &Path) -> Option<&FileType> {
-        self.types.iter().find(|kind| kind.takes(path))
-    }
-
     /// The filters the system dialog offers: the kinds of file, else one
     /// filter of every extension, else none (any file).
     #[must_use]
@@ -754,12 +748,6 @@ impl AppletContext<'_> {
             Some(sue) => sue.apply(self.world, RiceEdit(txn)),
             None => self.apply(RiceEdit(txn)),
         }
-    }
-
-    /// Records text a text field already typed into `handle`.
-    pub fn record_typing(&mut self, handle: AssetHandle, ops: Vec<sue_core::txn::TextOp>) {
-        let now = self.view.now;
-        self.typing.record(self.history, handle, ops, now);
     }
 
     /// Records rich text typed into `handle` (entity `id`) whose formatting
@@ -1032,36 +1020,6 @@ pub trait SueApplet: Send {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn picks_hand_the_system_dialog_their_kinds_of_file() {
-        let any = FilePick::open(None, "open", "Open File");
-        assert!(any.filters().is_empty(), "any file");
-        assert!(any.takes(Path::new("song.flac")));
-        let project = FilePick::open(None, "open", "Open Project").extensions(&["sue"]);
-        let filters = project.filters();
-        assert_eq!(filters.len(), 1);
-        assert_eq!(filters[0].extensions, ["sue"]);
-        assert!(!project.takes(Path::new("a.png")));
-        let save = FilePick::save(None, "save-as", "Save Picture As", "a.png").types(vec![
-            FileType::new("PNG picture", &["png"]),
-            FileType::new("JPEG picture", &["jpg", "jpeg"]),
-        ]);
-        let names: Vec<String> = save
-            .filters()
-            .into_iter()
-            .map(|filter| filter.name)
-            .collect();
-        assert_eq!(names, ["PNG picture", "JPEG picture"]);
-        assert_eq!(
-            save.type_of(Path::new("b.JPEG"))
-                .map(|kind| kind.name.as_str()),
-            Some("JPEG picture")
-        );
-        assert!(save.takes(Path::new("c.jpg")));
-        let folder = FilePick::open(None, "folder", "Choose a Folder").folder();
-        assert!(folder.folders);
-    }
 
     /// An applet that says only who it is.
     struct Bare;

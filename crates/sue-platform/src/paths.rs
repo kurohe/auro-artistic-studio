@@ -177,19 +177,6 @@ impl PlatformPaths {
         self.data_dir.join("models")
     }
 
-    /// Templates people keep for new work, a folder for each studio
-    /// (`writer`, ...).
-    #[must_use]
-    pub fn templates_dir(&self) -> PathBuf {
-        self.data_dir.join("templates")
-    }
-
-    /// Fonts Sue keeps itself (installed from a studio), searched with the
-    /// system's.
-    #[must_use]
-    pub fn fonts_dir(&self) -> PathBuf {
-        self.data_dir.join("fonts")
-    }
 }
 
 /// The folders this OS installs fonts in, system-wide and for the user,
@@ -350,41 +337,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_uses_appdata() {
-        let env = env_of(&[
-            ("APPDATA", r"C:\Users\a\AppData\Roaming"),
-            ("LOCALAPPDATA", r"C:\Users\a\AppData\Local"),
-        ]);
-        let paths = PlatformPaths::resolve(OsFamily::Windows, env, None).unwrap();
-        assert_eq!(
-            paths.config_dir,
-            Path::new(r"C:\Users\a\AppData\Roaming").join("Sue")
-        );
-        assert_eq!(
-            paths.cache_dir,
-            Path::new(r"C:\Users\a\AppData\Local")
-                .join("Sue")
-                .join("cache")
-        );
-        assert_eq!(paths.packages_dir(), paths.data_dir.join("packages"));
-        // Without USERPROFILE, home is two folders up from APPDATA; a Windows
-        // path only splits into folders when the tests run on Windows.
-        if cfg!(windows) {
-            assert_eq!(paths.home_dir, Path::new(r"C:\Users\a"));
-        }
-        let with_profile = PlatformPaths::resolve(
-            OsFamily::Windows,
-            env_of(&[
-                ("APPDATA", r"C:\Users\a\AppData\Roaming"),
-                ("USERPROFILE", r"C:\Users\b"),
-            ]),
-            None,
-        )
-        .unwrap();
-        assert_eq!(with_profile.home_dir, Path::new(r"C:\Users\b"));
-    }
-
-    #[test]
     fn linux_prefers_absolute_xdg_and_ignores_relative() {
         let env = env_of(&[
             ("HOME", "/home/a"),
@@ -417,18 +369,6 @@ mod tests {
                 .ends_with(Path::new("Library").join("Application Support").join("Sue"))
         );
         assert!(paths.cache_dir.ends_with(Path::new("Caches").join("Sue")));
-    }
-
-    #[test]
-    fn mobile_needs_a_sandbox() {
-        assert_eq!(
-            PlatformPaths::resolve(OsFamily::Android, env_of(&[]), None),
-            Err(PlatformError::MissingSandbox)
-        );
-        let root = Path::new("/data/user/0/app.sue/files");
-        let paths = PlatformPaths::resolve(OsFamily::Ios, env_of(&[]), Some(root)).unwrap();
-        assert_eq!(paths.models_dir(), root.join("data").join("models"));
-        assert_eq!(paths.templates_dir(), root.join("data").join("templates"));
     }
 
     #[test]

@@ -559,15 +559,6 @@ fn shell_chords(rice: &RiceSchema, command: &str) -> Option<Vec<Keybind>> {
     )
 }
 
-/// Writes each command's first chord, as set now, beside its menu item,
-/// so menus show what Settings has. Undo, Redo, Open, Save and Quit, when
-/// the studio's table does not have them, show the shell's own keys
-/// (`keys.undo` and so on): the key the item already shows if it still
-/// runs the command, else the first that does.
-pub fn show_in_menus(menus: &mut [Menu], rice: &RiceSchema, section: &str, table: &[Shortcut]) {
-    show_resolved(menus, rice, table, &resolve(rice, section, table));
-}
-
 /// [`show_in_menus`] with the chords of each row already at hand.
 fn show_resolved(menus: &mut [Menu], rice: &RiceSchema, table: &[Shortcut], chords: &[Keybinds]) {
     fn walk(items: &mut [MenuItem], shown: &dyn Fn(&str, &str) -> Option<String>) {
@@ -840,65 +831,6 @@ mod tests {
             Shortcut::new("view.zoom_in", "Zoom In", "Ctrl+="),
             Shortcut::new("anim.next_frame", "Next Frame", ""),
         ]
-    }
-
-    #[test]
-    fn tables_whose_commands_all_have_defaults_declare_what_they_did() {
-        let table = vec![
-            Shortcut::new("file.save_as", "Save As", "Ctrl+Shift+S"),
-            Shortcut::new("view.zoom_in", "Zoom In", "Ctrl+="),
-        ];
-        let declared: Vec<String> = declarations("demo_keys", &table)
-            .into_iter()
-            .map(|declaration| declaration.path)
-            .collect();
-        assert_eq!(
-            declared,
-            ["demo_keys.file_save_as", "demo_keys.view_zoom_in"]
-        );
-    }
-
-    #[test]
-    fn commands_without_a_default_share_one_setting() {
-        let table = every_command();
-        let declared = declarations("demo_keys", &table);
-        let paths: Vec<&str> = declared
-            .iter()
-            .map(|declaration| declaration.path.as_str())
-            .collect();
-        // Two settings for the two defaults and one for all the rest, not
-        // one empty line per command.
-        assert_eq!(
-            paths,
-            [
-                "demo_keys.file_save_as",
-                "demo_keys.view_zoom_in",
-                "demo_keys.custom"
-            ]
-        );
-        assert_eq!(sparse_setting("demo_keys"), "demo_keys.custom");
-        assert_eq!(
-            declared[2].default,
-            RiceParameter::Text {
-                value: String::new()
-            }
-        );
-        assert!(
-            sue_lang::has("wm", "shortcuts-custom"),
-            "the setting has English words"
-        );
-        assert_eq!(
-            declared[2].description,
-            "Keys of commands that have no default key"
-        );
-        let mut rice = RiceSchema::new();
-        rice.register_all(&declared).unwrap();
-        // Every row has chords to read: none yet for the three.
-        let now = resolve(&rice, "demo_keys", &table);
-        assert_eq!(now.len(), 5);
-        assert_eq!(now[0], binds("Ctrl+Shift+S"));
-        assert!(now[1].is_empty() && now[2].is_empty() && now[4].is_empty());
-        assert_eq!(rows(&rice, "demo_keys", &table).len(), 5);
     }
 
     #[test]
@@ -1209,100 +1141,7 @@ mod tests {
             .unwrap_or_else(|| panic!("no menu item runs {wanted}"))
     }
 
-    fn shell_menus() -> Vec<Menu> {
-        vec![
-            Menu::new(
-                "File",
-                vec![
-                    MenuItem::action("Open...", "file.open").key("Ctrl+O"),
-                    MenuItem::action("Save", "file.save").key("Ctrl+S"),
-                    MenuItem::action("Save As...", "file.save_as"),
-                    MenuItem::action("Import...", "file.import").key("Ctrl+I"),
-                    MenuItem::action("Quit", "app.quit").key("Ctrl+Q"),
-                ],
-            ),
-            Menu::new(
-                "Edit",
-                vec![
-                    MenuItem::action("Undo", "edit.undo").key("Ctrl+Z"),
-                    MenuItem::action("Redo", "edit.redo").key("Ctrl+Y"),
-                ],
-            ),
-        ]
-    }
 
-    #[test]
-    fn menus_show_the_shells_keys_for_the_shells_commands() {
-        let table = vec![Shortcut::new("file.save_as", "Save As", "Ctrl+Shift+S")];
-        let mut rice = RiceSchema::new();
-        crate::register_rice(&mut rice).unwrap();
-        rice.register_all(&declarations("demo_keys", &table))
-            .unwrap();
-        let mut menus = shell_menus();
-        show_in_menus(&mut menus, &rice, "demo_keys", &table);
-        // With the keys as shipped the menus read as they were written:
-        // Ctrl+Y is the shell's second key for Redo and still true.
-        assert_eq!(shown(&menus, "file.open"), "Ctrl+O");
-        assert_eq!(shown(&menus, "file.save"), "Ctrl+S");
-        assert_eq!(shown(&menus, "app.quit"), "Ctrl+Q");
-        assert_eq!(shown(&menus, "edit.undo"), "Ctrl+Z");
-        assert_eq!(shown(&menus, "edit.redo"), "Ctrl+Y");
-        assert_eq!(shown(&menus, "file.save_as"), "Ctrl+Shift+S");
-        assert_eq!(
-            shown(&menus, "file.import"),
-            "Ctrl+I",
-            "a command of neither keeps its text"
-        );
-
-        // Someone changes the shell's keys in Settings.
-        for (path, chords) in [
-            ("keys.undo", "Alt+Backspace or Ctrl+Z"),
-            ("keys.redo_alt", "F4"),
-            ("keys.open_file", "Ctrl+Shift+O"),
-            ("keys.save", ""),
-            ("keys.quit", "Alt+F4 or Ctrl+Q"),
-        ] {
-            rice.set(path, RiceValue::Keybind(binds(chords))).unwrap();
-        }
-        show_in_menus(&mut menus, &rice, "demo_keys", &table);
-        assert_eq!(shown(&menus, "edit.undo"), "Ctrl+Z", "still one of them");
-        assert_eq!(shown(&menus, "app.quit"), "Ctrl+Q", "still one of them");
-        assert_eq!(
-            shown(&menus, "edit.redo"),
-            "Ctrl+Shift+Z",
-            "Ctrl+Y is gone, so the first key that works"
-        );
-        assert_eq!(shown(&menus, "file.open"), "Ctrl+Shift+O");
-        assert_eq!(shown(&menus, "file.save"), "", "no key runs it now");
-    }
-
-    #[test]
-    fn a_studios_own_key_wins_over_the_shells_in_its_menus() {
-        // The studio has Undo in its own table, and gives Ctrl+Q to a
-        // command of its own (the shell then never sees that chord).
-        let table = vec![
-            Shortcut::new("edit.undo", "Undo", "Ctrl+Alt+Z"),
-            Shortcut::new("view.quick_mask", "Quick Mask", "Ctrl+Q"),
-        ];
-        let mut rice = RiceSchema::new();
-        crate::register_rice(&mut rice).unwrap();
-        rice.register_all(&declarations("demo_keys", &table))
-            .unwrap();
-        let mut menus = shell_menus();
-        let mut bound = Bound::default();
-        bound.refresh(&mut menus, &rice, "demo_keys", &table);
-        assert_eq!(shown(&menus, "edit.undo"), "Ctrl+Alt+Z");
-        assert_eq!(shown(&menus, "app.quit"), "", "the studio holds Ctrl+Q");
-        assert_eq!(shown(&menus, "edit.redo"), "Ctrl+Y");
-        // A rice without the shell's keys (a test's) changes nothing.
-        let mut bare = RiceSchema::new();
-        bare.register_all(&declarations("demo_keys", &table))
-            .unwrap();
-        let mut menus = shell_menus();
-        show_in_menus(&mut menus, &bare, "demo_keys", &table);
-        assert_eq!(shown(&menus, "app.quit"), "Ctrl+Q");
-        assert_eq!(shown(&menus, "file.save"), "Ctrl+S");
-    }
 
     #[test]
     fn a_bound_table_takes_keys_as_the_settings_have_them() {

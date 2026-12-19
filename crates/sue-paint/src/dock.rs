@@ -1192,35 +1192,6 @@ mod tests {
     }
 
     #[test]
-    fn tabs_tear_off_into_palettes_of_their_own_and_close_for_good() {
-        let mut dock = Dock::default();
-        dock.put(
-            Palette::ColorSlider,
-            Target::Beside {
-                anchor: Palette::Layer,
-                after: true,
-            },
-        );
-        assert!(dock.is_open(Palette::ColorSlider));
-        assert_eq!(dock.side_of(Palette::ColorSlider), Some(Side::Right));
-        let back = Dock::from_lines(&dock.to_lines()).unwrap();
-        assert_eq!(back, dock, "kept by key in the layout");
-        // Popped out into a window of its own, kept too.
-        dock.pop_out(
-            Palette::ColorHistory,
-            Rect::from_min_size(pos2(-100.0, 80.0), vec2(260.0, 300.0)),
-        );
-        let back = Dock::from_lines(&dock.to_lines()).unwrap();
-        assert_eq!(back.windows, dock.windows);
-        // Closed, it is nowhere, and stays so when the layout is read again.
-        dock.close(Palette::ColorSlider);
-        dock.fill_missing();
-        assert!(!dock.has(Palette::ColorSlider));
-        let back = Dock::from_lines(&dock.to_lines()).unwrap();
-        assert!(!back.has(Palette::ColorSlider) && back.is_closed(Palette::ColorSlider));
-    }
-
-    #[test]
     fn sides_fold_into_icons_and_close_and_come_back() {
         let mut dock = Dock::default();
         let open = dock.layout(body(), &all, 0.0);
@@ -1241,39 +1212,6 @@ mod tests {
         dock.hidden = [false; 2];
         dock.folded = [false; 2];
         assert_eq!(dock.layout(body(), &all, 0.0), open);
-    }
-
-    #[test]
-    fn palettes_tab_and_float_requests_stay_docked() {
-        let mut dock = Dock::default();
-        dock.put(
-            Palette::Color,
-            Target::Join {
-                anchor: Palette::Layer,
-                before: false,
-            },
-        );
-        assert_eq!(dock.side_of(Palette::Color), Some(Side::Right));
-        dock.put(Palette::Navigator, Target::Bottom);
-        assert_eq!(dock.find(Palette::Navigator), Some((Holder::Bottom, 1)));
-        dock.float(Palette::Layer, pos2(100.0, 100.0));
-        assert_eq!(dock.side_of(Palette::Layer), Some(Side::Right));
-        assert!(dock.floating.is_empty());
-        dock.iconize(Palette::ColorSet);
-        let laid = dock.layout(body(), &all, 0.0);
-        assert_eq!(laid.icons.last(), Some(&Palette::ColorSet));
-        dock.dock(Palette::BrushSize, Side::Right);
-        assert!(
-            dock.right
-                .iter()
-                .any(|column| column.groups == [Group::one(Palette::BrushSize, 1.0)])
-        );
-        // Kept as lines, by key, and read back the same.
-        let back = Dock::from_lines(&dock.to_lines()).unwrap();
-        assert_eq!(back, dock);
-        // Reset.
-        dock = Dock::default();
-        assert_eq!(dock, Palette::default_layout());
     }
 
 

@@ -102,16 +102,6 @@ impl TableBlock {
         }
     }
 
-    /// Cell `(row, column)`'s rectangle.
-    #[must_use]
-    pub fn cell_rect(&self, row: usize, column: usize) -> Rect {
-        let (top, bottom) = self.rows[row];
-        Rect::from_min_max(
-            pos2(self.edges[column], top),
-            pos2(self.edges[column + 1], bottom),
-        )
-    }
-
     /// The cell under `local` and the byte offset in its text nearest to
     /// it, if the point is inside the table across.
     #[must_use]
@@ -404,42 +394,8 @@ pub fn size_of(arena: &Arena, id: EntityId) -> (usize, usize) {
         })
 }
 
-/// A new table entity of `rows` by `columns` empty cells, with
-/// `header_rows` heading rows.
-#[must_use]
-pub fn new_table(rows: u32, columns: u32, header_rows: u32) -> sue_core::Entity {
-    let entity = sue_core::Entity::empty(tr!("table"), sue_model::TEXT_TABLE)
-        .with_ext(Table::grid(rows, columns));
-    if header_rows > 0 {
-        entity.with_property(sue_model::HEADER_ROWS, Value::Int(i64::from(header_rows)))
-    } else {
-        entity
-    }
-}
-
-/// A table entity holding `cells`, row by row (short rows padded).
-#[must_use]
-pub fn table_of(cells: &[Vec<String>], header_rows: u32) -> sue_core::Entity {
-    sue_model::text_table(cells, header_rows, &[])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn tables_read_their_cells_and_shares() {
-        let mut arena = Arena::new();
-        let cells = vec![
-            vec!["Name".to_owned(), "Qty".to_owned()],
-            vec!["Bolt".to_owned()],
-        ];
-        let handle = arena.insert(table_of(&cells, 1));
-        let id = arena.get(handle).unwrap().id();
-        let source = TableSource::read(&arena, id).unwrap();
-        assert_eq!(source.cells, vec![vec!["Name", "Qty"], vec!["Bolt", ""]]);
-        assert_eq!(source.header_rows, 1);
-        assert_eq!(source.shares, vec![0.5, 0.5]);
-        assert_eq!(size_of(&arena, id), (2, 2));
-    }
 }

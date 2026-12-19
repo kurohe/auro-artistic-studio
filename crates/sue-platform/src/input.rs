@@ -84,23 +84,12 @@ impl Modifiers {
         super_key: false,
     };
 
-    /// Control only.
-    pub const CTRL: Self = Self {
-        ctrl: true,
-        ..Self::NONE
-    };
-
     /// `true` if no modifier is held.
     #[must_use]
     pub const fn is_empty(self) -> bool {
         !(self.ctrl || self.alt || self.shift || self.super_key)
     }
 
-    /// `true` if Control or Super is held, i.e. the key is a command, not text.
-    #[must_use]
-    pub const fn is_command(self) -> bool {
-        self.ctrl || self.super_key
-    }
 }
 
 /// A non-character key.
@@ -345,11 +334,6 @@ pub struct StylusSample {
 }
 
 impl StylusSample {
-    /// Pressure after the rice-configured response curve `p' = p^gamma`.
-    #[must_use]
-    pub fn curved_pressure(&self, gamma: f32) -> f32 {
-        self.pressure.clamp(0.0, 1.0).powf(gamma.max(f32::EPSILON))
-    }
 }
 
 /// Every input Sue reacts to, from any device.
@@ -422,28 +406,4 @@ mod tests {
         assert_eq!(Key::Character('q').normalized(), Key::Character('Q'));
     }
 
-    #[test]
-    fn typed_events_carry_text() {
-        let event = KeyEvent::typed('s');
-        assert_eq!(event.text.as_deref(), Some("s"));
-        assert!(event.modifiers.is_empty());
-        assert!(Modifiers::CTRL.is_command());
-    }
-
-    #[test]
-    fn pressure_curve_is_clamped() {
-        let sample = StylusSample {
-            position: Point::default(),
-            pressure: 0.25,
-            tilt_x: 0.0,
-            tilt_y: 0.0,
-            eraser: false,
-        };
-        assert!((sample.curved_pressure(0.5) - 0.5).abs() < 1e-6);
-        let hard = StylusSample {
-            pressure: 3.0,
-            ..sample
-        };
-        assert!((hard.curved_pressure(2.0) - 1.0).abs() < f32::EPSILON);
-    }
 }

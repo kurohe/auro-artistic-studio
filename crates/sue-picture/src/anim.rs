@@ -205,21 +205,6 @@ pub fn place_text([dx, dy, degrees]: [f32; 3]) -> String {
     .text()
 }
 
-/// What a canvas point sees on a layer placed at `place` on a `size`
-/// canvas: turned about the canvas's middle, then moved (an affine map,
-/// as camera folders use). `None` for a layer where it is.
-#[must_use]
-pub fn place_map(place: [f32; 3], size: [u32; 2]) -> Option<[f32; 6]> {
-    let [dx, dy, degrees] = place;
-    Place {
-        dx,
-        dy,
-        degrees,
-        ..Place::default()
-    }
-    .map(size)
-}
-
 /// Where a layer sits on light tables, as the Light table tool leaves it
 /// without changing the layer: turned (degrees, clockwise on the screen),
 /// scaled and flipped left to right about the canvas's middle, then moved
@@ -1776,94 +1761,6 @@ pub fn view_in(
 mod tests {
     use super::*;
     use sue_core::{Entity, ReversibleTransaction};
-
-    #[test]
-    fn light_table_places_move_and_turn_what_a_point_sees() {
-        assert_eq!(place_map([0.0; 3], [100, 100]), None, "where it is");
-        // Moved 10 across and 5 down: the canvas point (60, 55) sees the
-        // layer's (50, 50).
-        let moved = place_map([10.0, 5.0, 0.0], [100, 100]).unwrap();
-        let see =
-            |m: [f32; 6], x: f32, y: f32| [m[0] * x + m[1] * y + m[4], m[2] * x + m[3] * y + m[5]];
-        let [x, y] = see(moved, 60.0, 55.0);
-        assert!(
-            (x - 50.0).abs() < 1e-4 && (y - 50.0).abs() < 1e-4,
-            "{x} {y}"
-        );
-        // Turned a quarter about the middle: the middle stays.
-        let turned = place_map([0.0, 0.0, 90.0], [100, 100]).unwrap();
-        let [x, y] = see(turned, 50.0, 50.0);
-        assert!((x - 50.0).abs() < 1e-4 && (y - 50.0).abs() < 1e-4);
-        assert_eq!(place_text([1.5, -2.0, 30.0]), "1.5,-2,30");
-    }
-
-    #[test]
-    fn a_light_table_place_scales_flips_and_reads_as_0_0_75_wrote_it() {
-        // 0.0.75's three numbers read as they were, and write the same.
-        let old = Place::parse("4,-2,15");
-        assert_eq!(
-            (old.dx, old.dy, old.degrees, old.scale, old.flip),
-            (4.0, -2.0, 15.0, 1.0, false)
-        );
-        assert_eq!(old.text(), "4,-2,15");
-        let new = Place {
-            scale: 2.0,
-            flip: true,
-            ..old
-        };
-        assert_eq!(new.text(), "4,-2,15,2,1");
-        assert_eq!(Place::parse(&new.text()), new);
-        assert!(Place::parse("nonsense").is_still());
-        assert!(
-            Place::parse("1,2,3,0,0").is_still(),
-            "a scale of nothing is refused"
-        );
-        // What a point sees is where it was put.
-        let size = [100, 80];
-        let see = |m: [f32; 6], [x, y]: [f32; 2]| {
-            [m[0] * x + m[1] * y + m[4], m[2] * x + m[3] * y + m[5]]
-        };
-        for point in [[10.0, 20.0], [50.0, 40.0], [93.0, 7.0]] {
-            let shown = new.forward(point, size);
-            let back = see(new.map(size).unwrap(), shown);
-            assert!(
-                (back[0] - point[0]).abs() < 1e-3 && (back[1] - point[1]).abs() < 1e-3,
-                "{back:?}"
-            );
-        }
-        // Scaled twice about a point: that point stays, others go twice
-        // as far.
-        let still = Place::default();
-        let about = [30.0, 30.0];
-        let scaled = still.then(about, 0.0, 2.0, false, size);
-        let kept = scaled.forward(about, size);
-        assert!((kept[0] - 30.0).abs() < 1e-3 && (kept[1] - 30.0).abs() < 1e-3);
-        let far = scaled.forward([40.0, 30.0], size);
-        assert!((far[0] - 50.0).abs() < 1e-3, "{far:?}");
-        // Turned a quarter about a point, then flipped about it.
-        let turned = still.then(about, 90.0, 1.0, false, size);
-        let moved = turned.forward([40.0, 30.0], size);
-        assert!(
-            (moved[0] - 30.0).abs() < 1e-3 && (moved[1] - 40.0).abs() < 1e-3,
-            "{moved:?}"
-        );
-        let flipped = turned.then(about, 0.0, 1.0, true, size);
-        let mirrored = flipped.forward([40.0, 30.0], size);
-        assert!(
-            (mirrored[0] - 30.0).abs() < 1e-3 && (mirrored[1] - 40.0).abs() < 1e-3,
-            "{mirrored:?}"
-        );
-        let side = flipped.forward([30.0, 40.0], size);
-        assert!(
-            (side[0] - 40.0).abs() < 1e-3 && (side[1] - 30.0).abs() < 1e-3,
-            "{side:?}"
-        );
-        // The old map is the same as before for a move and a turn.
-        assert_eq!(
-            place_map([10.0, 5.0, 0.0], [100, 100]),
-            Place::parse("10,5,0").map([100, 100])
-        );
-    }
 
     #[test]
     fn the_exposure_sheet_shows_keys_holds_and_blanks() {

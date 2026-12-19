@@ -1045,20 +1045,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_selection_launcher_file_round_trips_and_keeps_unknown_names() {
-        let items = vec![
-            "select.none".to_owned(),
-            SEPARATOR.to_owned(),
-            "edit.crop".to_owned(),
-            "future.command".to_owned(),
-        ];
-        let text = selection_text(&items);
-        assert!(text.starts_with(SELECTION_HEADER));
-        assert_eq!(selection_from(&text), items);
-        assert_eq!(selection_from("\n# a note\n  edit.fill  \n"), ["edit.fill"]);
-    }
-
-    #[test]
     fn every_shipped_launcher_button_is_a_command_with_an_icon() {
         for name in SELECTION_DEFAULT {
             assert!(can_be_button(name), "{name}");

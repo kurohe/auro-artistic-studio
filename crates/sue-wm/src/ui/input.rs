@@ -27,19 +27,20 @@
 //! [`sheet`] draws all of them, in every state, for review.
 
 use std::ops::RangeInclusive;
-use std::sync::Arc;
 
 use egui::AsIdSalt;
-use egui::text::{CCursorRange, LayoutJob, TextWrapping};
+use egui::text::CCursorRange;
 use egui::{
-    Align2, Area, Color32, CursorIcon, Event, EventFilter, FontId, Frame, Galley, Id, IdSalt, Key,
+    Align2, Area, Color32, CursorIcon, Event, EventFilter, Frame, Id, IdSalt, Key,
     Margin, Modifiers, MouseWheelUnit, Painter, Pos2, Rect, Response, RichText, Role, ScrollArea,
     Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use super::{Density, Elevation, Layer, Radius, Space, TextRole, contrast, focus, motion};
+use super::{Density, Elevation, Layer, Radius, Space, TextRole, focus, motion};
 use crate::Theme;
 use crate::icons::{self, Icon};
+
+pub(super) use super::button::{disabled_ink, hit_rect, line, paint_chevron};
 
 /// How long the pointer has to rest on a dropdown before the wheel steps
 /// it rather than scrolling the page, in seconds. A page scrolled with the
@@ -68,20 +69,7 @@ pub(super) fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
     from.lerp_to_gamma(to, t.clamp(0.0, 1.0))
 }
 
-/// The text and marks of a control that cannot be used now. A control
-/// does not know which surface it lies on, so this is the disabled color
-/// that reads best on the page, on panels and on cards at once.
-pub(super) fn disabled_ink(theme: &Theme) -> Color32 {
-    let worst = |ink: Color32| {
-        (0..=2)
-            .map(|level| contrast(ink, theme.surface(level)))
-            .fold(f32::INFINITY, f32::min)
-    };
-    (0..=2)
-        .map(|level| theme.text_disabled(theme.surface(level)))
-        .max_by(|a, b| worst(*a).total_cmp(&worst(*b)))
-        .unwrap_or(theme.muted)
-}
+
 
 /// The id of the control its caller named `salt`, in `ui`: stable from
 /// frame to frame wherever in `ui` it is drawn.
@@ -89,21 +77,9 @@ pub(super) fn control_id(ui: &Ui, salt: IdSalt) -> Id {
     ui.scope_id().with_salt(salt)
 }
 
-/// `rect`, grown about its middle until no side is shorter than `least`.
-pub(super) fn hit_rect(rect: Rect, least: f32) -> Rect {
-    let grow = ((Vec2::splat(least) - rect.size()) / 2.0).max(Vec2::ZERO);
-    rect.expand2(grow)
-}
 
-/// One line of `text` in `font`, cut short with an ellipsis where it is
-/// wider than `width`. Its color is given when it is painted.
-pub(super) fn line(painter: &Painter, text: &str, font: FontId, width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, Color32::PLACEHOLDER);
-    if width.is_finite() {
-        job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
-    }
-    painter.layout_job(job)
-}
+
+
 
 /// What a control looks like at one moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,20 +169,7 @@ pub(super) fn side_padding(theme: &Theme, density: Density) -> f32 {
     })
 }
 
-/// Paints a chevron `size` wide about `center`, pointing down, or up
-/// when `flip` is 1.
-pub(super) fn paint_chevron(painter: &Painter, center: Pos2, size: f32, flip: f32, ink: Color32) {
-    let half = size / 2.0;
-    let rise = size * 0.25 * (1.0 - 2.0 * flip.clamp(0.0, 1.0));
-    painter.line(
-        vec![
-            pos2(center.x - half, center.y - rise),
-            pos2(center.x, center.y + rise),
-            pos2(center.x + half, center.y - rise),
-        ],
-        Stroke::new(icons::weight(size * 2.0), ink),
-    );
-}
+
 
 // ----- How fields are painted -------------------------------------------------
 

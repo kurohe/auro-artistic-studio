@@ -41,12 +41,6 @@ pub const DEFAULT_RICE: &str = concat!(
     include_str!("../rice/appearance.conf")
 );
 
-/// The non-appearance half of [`DEFAULT_RICE`]: `default.suerice`.
-pub const DEFAULT_SETTINGS: &str = include_str!("../rice/default.suerice");
-
-/// The appearance half of [`DEFAULT_RICE`]: `appearance.conf`.
-pub const DEFAULT_APPEARANCE: &str = include_str!("../rice/appearance.conf");
-
 /// File extensions recognised as shader sources.
 pub const SHADER_EXTENSIONS: &[&str] = &[
     ".wgsl", ".glsl", ".hlsl", ".spv", ".metal", ".frag", ".vert", ".comp",

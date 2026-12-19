@@ -1,0 +1,911 @@
+# Sue's rice: every setting, its value, and how Settings shows it.
+# Generated from default.suerice and appearance.conf.
+#   value    the setting's value
+#   doc      the description Settings shows
+#   range    [least, most] for a slider
+#   choices  the options of a dropdown
+#   kind     text, keybind, color or shader: forces that widget
+
+[general.confirm_on_exit]
+value = false
+doc = "Ask before closing the window"
+
+[general.language]
+value = "system"
+kind = "text"
+doc = "Sue's language, which every studio and tool follows unless set apart (system follows the system's language)"
+
+[general.autosave_seconds]
+value = 60
+range = [0, 3600]
+doc = "Keep unsaved work this often, so the Hub can bring it back (s; 0 turns autosave off)"
+
+[launchpad.pinned]
+value = ""
+kind = "text"
+doc = "The studio or tool Sue opens straight into (the pin on its box in the Hub; empty opens the Hub)"
+
+[launchpad.recent_count]
+value = 8
+range = [0, 50]
+doc = "How many recent files and projects the Hub lists (0 hides the list)"
+
+[profile.hardware]
+value = "auto"
+choices = ["auto", "high-refresh", "balanced", "legacy-low-spec", "mobile-battery-saver"]
+doc = "Frame pacing and effect budget"
+
+[display.frame_rate_cap]
+value = 0
+range = [0, 360]
+doc = "Highest frame rate while animating (0 follows the performance preference)"
+
+[display.ui_scale]
+value = 1.0
+range = [0.75, 2.0]
+doc = "Interface scale on top of the system scale"
+
+[display.interface]
+value = "auto"
+choices = ["auto", "desktop", "tablet", "phone"]
+doc = "Layout: auto follows the device (touch layouts on tablets and phones); pick one to switch"
+
+[display.phone_frame]
+value = false
+doc = "On a computer, draw the phone layout in a phone-wide column in the middle of the window"
+
+[display.gpu_preference]
+value = "auto"
+choices = ["auto", "integrated", "discrete"]
+doc = "GPU that draws the window; auto uses the display's GPU (applies after a restart)"
+
+[display.hub_layout]
+value = ""
+kind = "text"
+doc = "Where the panels of the Hub's Home sit; Sue keeps this itself (empty: default layout)"
+
+[display.dialog_places]
+value = ""
+kind = "text"
+doc = "Where each dialog was last put and the size it was made; Sue keeps this itself (empty opens every dialog in the middle again)"
+
+[display.hub_order]
+value = ""
+kind = "text"
+doc = "The order a person dragged the Hub's projects into; Sue keeps this itself (empty: newest first)"
+
+[input.wheel_line_px]
+value = 48
+range = [8, 200]
+doc = "Pixels scrolled per mouse-wheel notch in lists"
+
+[io.jxl_effort]
+value = 7
+range = [1, 9]
+doc = "JPEG XL effort for exports (higher is smaller and slower)"
+
+[io.jpeg_lossless_transcode]
+value = true
+doc = "Recompress JPEG to JPEG XL bit for bit when a recompression codec is installed"
+
+[io.jpeg_quality]
+value = 90
+range = [10, 100]
+doc = "JPEG quality for exports to .jpg"
+
+[io.byte_map_width]
+value = 64
+range = [16, 1024]
+doc = "Columns in the byte map of unknown files"
+
+[io.max_ingest_mib]
+value = 512
+range = [1, 4096]
+doc = "Largest file Sue opens (MiB)"
+
+[io.convert_dir]
+value = ""
+kind = "text"
+doc = "Folder for exported and batch converted files (empty saves next to the source)"
+
+[io.save_dir]
+value = ""
+kind = "text"
+doc = "Folder for save files (empty: Sue's own folder)"
+
+[audio.output_device]
+value = ""
+kind = "text"
+doc = "Output device (empty for the system default)"
+
+[audio.sample_rate]
+value = "48000"
+choices = ["44100", "48000", "96000"]
+doc = "Sample rate (Hz)"
+
+[audio.buffer_frames]
+value = "512"
+choices = ["128", "256", "512", "1024", "2048"]
+doc = "Buffer size (frames per callback)"
+
+[audio.realtime_priority]
+value = true
+doc = "Ask the OS to schedule the audio thread in real time"
+
+[audio.volume]
+value = 0.8
+range = [0.0, 1.0]
+doc = "Volume of everything Sue plays"
+
+[packages.require_signatures]
+value = true
+doc = "Only accept packages with a valid Ed25519 signature"
+
+[updates.check_automatically]
+value = true
+doc = "Look for a newer Sue every time it starts"
+
+[sue_paint.width]
+value = 1600
+range = [1, 10000]
+doc = "Width of new illustrations (px)"
+
+[sue_paint.height]
+value = 1200
+range = [1, 10000]
+doc = "Height of new illustrations (px)"
+
+[sue_paint.dpi]
+value = 72
+range = [1, 2400]
+doc = "Resolution of new illustrations (dpi)"
+
+[sue_paint.materials_dir]
+value = ""
+kind = "text"
+doc = "Where Sue Paint keeps its materials and brush tips (empty: its own folder)"
+
+[sue_paint.save_format]
+value = "sue"
+choices = ["clip", "sue"]
+doc = "How Save keeps a picture: a Clip Studio Paint .clip file, or a Sue project"
+
+[sue_paint.touch_mode]
+value = "simple"
+choices = ["simple", "studio"]
+doc = "Sue Paint on phones and tablets: Simple Mode or Studio Mode"
+
+[sue_paint.custom_key_1]
+value = "edit.undo"
+kind = "text"
+doc = "The command Studio Mode's key T1 runs"
+
+[sue_paint.custom_key_2]
+value = "edit.redo"
+kind = "text"
+doc = "The command Studio Mode's key T2 runs"
+
+[sue_paint.custom_key_3]
+value = "select.all"
+kind = "text"
+doc = "The command Studio Mode's key T3 runs"
+
+[sue_paint.custom_key_4]
+value = "select.none"
+kind = "text"
+doc = "The command Studio Mode's key T4 runs"
+
+[sue_paint.custom_key_5]
+value = "layer.new"
+kind = "text"
+doc = "The command Studio Mode's key T5 runs"
+
+[sue_paint.custom_key_6]
+value = "view.fit"
+kind = "text"
+doc = "The command Studio Mode's key T6 runs"
+
+[sue_paint.custom_key_7]
+value = "view.flip_h"
+kind = "text"
+doc = "The command Studio Mode's key T7 runs"
+
+[sue_paint.pen_pressure]
+value = "0,0 0.4,0.5 1,1"
+kind = "text"
+doc = "Pen pressure curve for every tool, as pressure,output points (File, Pen Pressure Settings draws it)"
+
+[sue_paint.shift_line]
+value = true
+doc = "Shift and drag draws a straight line, shown as it is drawn (Preferences, Tools)"
+
+[sue_paint.two_finger_tap]
+value = "undo"
+choices = ["undo", "none"]
+doc = "What a quick tap of two fingers on the canvas does (Preferences, Touch gestures)"
+
+[sue_paint.three_finger_tap]
+value = "redo"
+choices = ["redo", "none"]
+doc = "What a quick tap of three fingers on the canvas does (Preferences, Touch gestures)"
+
+[sue_paint.finger_draws]
+value = true
+doc = "A finger on the canvas draws with the tool; off, fingers only move, zoom and turn the view and the pen draws (Preferences, Touch gestures)"
+
+[sue_paint.two_finger_swipe]
+value = "move"
+choices = ["move", "none"]
+doc = "What two fingers moving together on the canvas do (Preferences, Touch gestures)"
+
+[sue_paint.two_finger_pinch]
+value = "scale"
+choices = ["scale", "none"]
+doc = "What pinching two fingers on the canvas does (Preferences, Touch gestures)"
+
+[sue_paint.two_finger_rotation]
+value = "rotate"
+choices = ["rotate", "none"]
+doc = "What turning two fingers on the canvas does (Preferences, Touch gestures)"
+
+[sue_paint.brush_cursor]
+value = "brush"
+choices = ["brush", "crosshair", "dot"]
+doc = "The pointer over the canvas while painting: the brush's outline, a crosshair or a dot (Preferences, Cursor)"
+
+[sue_paint.selection_layer_opacity]
+value = 50
+range = [0, 100]
+doc = "Opacity of a new selection layer (%; Preferences, Layer/Frame)"
+
+[sue_paint.smart_shape_hold]
+value = true
+doc = "Holding the pen still at the end of a stroke makes the figure it was meant to be"
+
+[sue_paint.smart_shape_hold_seconds]
+value = 0.7
+range = [0.1, 5.0]
+doc = "How long the pen is held before the figure is made (seconds; Preferences, Tools, Smart Shape)"
+
+[sue_paint.rotate_step]
+value = 15
+range = [1, 90]
+doc = "How far Rotate Left and Rotate Right turn the view (degrees; Preferences, Canvas)"
+
+[sue_paint.layout_style]
+value = "classic"
+choices = ["classic", "sue_paint"]
+doc = "How Sue Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style)"
+
+[sue_paint.remember_layout]
+value = true
+doc = "Sue Paint opens with its palettes where they were left (Window, Workspace)"
+
+[sue_paint.tool_color_icon]
+value = true
+doc = "The Tool palette shows the main and sub colors under its tools (Tool palette menu, Show Color Icon)"
+
+[sue_paint.language]
+value = "sue"
+kind = "text"
+doc = "Language: sue follows Sue's language, a language tag sets this one apart"
+
+[sue_paint.ask_delete_folders]
+value = true
+doc = "Ask before deleting picked layer folders (the question's \"Do not show again\" turns it off)"
+
+[sue_paint.palette_in_folder]
+value = false
+doc = "A folder's row shows the palette colors of the layers in it (Layer, Layer Settings)"
+
+[sue_paint.palette_on_canvas]
+value = false
+doc = "Each layer with a palette color shows its drawing in that color on the canvas; the picture itself is unchanged (Layer, Layer Settings)"
+
+[sue_paint.webtoon_guides]
+value = false
+doc = "The canvas shows where each screen of a reader's device ends (View, Webtoon Display Settings)"
+
+[sue_paint.webtoon_screen]
+value = "tall-phone"
+choices = ["tall-phone", "phone", "tablet", "desktop"]
+doc = "The device a webtoon is read on, which sets how tall one screen is (View, Webtoon Display Settings)"
+
+[sue_paint.theme_density]
+value = 0
+range = [-100, 100]
+doc = "Adjust density of the interface color: above 0 darker, below 0 lighter; text always stays readable (%; Preferences, Interface)"
+
+[keys.command_palette]
+value = "Tab"
+kind = "keybind"
+doc = "Open the command palette"
+
+[keys.command_palette_alt]
+value = "/"
+kind = "keybind"
+doc = "Open the command palette (alternative)"
+
+[keys.open_settings]
+value = "Ctrl+,"
+kind = "keybind"
+doc = "Open Settings"
+
+[keys.open_file]
+value = "Ctrl+O"
+kind = "keybind"
+doc = "Open a file"
+
+[keys.save]
+value = "Ctrl+S"
+kind = "keybind"
+doc = "Save the project"
+
+[keys.quit]
+value = "Ctrl+Q"
+kind = "keybind"
+doc = "Quit Sue"
+
+[keys.undo]
+value = "Ctrl+Z"
+kind = "keybind"
+doc = "Undo the last change"
+
+[keys.redo]
+value = "Ctrl+Shift+Z"
+kind = "keybind"
+doc = "Redo"
+
+[keys.redo_alt]
+value = "Ctrl+Y"
+kind = "keybind"
+doc = "Redo (alternative)"
+
+[sue_paint_keys.help_shortcuts]
+value = "F1 or Alt+I"
+kind = "keybind"
+doc = "Keyboard Shortcuts"
+
+[sue_paint_keys.file_preferences]
+value = "Ctrl+K"
+kind = "keybind"
+doc = "Preferences"
+
+[sue_paint_keys.file_shortcuts]
+value = "Ctrl+Alt+Shift+K"
+kind = "keybind"
+doc = "Shortcut Settings"
+
+[sue_paint_keys.file_modifiers]
+value = "Ctrl+Alt+Shift+Y"
+kind = "keybind"
+doc = "Modifier Key Settings"
+
+[sue_paint_keys.file_save_as]
+value = "Ctrl+Shift+S or Ctrl+Alt+S or Alt+Shift+S"
+kind = "keybind"
+doc = "Save As"
+
+[sue_paint_keys.file_print]
+value = "Ctrl+P"
+kind = "keybind"
+doc = "Print"
+
+[sue_paint_keys.layer_new]
+value = "Ctrl+Shift+N"
+kind = "keybind"
+doc = "Raster Layer"
+
+[sue_paint_keys.file_new]
+value = "Ctrl+N"
+kind = "keybind"
+doc = "New"
+
+[sue_paint_keys.file_close]
+value = "Ctrl+W"
+kind = "keybind"
+doc = "Close"
+
+[sue_paint_keys.edit_transform_free]
+value = "Ctrl+Shift+T"
+kind = "keybind"
+doc = "Free Transform"
+
+[sue_paint_keys.edit_transform_scale]
+value = "Ctrl+T"
+kind = "keybind"
+doc = "Scale/Rotate"
+
+[sue_paint_keys.filter_hue]
+value = "Ctrl+U"
+kind = "keybind"
+doc = "Hue/Saturation/Luminosity"
+
+[sue_paint_keys.select_invert]
+value = "Ctrl+Shift+I or Shift+F7"
+kind = "keybind"
+doc = "Invert Selected Area"
+
+[sue_paint_keys.filter_invert]
+value = "Ctrl+I"
+kind = "keybind"
+doc = "Reverse Gradient"
+
+[sue_paint_keys.edit_cut]
+value = "Ctrl+X or F2"
+kind = "keybind"
+doc = "Cut"
+
+[sue_paint_keys.edit_copy]
+value = "Ctrl+C or F3"
+kind = "keybind"
+doc = "Copy"
+
+[sue_paint_keys.edit_paste]
+value = "Ctrl+V or F4"
+kind = "keybind"
+doc = "Paste"
+
+[sue_paint_keys.edit_paste_here]
+value = "Ctrl+Shift+V"
+kind = "keybind"
+doc = "Paste to Shown Position"
+
+[sue_paint_keys.edit_clear]
+value = "Ctrl+Delete or Ctrl+Backspace or Delete or Backspace"
+kind = "keybind"
+doc = "Delete"
+
+[sue_paint_keys.edit_fill]
+value = "Alt+Delete or Alt+Backspace"
+kind = "keybind"
+doc = "Fill"
+
+[sue_paint_keys.edit_clear_outside]
+value = "Shift+Delete or Shift+Backspace"
+kind = "keybind"
+doc = "Delete Outside Selection"
+
+[sue_paint_keys.layer_toggle_clip]
+value = "Ctrl+Alt+G"
+kind = "keybind"
+doc = "Clip to Layer Below"
+
+[sue_paint_keys.layer_folder_insert]
+value = "Ctrl+G"
+kind = "keybind"
+doc = "Create Folder and Insert Layer"
+
+[sue_paint_keys.layer_merge_visible_here]
+value = "Ctrl+Shift+E"
+kind = "keybind"
+doc = "Merge Visible Layers"
+
+[sue_paint_keys.layer_ungroup]
+value = "Ctrl+Shift+G"
+kind = "keybind"
+doc = "Ungroup Layer Folder"
+
+[sue_paint_keys.layer_merge_selected]
+value = "Alt+Shift+E"
+kind = "keybind"
+doc = "Merge Selected Layers"
+
+[sue_paint_keys.layer_merge_down]
+value = "Ctrl+E"
+kind = "keybind"
+doc = "Merge with Layer Below"
+
+[sue_paint_keys.layer_select_above]
+value = "Alt+]"
+kind = "keybind"
+doc = "Select Layer Above"
+
+[sue_paint_keys.layer_select_below]
+value = "Alt+["
+kind = "keybind"
+doc = "Select Layer Below"
+
+[sue_paint_keys.layer_order_up]
+value = "Ctrl+]"
+kind = "keybind"
+doc = "Move Up"
+
+[sue_paint_keys.layer_order_down]
+value = "Ctrl+["
+kind = "keybind"
+doc = "Move Down"
+
+[sue_paint_keys.layer_toggle_layer_color]
+value = "Ctrl+B"
+kind = "keybind"
+doc = "Switch Using Layer Color"
+
+[sue_paint_keys.select_again]
+value = "Ctrl+Shift+D"
+kind = "keybind"
+doc = "Reselect"
+
+[sue_paint_keys.select_all]
+value = "Ctrl+A"
+kind = "keybind"
+doc = "Select All"
+
+[sue_paint_keys.select_none]
+value = "Ctrl+D"
+kind = "keybind"
+doc = "Deselect"
+
+[sue_paint_keys.view_actual]
+value = "Ctrl+Alt+0"
+kind = "keybind"
+doc = "100%"
+
+[sue_paint_keys.view_fit]
+value = "Ctrl+0"
+kind = "keybind"
+doc = "Fit to Screen"
+
+[sue_paint_keys.view_rotate_reset]
+value = "Ctrl+Shift+2"
+kind = "keybind"
+doc = "Reset Rotation"
+
+[sue_paint_keys.view_zoom_in]
+value = "Ctrl++ or Ctrl+= or Ctrl+;"
+kind = "keybind"
+doc = "Zoom In"
+
+[sue_paint_keys.view_zoom_out]
+value = "Ctrl+-"
+kind = "keybind"
+doc = "Zoom Out"
+
+[sue_paint_keys.view_ruler_bar]
+value = "Ctrl+R"
+kind = "keybind"
+doc = "Ruler Bar"
+
+[sue_paint_keys.view_snap_ruler]
+value = "Ctrl+1"
+kind = "keybind"
+doc = "Snap to Ruler"
+
+[sue_paint_keys.view_snap_special]
+value = "Ctrl+2"
+kind = "keybind"
+doc = "Snap to Special Ruler"
+
+[sue_paint_keys.view_snap_grid]
+value = "Ctrl+3"
+kind = "keybind"
+doc = "Snap to Grid"
+
+[sue_paint_keys.view_special_ruler_snapping]
+value = "Ctrl+4"
+kind = "keybind"
+doc = "Toggle Special Ruler Snapping"
+
+[sue_paint_keys.view_rotate_left]
+value = "-"
+kind = "keybind"
+doc = "Rotate Left"
+
+[sue_paint_keys.view_rotate_right]
+value = "="
+kind = "keybind"
+doc = "Rotate Right"
+
+[sue_paint_keys.window_prev_tab]
+value = "Ctrl+Shift+Tab"
+kind = "keybind"
+doc = "Previous Canvas"
+
+[sue_paint_keys.window_next_tab]
+value = "Ctrl+Tab"
+kind = "keybind"
+doc = "Next Canvas"
+
+[sue_paint_keys.window_hide_menus]
+value = "Shift+Tab"
+kind = "keybind"
+doc = "Hide Menu Bar"
+
+[sue_paint_keys.window_hide_all]
+value = "Tab"
+kind = "keybind"
+doc = "Hide All Palettes"
+
+[sue_paint_keys.tool_zoom]
+value = "/"
+kind = "keybind"
+doc = "Zoom Tool"
+
+[sue_paint_keys.tool_hand]
+value = "H"
+kind = "keybind"
+doc = "Hand Tool"
+
+[sue_paint_keys.tool_rotate]
+value = "R"
+kind = "keybind"
+doc = "Rotate Tool"
+
+[sue_paint_keys.tool_operation]
+value = "O"
+kind = "keybind"
+doc = "Operation Tool"
+
+[sue_paint_keys.tool_move_layer]
+value = "K"
+kind = "keybind"
+doc = "Move Layer Tool"
+
+[sue_paint_keys.tool_selection]
+value = "M"
+kind = "keybind"
+doc = "Selection Tool"
+
+[sue_paint_keys.tool_auto_select]
+value = "W"
+kind = "keybind"
+doc = "Auto Select Tool"
+
+[sue_paint_keys.tool_eyedropper]
+value = "I"
+kind = "keybind"
+doc = "Eyedropper Tool"
+
+[sue_paint_keys.tool_pen]
+value = "P"
+kind = "keybind"
+doc = "Pen and Pencil Tools"
+
+[sue_paint_keys.tool_brush]
+value = "B"
+kind = "keybind"
+doc = "Brush, Airbrush and Decoration Tools"
+
+[sue_paint_keys.tool_eraser]
+value = "E"
+kind = "keybind"
+doc = "Eraser Tool"
+
+[sue_paint_keys.tool_blend]
+value = "J"
+kind = "keybind"
+doc = "Blend Tool"
+
+[sue_paint_keys.tool_fill]
+value = "G"
+kind = "keybind"
+doc = "Fill and Gradient Tools"
+
+[sue_paint_keys.tool_figure]
+value = "U"
+kind = "keybind"
+doc = "Figure, Frame Border and Ruler Tools"
+
+[sue_paint_keys.tool_text]
+value = "T"
+kind = "keybind"
+doc = "Text and Balloon Tools"
+
+[sue_paint_keys.tool_correct_line]
+value = "Y"
+kind = "keybind"
+doc = "Correct Line Tool"
+
+[sue_paint_keys.tool_previous_sub]
+value = ","
+kind = "keybind"
+doc = "Previous Sub Tool"
+
+[sue_paint_keys.tool_next_sub]
+value = "."
+kind = "keybind"
+doc = "Next Sub Tool"
+
+[sue_paint_keys.color_swap]
+value = "X"
+kind = "keybind"
+doc = "Switch Between Main and Sub Color"
+
+[sue_paint_keys.color_transparent]
+value = "C"
+kind = "keybind"
+doc = "Drawing or Transparent Color"
+
+[sue_paint_keys.brush_smaller]
+value = "["
+kind = "keybind"
+doc = "Smaller Brush"
+
+[sue_paint_keys.brush_bigger]
+value = "]"
+kind = "keybind"
+doc = "Bigger Brush"
+
+[sue_paint_keys.custom]
+value = ""
+kind = "text"
+doc = "Keys of commands that have no default key"
+
+[motion.instant_transitions]
+value = false
+doc = "Snap pages, menus and windows in 0 ms instead of animating them"
+
+[motion.animation_speed]
+value = 1.0
+range = [0.25, 4.0]
+doc = "Speed of every spring animation"
+
+[motion.spring_stiffness]
+value = 260.0
+range = [10.0, 1000.0]
+doc = "Spring constant k of every animation"
+
+[motion.spring_damping]
+value = 32.0
+range = [0.0, 120.0]
+doc = "Damping coefficient c of every animation"
+
+[motion.settle_grace_ms]
+value = 300
+range = [0, 2000]
+doc = "Keep drawing this long after the last change (ms)"
+
+[motion.caret_blink_ms]
+value = 530
+range = [0, 2000]
+doc = "Caret blink interval (0 keeps the caret solid)"
+
+[motion.smooth_caret]
+value = true
+doc = "Let the text caret glide to its new place instead of jumping"
+
+[motion.caret_glide_ms]
+value = 100
+range = [20, 400]
+doc = "How long the caret takes to glide to its new place (ms; less is faster)"
+
+[motion.message_seconds]
+value = 4
+range = [1, 30]
+doc = "How long messages stay in the status bar (s)"
+
+[layout.padding]
+value = 8
+range = [2, 24]
+doc = "Space inside bars, pills and controls (px)"
+
+[layout.border_width]
+value = 1
+range = [0, 4]
+doc = "Hairline border thickness (px)"
+
+[layout.control_radius]
+value = 6.0
+range = [0.0, 12.0]
+doc = "Corner rounding of buttons and fields (px)"
+
+[layout.card_radius]
+value = 10.0
+range = [0.0, 24.0]
+doc = "Corner rounding of cards, list rows and floating palettes (px)"
+
+[layout.pill_radius]
+value = 14.0
+range = [0.0, 24.0]
+doc = "Corner rounding of windows, menus and pill buttons (px)"
+
+[layout.pill_height]
+value = 34
+range = [24, 64]
+doc = "Height of pill buttons (px)"
+
+[layout.bar_height]
+value = 28
+range = [22, 64]
+doc = "Height of the top bar with the Sue button and the menus (px; touch layouts make it taller)"
+
+[layout.status_bar]
+value = false
+doc = "Show the thin status bar along the bottom of the window (messages show as a notice without it)"
+
+[layout.status_bar_height]
+value = 22
+range = [16, 48]
+doc = "Height of the status bar (px)"
+
+[layout.settings_sidebar_width]
+value = 190
+range = [140, 360]
+doc = "Width of the category list in Settings (px)"
+
+[layout.shadow_blur]
+value = 18
+range = [0, 48]
+doc = "Blur of the shadow under menus and windows (px)"
+
+[colors.void]
+value = "#0a0a0a"
+doc = "Page background"
+
+[colors.panel]
+value = "#111111"
+doc = "Bars and panels"
+
+[colors.pill]
+value = "#181818"
+doc = "Menus, boxes and floating surfaces"
+
+[colors.hover]
+value = "#262626"
+doc = "Hovered controls"
+
+[colors.active]
+value = "#333333"
+doc = "Pressed and chosen controls"
+
+[colors.border]
+value = "#2e2e2e"
+doc = "Hairline borders"
+
+[colors.border_active]
+value = "#ffffff"
+doc = "Borders of hovered boxes and focused controls"
+
+[colors.text]
+value = "#ffffff"
+doc = "Primary text and active icons"
+
+[colors.muted]
+value = "#9a9a9a"
+doc = "Secondary text"
+
+[colors.selection]
+value = "#404040"
+doc = "Text selection highlight"
+
+[colors.selection_text]
+value = "#ffffff"
+doc = "Text inside a selection"
+
+[colors.grid]
+value = "#262626"
+doc = "Grid lines in curve editors"
+
+[colors.shadow]
+value = "#000000"
+doc = "Shadow under floating surfaces"
+
+[typography.ui_font]
+value = "Ubuntu Light"
+choices = ["Ubuntu Light", "Hack"]
+doc = "Interface font (bundled)"
+
+[typography.ui_size]
+value = 13
+range = [8, 32]
+doc = "Interface text size (px)"
+
+[typography.small_size]
+value = 11
+range = [8, 24]
+doc = "Caption and status bar text size (px)"
+
+[typography.title_size]
+value = 15
+range = [10, 40]
+doc = "Title size of cards, dialogs and sections (px)"
+
+[typography.heading_size]
+value = 18
+range = [12, 48]
+doc = "Heading size (px)"
+
+[typography.mono_size]
+value = 12
+range = [8, 32]
+doc = "Monospace text size (px)"

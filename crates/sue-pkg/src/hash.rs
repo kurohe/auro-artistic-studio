@@ -128,12 +128,6 @@ impl ContentStore {
         self.objects.is_empty()
     }
 
-    /// Total bytes stored.
-    #[must_use]
-    pub fn total_bytes(&self) -> usize {
-        self.objects.values().map(Vec::len).sum()
-    }
-
     /// Replaces an object's bytes without re-hashing, as disk corruption would.
     #[cfg(test)]
     pub(crate) fn corrupt(&mut self, hash: &ContentHash, bytes: Vec<u8>) {
@@ -169,15 +163,4 @@ mod tests {
         assert_eq!(ContentHash::from_bytes(*hash.as_bytes()), hash);
     }
 
-    #[test]
-    fn store_deduplicates() {
-        let mut store = ContentStore::new();
-        let a = store.put(b"codec".to_vec());
-        let b = store.put(b"codec".to_vec());
-        assert_eq!(a, b);
-        assert_eq!((store.len(), store.total_bytes()), (1, 5));
-        assert_eq!(store.get(&a), Some(&b"codec"[..]));
-        assert!(!store.contains(&ContentHash::of(b"other")));
-        assert!(!store.is_empty());
-    }
 }

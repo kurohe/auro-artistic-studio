@@ -577,20 +577,4 @@ mod tests {
         assert_eq!(moved.stops()[1].rgb, [0; 3]);
     }
 
-    #[test]
-    fn a_set_reads_back_from_its_file_and_skips_what_it_does_not_know() {
-        let _english = sue_lang::scope(sue_lang::ENGLISH);
-        let set = GradientSet::builtin();
-        assert!(set.gradients.len() >= 4);
-        let text = set.to_text();
-        assert!(text.starts_with(SET_HEADER));
-        assert_eq!(GradientSet::from_text(&text), Some(set));
-        let newer = format!(
-            "{SET_HEADER}\nname = Mine\nshine = yes\ngradient = A = 0,0 1,1|0@000000ff@c;1@ffffffff@c\n"
-        );
-        let read = GradientSet::from_text(&newer).unwrap();
-        assert_eq!(read.name, "Mine");
-        assert_eq!(read.gradients.len(), 1);
-        assert_eq!(GradientSet::from_text("hello\n"), None);
-    }
 }

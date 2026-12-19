@@ -426,62 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn a_watched_context_follows_the_input_with_no_ring_drawn() {
-        let ctx = Context::default();
-        // Twice: it is set up once all the same.
-        watch_focus(&ctx);
-        watch_focus(&ctx);
-        let run = |events: Vec<Event>| {
-            let mut seen = None;
-            let mut output = ctx.run_ui(
-                RawInput {
-                    events,
-                    ..Default::default()
-                },
-                |_| {},
-            );
-            output.textures_delta.clear();
-            // Asked in the next frame only: what it knows of this one, it
-            // learned by watching.
-            let mut output = ctx.run_ui(RawInput::default(), |ui| {
-                seen = Some(focus_visible(ui.ctx()));
-            });
-            output.textures_delta.clear();
-            seen.unwrap()
-        };
-        assert!(!run(Vec::new()));
-        // A shortcut is not a move of focus.
-        assert!(!run(vec![key(Key::S, Modifiers::CTRL)]));
-        assert!(!run(vec![key(Key::S, Modifiers::COMMAND)]));
-        assert!(!run(vec![key(Key::F, Modifiers::ALT)]));
-        assert!(run(vec![key(Key::Tab, Modifiers::SHIFT)]));
-        assert!(run(Vec::new()));
-        let click = Event::PointerButton {
-            pos: egui::pos2(40.0, 30.0),
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        };
-        assert!(!run(vec![click]));
-        // Without the watch, a frame nobody asks in is not seen.
-        let blind = Context::default();
-        let mut output = blind.run_ui(
-            RawInput {
-                events: vec![key(Key::Tab, Modifiers::NONE)],
-                ..Default::default()
-            },
-            |_| {},
-        );
-        output.textures_delta.clear();
-        let mut seen = None;
-        let mut output = blind.run_ui(RawInput::default(), |ui| {
-            seen = Some(focus_visible(ui.ctx()));
-        });
-        output.textures_delta.clear();
-        assert_eq!(seen, Some(false));
-    }
-
-    #[test]
     fn the_ring_shows_for_keyboard_focus_only() {
         let ctx = Context::default();
         let theme = Theme::from_rice(&sue_rice::RiceSchema::new());

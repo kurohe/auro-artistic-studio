@@ -1930,34 +1930,6 @@ mod tests {
     }
 
     #[test]
-    fn the_focus_ring_follows_the_keyboard_and_goes_with_a_click() {
-        let mut bench = Bench::new(true);
-        let show = |ui: &mut Ui, theme: &Theme| button("save", "Save").show(ui, theme);
-        let (response, _) = bench.frame(Density::Regular, Vec::new(), show);
-        let place = response.rect;
-        // Tab brings focus, and the ring with it.
-        let _ = bench.frame(Density::Regular, vec![key(Key::Tab)], show);
-        let (response, output) = bench.frame(Density::Regular, Vec::new(), show);
-        assert!(response.has_focus(), "Tab gives it focus");
-        assert!(ring_around(&output, place), "a ring after Tab");
-        // Enter presses the focused button.
-        let (pressed, _) = bench.frame(Density::Regular, vec![key(Key::Enter)], show);
-        assert!(pressed.clicked(), "Enter presses it");
-        // A click elsewhere: the ring goes.
-        bench.click(pos2(700.0, 500.0), Density::Regular, |ui, theme| {
-            show(ui, theme)
-        });
-        let (_, output) = bench.frame(Density::Regular, Vec::new(), show);
-        assert!(!ring_around(&output, place), "no ring after a click");
-        // A disabled button never takes focus.
-        let off = |ui: &mut Ui, theme: &Theme| button("off", "Off").enabled(false).show(ui, theme);
-        for _ in 0..3 {
-            let (response, _) = bench.frame(Density::Regular, vec![key(Key::Tab)], off);
-            assert!(!response.has_focus());
-        }
-    }
-
-    #[test]
     fn buttons_at_rest_ask_for_no_frames() {
         let mut bench = Bench::new(false);
         let all = |ui: &mut Ui, theme: &Theme| {

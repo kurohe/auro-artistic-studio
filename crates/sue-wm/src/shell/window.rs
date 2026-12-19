@@ -367,17 +367,6 @@ impl Shell {
         self.views.iter().map(View::key).collect()
     }
 
-    /// Where the last frame drew the tile of the view named `key`, and its
-    /// close button (none while the tile is out of the page).
-    #[must_use]
-    pub fn view_rects(&self, key: &str) -> Option<(Rect, Rect)> {
-        self.views
-            .iter()
-            .find(|open| open.key() == key)
-            .filter(|open| open.rect.is_positive())
-            .map(|open| (open.rect, open.close))
-    }
-
     /// Where tile `tile` of the strip is (0 is the main interface, the views
     /// follow): the page's size less the padding all around, one under
     /// another with a gap between, the strip's spring moving them all. A

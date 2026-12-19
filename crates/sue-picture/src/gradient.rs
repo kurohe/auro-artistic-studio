@@ -12,7 +12,7 @@
 
 use sue_model::BlendMode;
 
-use crate::gradient_map::{GradientMap, StopColor};
+use crate::gradient_map::GradientMap;
 use crate::select::Selection;
 
 /// How far along a gradient a pixel lies.
@@ -169,15 +169,6 @@ impl Look {
         self.edge.fold(t).map_or([0.0; 4], |t| self.map.at(t))
     }
 
-    /// `true` when a stop takes a drawing color, so the look must have
-    /// its colors filled in ([`GradientMap::with_drawing`]) before use.
-    #[must_use]
-    pub fn takes_colors(&self) -> bool {
-        self.map
-            .stops()
-            .iter()
-            .any(|stop| stop.color != StopColor::Own)
-    }
 }
 
 /// How a gradient meets the pixels it is laid on.

@@ -88,27 +88,10 @@ impl Table {
         Self::default()
     }
 
-    /// A table from rows of values (row 0 first).
-    #[must_use]
-    pub fn from_rows(rows: Vec<Vec<Value>>) -> Self {
-        let mut table = Self::new();
-        for (row, values) in rows.into_iter().enumerate() {
-            for (column, value) in values.into_iter().enumerate() {
-                table.set(row as u32, column as u32, Some(Cell::value(value)));
-            }
-        }
-        table
-    }
-
     /// The column definitions.
     #[must_use]
     pub fn columns(&self) -> &[Column] {
         &self.columns
-    }
-
-    /// Sets the column definitions.
-    pub fn set_columns(&mut self, columns: Vec<Column>) -> Vec<Column> {
-        std::mem::replace(&mut self.columns, columns)
     }
 
     /// The cell at `row`, `column`.
@@ -677,53 +660,6 @@ mod tests {
         assert_eq!(parse_a1("12"), None);
     }
 
-    #[test]
-    fn sparse_cells_rows_and_undo() {
-        let mut table = Table::from_rows(vec![
-            vec!["Item".into(), "Qty".into()],
-            vec!["Bolt M8".into(), 40.into()],
-            vec!["Duct 200mm".into(), 3.into()],
-        ]);
-        table.set(999_999, 0, Some(Cell::value("far away")));
-        assert_eq!(table.size(), (1_000_000, 2));
-        assert_eq!(table.len(), 7);
-        table.insert_rows(1, 2);
-        assert_eq!(table.value(3, 0).and_then(Value::as_str), Some("Bolt M8"));
-        let removed = table.remove_rows(1, 2);
-        assert!(removed.is_empty());
-        assert_eq!(table.value(1, 1), Some(&Value::Int(40)));
-        assert_eq!(table.row(2).count(), 2);
-
-        let mut arena = Arena::new();
-        let handle = arena.insert(Entity::empty("Parts", "sue.sheet").with_ext(table));
-        let id = arena.get(handle).unwrap().id();
-        let mut history = UndoStack::new();
-        let formula = Cell {
-            value: Value::Int(43),
-            formula: Some("=SUM(B2:B3)".into()),
-        };
-        history
-            .apply(&mut arena, SetCell::new(id, 3, 1, Some(formula.clone())))
-            .unwrap();
-        let read = |arena: &Arena| {
-            arena
-                .get(handle)
-                .unwrap()
-                .ext::<Table>()
-                .unwrap()
-                .get(3, 1)
-                .cloned()
-        };
-        assert_eq!(read(&arena), Some(formula));
-        history.undo(&mut arena).unwrap();
-        assert_eq!(read(&arena), None);
-
-        let table = arena.get(handle).unwrap().ext::<Table>().unwrap().clone();
-        let mut out = Writer::new();
-        ComponentType::encode(&table, &mut out);
-        let bytes = out.into_bytes();
-        assert_eq!(Table::decode(1, &mut Reader::new(&bytes)).unwrap(), table);
-    }
     #[test]
     fn text_tables_reshape_and_undo_exactly() {
         let mut arena = Arena::new();

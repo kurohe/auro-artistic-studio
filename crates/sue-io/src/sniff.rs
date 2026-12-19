@@ -163,11 +163,6 @@ pub struct ByteMapHint {
 }
 
 impl ByteMapHint {
-    /// `true` if the data is probably compressed or encrypted.
-    #[must_use]
-    pub fn likely_compressed(&self) -> bool {
-        self.entropy_bits_per_byte > 7.5
-    }
 }
 
 /// Where an incoming stream goes.
@@ -670,49 +665,6 @@ mod tests {
         let mut text = "a".repeat(TEXT_WINDOW - 1).into_bytes();
         text.extend_from_slice("é and more".as_bytes());
         assert_eq!(structured(&text), Some(StructuredFormat::PlainText));
-    }
-
-    #[test]
-    fn unknown_binaries_fall_back_to_the_byte_map() {
-        let IngestRoute::ByteMap(hint) = sniff_stream(b"PK\x03\x04\x14\0\0\0") else {
-            panic!("zip should go to the byte map");
-        };
-        assert_eq!(hint.signature, Some(BinarySignature::Zip));
-
-        let mut pe = b"MZ".to_vec();
-        pe.resize(0x80, 0);
-        pe[0x3C] = 0x40;
-        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
-        assert!(matches!(
-            sniff_stream(&pe),
-            IngestRoute::ByteMap(ByteMapHint {
-                signature: Some(BinarySignature::PortableExecutable),
-                ..
-            })
-        ));
-
-        // A xorshift stream: high entropy, no signature, control bytes.
-        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
-        let noise: Vec<u8> = (0..8192)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                state.to_le_bytes()[0]
-            })
-            .collect();
-        let route = sniff_stream(&noise);
-        assert_eq!(route.tier(), IngestTier::ByteMap);
-        assert_eq!(route.target_component(), ComponentKind::RasterTile2D);
-        let IngestRoute::ByteMap(hint) = route else {
-            unreachable!()
-        };
-        assert!(
-            hint.likely_compressed(),
-            "entropy {}",
-            hint.entropy_bits_per_byte
-        );
-        assert_eq!(hint.signature, None);
     }
 
     #[test]

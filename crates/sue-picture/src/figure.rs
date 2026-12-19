@@ -30,43 +30,6 @@ pub use posing::{
     turned,
 };
 
-/// How far the eyes may look across and up or down, in degrees.
-pub const GAZE: [f32; 2] = [35.0, 30.0];
-
-/// Where the eyes of `pose` look: degrees across (positive toward the
-/// figure's left) and up, the mean of both eyes.
-#[must_use]
-pub fn gaze(pose: &Pose, body: &Body) -> [f32; 2] {
-    let Some(eyes) = body.eyes() else {
-        return [0.0; 2];
-    };
-    let turn = |eye: usize| pose.0.get(eye).copied().unwrap_or([0.0; 3]);
-    let (left, right) = (turn(eyes[0]), turn(eyes[1]));
-    [(left[1] + right[1]) / 2.0, -(left[0] + right[0]) / 2.0]
-}
-
-/// `pose` with both eyes looking `across` and `up` degrees (kept
-/// within [`GAZE`]).
-#[must_use]
-pub fn with_gaze(pose: &Pose, body: &Body, [across, up]: [f32; 2]) -> Pose {
-    let mut out = pose.clone();
-    let Some(eyes) = body.eyes() else {
-        return out;
-    };
-    let turn = [
-        -up.clamp(-GAZE[1], GAZE[1]),
-        across.clamp(-GAZE[0], GAZE[0]),
-        0.0,
-    ];
-    for eye in eyes {
-        if out.0.len() <= eye {
-            out.0.resize(eye + 1, [0.0; 3]);
-        }
-        out.0[eye] = turn;
-    }
-    out
-}
-
 /// The class of a drawing figure's model entity.
 pub const CLASS: &str = "sue.paint.figure";
 /// The pose, as text (see [`Pose::to_text`]).
@@ -373,8 +336,7 @@ pub const SLIDERS: [Slider; 54] = [
     slider("foot_size", "Foot size", "Feet", WHOLE, 0.0, false),
 ];
 
-/// The groups of [`SLIDERS`] that shape the head and face: what a head
-/// figure has, and what the Face section lists for a body.
+/// The groups the face sliders are listed under, in the order people read them.
 pub const FACE_GROUPS: [&str; 7] = [
     "Head",
     "Face",
@@ -396,23 +358,6 @@ pub const EXPRESSIONS: [(&str, Option<&str>); 5] = [
 ];
 
 impl Slider {
-    /// Whether a figure of `kind` has this slider: a body all of them, a
-    /// hand its own, a head those of the head, the face and the neck.
-    #[must_use]
-    pub fn suits(&self, kind: Kind) -> bool {
-        match kind {
-            Kind::Body => true,
-            Kind::Hand => self.hand,
-            Kind::Head => FACE_GROUPS.contains(&self.group) || self.group == "Neck",
-            Kind::Imported => false,
-        }
-    }
-
-    /// Whether it shapes the head or face ([`FACE_GROUPS`]).
-    #[must_use]
-    pub fn of_face(&self) -> bool {
-        FACE_GROUPS.contains(&self.group)
-    }
 }
 
 /// The sliders' values on a new figure.
@@ -1170,20 +1115,6 @@ impl Body {
         self
     }
 
-    /// The same body wearing expression `index` of [`EXPRESSIONS`]
-    /// whole, the other expressions gone (the first is the neutral
-    /// face).
-    #[must_use]
-    pub fn with_expression(self, index: usize) -> Self {
-        let mut body = self;
-        for (at, (_, key)) in EXPRESSIONS.iter().enumerate() {
-            if let Some(key) = key {
-                body = body.with_slider(key, if at == index { 1.0 } else { 0.0 });
-            }
-        }
-        body
-    }
-
     /// Which of [`EXPRESSIONS`] the body wears whole and alone, if any.
     #[must_use]
     pub fn expression(&self) -> Option<usize> {
@@ -1274,56 +1205,6 @@ impl Body {
             place: self.place,
             ..Self::default()
         }
-    }
-
-    /// The body shape as text, for a body shape material: one `key=value`
-    /// line each for the type, height, ratio, chart, whether the ratio
-    /// follows the height, the sliders and the anatomical detail.
-    #[must_use]
-    pub fn shape_text(&self) -> String {
-        format!(
-            "build={}\nheight={}\nheads={}\nshape={}\nfollow={}\nparts={}\nanatomy={}\n",
-            self.build.key(),
-            self.height,
-            self.heads,
-            self.shape.to_text(),
-            self.follow,
-            self.parts_text(),
-            self.anatomy,
-        )
-    }
-
-    /// This body shaped as `text` ([`Self::shape_text`]) says; what it
-    /// does not say stays. `None` when it says nothing readable.
-    #[must_use]
-    pub fn with_shape_text(self, text: &str) -> Option<Self> {
-        let mut body = self;
-        let mut read = false;
-        for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let value = value.trim();
-            let number = value.parse::<f32>().ok().filter(|v| v.is_finite());
-            match key.trim() {
-                "build" => body.build = Build::from_key(value),
-                "height" => {
-                    let Some(height) = number else { continue };
-                    body.height = height.clamp(*Self::HEIGHTS.start(), *Self::HEIGHTS.end());
-                }
-                "heads" => {
-                    let Some(heads) = number else { continue };
-                    body.heads = heads.clamp(*Self::RATIOS.start(), *Self::RATIOS.end());
-                }
-                "shape" => body.shape = Shape::from_text(value),
-                "follow" => body.follow = value == "true",
-                "parts" => body.parts = Self::parts_from_text(value),
-                "anatomy" => body.anatomy = value == "true",
-                _ => continue,
-            }
-            read = true;
-        }
-        read.then_some(body)
     }
 
     /// The middle and size Sue Paint frames this figure by, so posing
@@ -1986,16 +1867,14 @@ fn degrees(m: &Mat3) -> [f32; 3] {
     [x.to_degrees(), y.to_degrees(), z.to_degrees()]
 }
 
-/// A pose that points bones where `targets` say (Clip Studio Paint's Pose
-/// Scanner and Hand Scanner): `root` turns the first joint whole (its
-/// columns are where its x, y and z go), and each joint with a target
-/// direction (in the figure's space) turns the least that lays its bone
-/// along it. Joints without one keep `base`'s turn.
+/// A pose that turns each bone to lie along its target direction (the least
+/// turn from its rest direction in its parent's frame), starting from `base`.
+/// `root` turns the hips; `targets` gives each joint's direction, if any.
 #[must_use]
 pub fn aimed(
     joints: &[Joint],
     base: &Pose,
-    root: Option<[[f32; 3]; 3]>,
+    root: Option<Mat3>,
     targets: &[Option<[f32; 3]>],
 ) -> Pose {
     let mut pose = Pose(
@@ -2187,62 +2066,6 @@ pub fn pins_text(pins: &[usize]) -> String {
         .join(",")
 }
 
-/// The edit that makes the figure of 3D layer `layer` another of Sue's
-/// models (a body of a type, a hand of a side, or a head) in that
-/// model's first pose, and draws the layer again, as one step named
-/// `label`. `None` for an imported model, which is its own.
-#[must_use]
-pub fn set_model(
-    arena: &Arena,
-    layer: EntityId,
-    kind: Kind,
-    build: Build,
-    side: Side,
-    label: &str,
-) -> Option<Edit> {
-    let model = of_layer(arena, layer)?;
-    let now = Body::of(arena.get_by_id(model).ok()?);
-    if now.kind == Kind::Imported || kind == Kind::Imported {
-        return None;
-    }
-    let body = Body {
-        kind,
-        build,
-        side,
-        ground: kind == Kind::Body,
-        ..now
-    };
-    let pose = if kind == now.kind {
-        Pose::of(arena.get_by_id(model).ok()?)
-    } else {
-        body.standing()
-    };
-    let raster = crate::doc::raster(arena, layer)?;
-    let size = [raster.width(), raster.height()];
-    let mut view = crate::three::View3D::of(arena.get_by_id(layer).ok()?);
-    let mut edit = Edit::new(label);
-    if kind != now.kind {
-        // Another kind of model is looked at its own way.
-        let fresh = crate::three::figure_view(kind);
-        view.yaw = fresh.yaw;
-        view.pitch = fresh.pitch;
-        view.distance = fresh.distance;
-        view.pan = [0.0; 2];
-        for set in view.edits(layer) {
-            edit = edit.then(set);
-        }
-    }
-    let drawn = crate::three::draw(&render(&pose, &body, &view, size), &view)?;
-    Some(
-        edit.then(SetProperty::new(model, KIND, kind.key()))
-            .then(SetProperty::new(model, BUILD, build.key()))
-            .then(SetProperty::new(model, SIDE, side.key()))
-            .then(SetProperty::new(model, GROUND, body.ground))
-            .then(SetProperty::new(model, POSE, pose.to_text()))
-            .then(ReplaceComponent::new(layer, drawn, label)),
-    )
-}
-
 /// `true` if `entity` is a drawing figure.
 #[must_use]
 pub fn is_figure(entity: &Entity) -> bool {
@@ -2303,28 +2126,6 @@ pub fn set_pose_placed(
         (crate::three::OBJECT_Z, position[2]),
     ] {
         edit = edit.then(SetProperty::new(model, key, f64::from(value)));
-    }
-    Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
-}
-
-/// [`set_pose`], also turning the layer's camera to `view`, as one step.
-#[must_use]
-pub fn set_pose_seen(
-    arena: &Arena,
-    layer: EntityId,
-    pose: &Pose,
-    view: &crate::three::View3D,
-    label: &str,
-) -> Option<Edit> {
-    let model = of_layer(arena, layer)?;
-    let raster = crate::doc::raster(arena, layer)?;
-    let size = [raster.width(), raster.height()];
-    let body = Body::of(arena.get_by_id(model).ok()?);
-    let buffers = render(pose, &body, view, size);
-    let drawn = crate::three::draw(&buffers, view)?;
-    let mut edit = Edit::new(label).then(SetProperty::new(model, POSE, pose.to_text()));
-    for set in view.edits(layer) {
-        edit = edit.then(set);
     }
     Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
 }

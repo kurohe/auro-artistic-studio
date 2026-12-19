@@ -8,6 +8,9 @@
 //! to be looked at (`N:\Sue\plan\v0.0.8\shots\p3-7`). The rows, in
 //! order, are listed in `ROWS`.
 
+mod common;
+use common::{picture, rgb_png};
+
 use std::sync::Arc;
 
 use sue_brush::buffer::MergeError;
@@ -263,19 +266,7 @@ fn differ(a: &[u8], b: &[u8]) -> usize {
 
 // --------------------------------------------------------------- pictures
 
-/// A picture of `size` texels whose coverage at `(u, v)` (each -1 to 1)
-/// is `f`.
-fn picture(size: usize, f: impl Fn(f32, f32) -> f32) -> TipImage {
-    let mut texels = Vec::with_capacity(size * size);
-    for y in 0..size {
-        for x in 0..size {
-            let u = (x as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-            let v = (y as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-            texels.push(f(u, v).clamp(0.0, 1.0));
-        }
-    }
-    TipImage::from_texels(size, size, texels).expect("a picture")
-}
+
 
 /// Sue's own sheet pictures, made by rule: a ragged blot, a leaf that
 /// points one way (so flips show), and a spatter of drops.
@@ -1180,61 +1171,9 @@ fn erase_row() -> Vec<u8> {
 
 // ------------------------------------------------------------------ tests
 
-/// `rgb` (one sheet row) as an uncompressed PNG: enough to look at, with
-/// no dependency.
-fn png(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let mut raw = Vec::with_capacity((width * 3 + 1) as usize * height as usize);
-    for row in rgb.chunks(width as usize * 3) {
-        raw.push(0);
-        raw.extend_from_slice(row);
-    }
-    let mut zlib = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
-    for (i, block) in blocks.iter().enumerate() {
-        zlib.push(u8::from(i + 1 == blocks.len()));
-        let len = block.len() as u16;
-        zlib.extend_from_slice(&len.to_le_bytes());
-        zlib.extend_from_slice(&(!len).to_le_bytes());
-        zlib.extend_from_slice(block);
-    }
-    let (mut a, mut b) = (1_u32, 0_u32);
-    for &byte in &raw {
-        a = (a + u32::from(byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    let mut chunk = |kind: &[u8], data: &[u8]| {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend_from_slice(data);
-        out.extend_from_slice(&body);
-        out.extend_from_slice(&crc(&body).to_be_bytes());
-    };
-    let mut header = Vec::new();
-    header.extend_from_slice(&width.to_be_bytes());
-    header.extend_from_slice(&height.to_be_bytes());
-    header.extend_from_slice(&[8, 2, 0, 0, 0]);
-    chunk(b"IHDR", &header);
-    chunk(b"IDAT", &zlib);
-    chunk(b"IEND", &[]);
-    out
-}
 
-fn crc(bytes: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFF_u32;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
+
+
 
 #[test]
 fn the_behaviour_sheet() {
@@ -1265,7 +1204,7 @@ fn the_behaviour_sheet() {
     std::fs::create_dir_all(&folder).expect("the shots folder");
     let mut index = String::from("The paint behaviour sheet, one row a file:\n\n");
     for ((name, rgb), (_, what)) in drawn.iter().zip(ROWS) {
-        std::fs::write(folder.join(format!("{name}.png")), png(rgb, W, H)).expect("a row");
+        std::fs::write(folder.join(format!("{name}.png")), rgb_png(rgb, W, H)).expect("a row");
         index.push_str(&format!("{name}: {what}\n"));
     }
     std::fs::write(folder.join("rows.txt"), index).expect("the index");

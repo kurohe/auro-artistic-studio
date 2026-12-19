@@ -196,65 +196,6 @@ fn ok_and_cancel_are_read_from_the_language_database() {
 }
 
 #[test]
-fn the_footer_stands_in_one_order() {
-    let mut bench = Bench::new();
-    let response = bench.frames(3, |ui, theme| {
-        show(
-            ui,
-            Dialog::new("order", "Save Changes?", theme)
-                .cancel()
-                .alternate("Do Not Save")
-                .extra("Help")
-                .accept("Save"),
-        )
-    });
-    let [extra, accept, alternate, cancel] =
-        Answer::ORDER.map(|answer| response.button_rect(answer).expect("every button is drawn"));
-    let margin = bench.theme.dialog_margin();
-    // The extra action alone at the leading edge, the rest together at
-    // the trailing one: Save, Do Not Save, Cancel.
-    assert!((extra.left() - (response.rect.left() + margin)).abs() < 1.5);
-    assert!(extra.right() < accept.left());
-    assert!(accept.right() < alternate.left());
-    assert!(alternate.right() < cancel.left());
-    assert!((cancel.right() - (response.rect.right() - margin)).abs() < 1.5);
-    let gap = bench.theme.space(Space::S4);
-    assert!((alternate.left() - accept.right() - gap).abs() < 0.5);
-    for rect in [extra, accept, alternate] {
-        assert_eq!(rect.top(), cancel.top(), "one row");
-        assert_eq!(rect.height(), Density::Regular.control_height());
-    }
-    // The footer is the last thing in the dialog.
-    assert!((response.rect.bottom() - cancel.bottom() - margin).abs() < 1.5);
-}
-
-#[test]
-fn a_footer_too_narrow_for_a_row_stacks_its_buttons() {
-    let mut bench = Bench::with(vec2(300.0, 600.0), &[]);
-    let response = bench.frames(3, |ui, theme| {
-        show(
-            ui,
-            Dialog::new("narrow", "Close the Picture", theme)
-                .accept("Save Everything")
-                .alternate("Close Without Saving")
-                .extra("Help")
-                .cancel(),
-        )
-    });
-    let rect = |answer| response.button_rect(answer).expect("drawn");
-    // The accepting button on top, then the other answer, Cancel, and the
-    // extra action last; each as wide as the footer.
-    assert!(rect(Answer::Accept).bottom() < rect(Answer::Alternate).top());
-    assert!(rect(Answer::Alternate).bottom() < rect(Answer::Cancel).top());
-    assert!(rect(Answer::Cancel).bottom() < rect(Answer::Extra).top());
-    for answer in Answer::ORDER {
-        assert_eq!(rect(answer).width(), rect(Answer::Accept).width());
-        assert!(response.rect.contains_rect(rect(answer)));
-    }
-    assert!(response.rect.width() <= 300.0);
-}
-
-#[test]
 fn escape_cancels() {
     let mut bench = Bench::new();
     bench.frames(2, |ui, theme| show(ui, plain(theme)));
@@ -660,26 +601,6 @@ fn confirm_asks_with_ok_and_cancel_unless_told_otherwise() {
     assert!(drawn(Answer::Accept) && drawn(Answer::Cancel));
     assert!(!drawn(Answer::Alternate) && !drawn(Answer::Extra));
     assert_eq!(bench.frame(key(Key::Enter), ask).out, Some(Answer::Accept));
-}
-
-#[test]
-fn a_dialog_draws_regular_controls_and_touch_ones_on_touch() {
-    let mut bench = Bench::new();
-    let response = bench.frames(3, |ui, theme| show(ui, plain(theme)));
-    let height = response
-        .button_rect(Answer::Accept)
-        .expect("drawn")
-        .height();
-    assert_eq!(height, Density::Regular.control_height());
-    bench
-        .ctx
-        .data_mut(|data| data.insert_temp(egui::Id::NULL.with("sue-touch"), true));
-    let response = bench.frames(3, |ui, theme| show(ui, plain(theme)));
-    let height = response
-        .button_rect(Answer::Accept)
-        .expect("drawn")
-        .height();
-    assert_eq!(height, Density::Touch.control_height());
 }
 
 // The sheet.

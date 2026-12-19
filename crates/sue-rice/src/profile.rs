@@ -43,9 +43,6 @@ impl HardwareProfile {
         Self::MobileBatterySaver,
     ];
 
-    /// The rice value that asks for automatic selection.
-    pub const AUTO: &'static str = "auto";
-
     /// Picks a profile for the hardware: low-power mode → battery saver; a
     /// software or legacy GPU, or two cores or fewer → legacy; a 120 Hz+
     /// display with a high-end GPU → high refresh; otherwise balanced.

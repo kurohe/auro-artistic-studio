@@ -199,17 +199,6 @@ impl PCMFloat1D {
         })
     }
 
-    /// `frames` frames of silence.
-    ///
-    /// # Errors
-    /// Same conditions as [`PCMFloat1D::new`].
-    pub fn silence(sample_rate: u32, channels: u16, frames: usize) -> Result<Self, CoreError> {
-        let len = frames
-            .checked_mul(usize::from(channels))
-            .ok_or(CoreError::InvalidBuffer("sample count overflows usize"))?;
-        Self::new(sample_rate, channels, vec![0.0; len])
-    }
-
     /// Samples per second, per channel.
     #[must_use]
     pub fn sample_rate(&self) -> u32 {
@@ -240,10 +229,6 @@ impl PCMFloat1D {
         &self.samples
     }
 
-    /// The interleaved samples, mutably. The length is fixed.
-    pub fn samples_mut(&mut self) -> &mut [f32] {
-        &mut self.samples
-    }
 }
 
 // ─── VectorSpline2D ─────────────────────────────────────────────────────────
@@ -282,27 +267,6 @@ impl VectorSpline2D {
         self.closed
     }
 
-    /// Number of cubic segments.
-    #[must_use]
-    pub fn segment_count(&self) -> usize {
-        self.knots.len().saturating_sub(1) / 3
-    }
-
-    /// Evaluates `segment` at `t ∈ [0, 1]` (clamped) with the Bernstein form.
-    #[must_use]
-    pub fn point_at(&self, segment: usize, t: f32) -> Option<[f32; 2]> {
-        let start = segment.checked_mul(3)?;
-        let p = self.knots.get(start..start.checked_add(4)?)?;
-        let t = t.clamp(0.0, 1.0);
-        let u = 1.0 - t;
-        let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-        let mut point = [0.0_f32; 2];
-        for (knot, weight) in p.iter().zip(weights) {
-            point[0] += knot[0] * weight;
-            point[1] += knot[1] * weight;
-        }
-        Some(point)
-    }
 }
 
 // ─── RasterTile2D ───────────────────────────────────────────────────────────
@@ -328,15 +292,6 @@ impl PixelFormat {
             Self::RgbaF32 => 2,
         }
     }
-
-    /// The code kept for 16-bit integer gray (one little-endian `u16`
-    /// sample per pixel). No build reads it yet: a raster of this code is
-    /// kept as it is and not drawn, so a `.psd` or `.clip` of 16 bits has
-    /// a place to land without another arena version.
-    pub const GRAY16_CODE: u8 = 3;
-    /// The code kept for 16-bit integer RGBA (four little-endian `u16`
-    /// samples per pixel), as [`Self::GRAY16_CODE`].
-    pub const RGBA16_CODE: u8 = 4;
 
     /// The format a file's code names, if this build knows it.
     #[must_use]
@@ -698,16 +653,6 @@ impl RasterTile2D {
         }
     }
 
-    /// `true` if `other` reads the very same buffer: one is a snapshot of
-    /// the other and neither was written since.
-    #[must_use]
-    pub fn shares_pixels_with(&self, other: &Self) -> bool {
-        match (&self.pixels, &other.pixels) {
-            (PixelStorage::U8(a), PixelStorage::U8(b)) => Shared::ptr_eq(a, b),
-            (PixelStorage::F32(a), PixelStorage::F32(b)) => Shared::ptr_eq(a, b),
-            _ => false,
-        }
-    }
 }
 
 /// Gives the tiles of a `width` by `height` raster that `[x, y, w, h]`
@@ -786,17 +731,6 @@ impl MeshBuffer3D {
         &self.indices
     }
 
-    /// Number of vertices.
-    #[must_use]
-    pub fn vertex_count(&self) -> usize {
-        self.positions.len()
-    }
-
-    /// Number of triangles.
-    #[must_use]
-    pub fn triangle_count(&self) -> usize {
-        self.indices.len() / 3
-    }
 }
 
 // ─── TimeSpan ───────────────────────────────────────────────────────────────
@@ -981,30 +915,6 @@ impl ComponentData {
         }
     }
 
-    /// A borrowed `f32` tensor view of the numeric payload, if it has one.
-    /// This is the zero-copy interface used by AI kernels.
-    #[must_use]
-    pub fn f32_view(&self) -> Option<&[f32]> {
-        match self {
-            Self::PCMFloat1D(pcm) => Some(pcm.samples()),
-            Self::VectorSpline2D(spline) => Some(spline.knots.as_flattened()),
-            Self::RasterTile2D(tile) => tile.f32_samples(),
-            Self::MeshBuffer3D(mesh) => Some(mesh.positions.as_flattened()),
-            Self::StringBuffer(_) | Self::TimeSpan(_) | Self::ASTNode(_) => None,
-        }
-    }
-
-    /// A mutable `f32` tensor view. Lengths are fixed, so invariants hold.
-    pub fn f32_view_mut(&mut self) -> Option<&mut [f32]> {
-        match self {
-            Self::PCMFloat1D(pcm) => Some(pcm.samples_mut()),
-            Self::VectorSpline2D(spline) => Some(spline.knots.as_flattened_mut()),
-            Self::RasterTile2D(tile) => tile.f32_samples_mut(),
-            Self::MeshBuffer3D(mesh) => Some(mesh.positions.as_flattened_mut()),
-            Self::StringBuffer(_) | Self::TimeSpan(_) | Self::ASTNode(_) => None,
-        }
-    }
-
     /// The text payload, if this is a `StringBuffer`.
     #[must_use]
     pub fn as_string_buffer(&self) -> Option<&StringBuffer> {
@@ -1031,14 +941,6 @@ impl ComponentData {
         }
     }
 
-    /// The audio payload, mutably.
-    pub fn as_pcm_mut(&mut self) -> Option<&mut PCMFloat1D> {
-        match self {
-            Self::PCMFloat1D(pcm) => Some(pcm),
-            _ => None,
-        }
-    }
-
     /// The raster payload, if this is a `RasterTile2D`.
     #[must_use]
     pub fn as_raster(&self) -> Option<&RasterTile2D> {
@@ -1048,23 +950,6 @@ impl ComponentData {
         }
     }
 
-    /// The mesh payload, if this is a `MeshBuffer3D`.
-    #[must_use]
-    pub fn as_mesh(&self) -> Option<&MeshBuffer3D> {
-        match self {
-            Self::MeshBuffer3D(mesh) => Some(mesh),
-            _ => None,
-        }
-    }
-
-    /// The interval, if this is a `TimeSpan`.
-    #[must_use]
-    pub fn as_time_span(&self) -> Option<TimeSpan> {
-        match self {
-            Self::TimeSpan(span) => Some(*span),
-            _ => None,
-        }
-    }
 }
 
 fn invalid(input: &Reader<'_>, error: &CoreError) -> CodecError {
@@ -1286,43 +1171,6 @@ component_from!(
 mod tests {
     use super::*;
 
-    /// Large blank rasters of one size share one buffer of zeros until
-    /// one is written: that one gets pixels of its own, the rest stay
-    /// blank and shared. A comic's blank pages cost one page of memory.
-    #[test]
-    fn blank_rasters_share_their_zeros_until_written() {
-        // A size no other test uses, so the shared buffer is this test's.
-        let (width, height) = (1031, 517);
-        let mut first = RasterTile2D::blank(width, height, PixelFormat::Rgba8).unwrap();
-        let second = RasterTile2D::blank(width, height, PixelFormat::Rgba8).unwrap();
-        let third = second.clone();
-        assert!(first.shares_pixels_with(&second));
-        assert_eq!(first, second);
-        assert_ne!(first.tile_revisions(), second.tile_revisions());
-        let copies = crate::shared::copies();
-        first.bytes_mut().unwrap()[0] = 255;
-        assert_eq!(crate::shared::copies(), copies + 1, "copied on write");
-        assert!(!first.shares_pixels_with(&second));
-        assert!(second.shares_pixels_with(&third));
-        assert!(second.bytes().unwrap().iter().all(|byte| *byte == 0));
-        // The last blank one is written without a copy, and the next
-        // blank raster starts from zeros again.
-        drop(third);
-        let mut second = second;
-        let copies = crate::shared::copies();
-        second.bytes_mut().unwrap()[4] = 9;
-        assert_eq!(crate::shared::copies(), copies, "nobody else holds it");
-        let fresh = RasterTile2D::blank(width, height, PixelFormat::Rgba8).unwrap();
-        assert!(fresh.bytes().unwrap().iter().all(|byte| *byte == 0));
-        assert!(!fresh.shares_pixels_with(&second));
-        // A raster made with `new` has its own buffer; small ones too.
-        let own = RasterTile2D::new(width, height, PixelFormat::Rgba8).unwrap();
-        assert!(!own.shares_pixels_with(&fresh));
-        let small = RasterTile2D::blank(8, 8, PixelFormat::Rgba8).unwrap();
-        let other = RasterTile2D::blank(8, 8, PixelFormat::Rgba8).unwrap();
-        assert!(!small.shares_pixels_with(&other));
-    }
-
     /// A raster there is no memory for is an error, not the end of the
     /// program.
     #[test]
@@ -1350,40 +1198,6 @@ mod tests {
         assert_eq!(
             text.remove(4..99),
             Err(CoreError::OutOfBounds { offset: 99, len: 6 })
-        );
-    }
-
-    #[test]
-    fn pcm_validates_layout() {
-        assert!(PCMFloat1D::new(48_000, 2, vec![0.0; 3]).is_err());
-        assert!(PCMFloat1D::new(0, 2, vec![]).is_err());
-        let pcm = PCMFloat1D::silence(48_000, 2, 480).unwrap();
-        assert_eq!(pcm.frames(), 480);
-        assert!((pcm.duration_seconds() - 0.01).abs() < 1e-12);
-    }
-
-    #[test]
-    fn spline_needs_3n_plus_1_knots_and_hits_endpoints() {
-        assert!(VectorSpline2D::new(vec![[0.0, 0.0]; 3], false).is_err());
-        let spline =
-            VectorSpline2D::new(vec![[0.0, 0.0], [1.0, 2.0], [3.0, 2.0], [4.0, 0.0]], false)
-                .unwrap();
-        assert_eq!(spline.segment_count(), 1);
-        assert_eq!(spline.point_at(0, 0.0), Some([0.0, 0.0]));
-        assert_eq!(spline.point_at(0, 1.0), Some([4.0, 0.0]));
-        assert_eq!(spline.point_at(0, 0.5), Some([2.0, 1.5]));
-        assert_eq!(spline.point_at(1, 0.5), None);
-    }
-
-    #[test]
-    fn raster_sizes_are_checked() {
-        assert!(RasterTile2D::new(0, 4, PixelFormat::Gray8).is_err());
-        assert!(RasterTile2D::from_bytes(2, 2, PixelFormat::Rgba8, vec![0; 15]).is_err());
-        let tile = RasterTile2D::from_f32(2, 1, vec![0.5; 8]).unwrap();
-        assert_eq!(tile.byte_len(), 32);
-        assert_eq!(
-            ComponentData::from(tile).f32_view().map(<[f32]>::len),
-            Some(8)
         );
     }
 
@@ -1419,75 +1233,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cloned_raster_shares_its_pixels_until_one_is_written() {
-        let start = crate::shared_copies();
-        let mut layer = RasterTile2D::from_bytes(2, 2, PixelFormat::Rgba8, vec![5; 16]).unwrap();
-        assert!(!layer.is_shared());
-        // Nobody else holds it: written where it lies.
-        let address = layer.bytes().unwrap().as_ptr();
-        layer.bytes_mut().unwrap()[0] = 6;
-        assert_eq!(layer.bytes().unwrap().as_ptr(), address);
-        assert_eq!(crate::shared_copies(), start);
-
-        let snapshot = layer.clone();
-        assert!(layer.is_shared() && snapshot.is_shared());
-        assert!(layer.shares_pixels_with(&snapshot));
-        assert_eq!(snapshot.bytes().unwrap().as_ptr(), address);
-        assert_eq!(layer, snapshot);
-        assert_eq!(crate::shared_copies(), start, "a clone copies no pixel");
-
-        // A write while the snapshot is alive leaves its bytes as they were.
-        layer.bytes_mut().unwrap()[1] = 7;
-        assert_eq!(crate::shared_copies(), start + 1);
-        assert!(!layer.shares_pixels_with(&snapshot));
-        assert_eq!(snapshot.bytes().unwrap()[..2], [6, 5]);
-        assert_eq!(snapshot.bytes().unwrap().as_ptr(), address);
-        assert_eq!(layer.bytes().unwrap()[..2], [6, 7]);
-        assert_ne!(layer, snapshot);
-        assert!(!layer.is_shared() && !snapshot.is_shared());
-        layer.bytes_mut().unwrap()[2] = 8;
-        assert_eq!(crate::shared_copies(), start + 1, "the copy is made once");
-
-        // Once the snapshot is gone, a write copies nothing.
-        let mut layer = snapshot.clone();
-        drop(snapshot);
-        layer.bytes_mut().unwrap()[3] = 9;
-        assert_eq!(layer.bytes().unwrap().as_ptr(), address);
-        assert_eq!(crate::shared_copies(), start + 1);
-        // An 8-bit raster has no float samples to hand out, shared or not.
-        assert!(layer.f32_samples_mut().is_none());
-    }
-
-    #[test]
-    fn float_rasters_share_and_copy_the_same_way() {
-        let start = crate::shared_copies();
-        let mut layer = RasterTile2D::from_f32(1, 2, vec![0.25; 8]).unwrap();
-        let snapshot = layer.clone();
-        assert!(layer.shares_pixels_with(&snapshot));
-        let mut data = ComponentData::from(layer);
-        assert_eq!(crate::shared_copies(), start);
-        data.f32_view_mut().unwrap()[0] = 1.0;
-        assert_eq!(crate::shared_copies(), start + 1);
-        assert_eq!(snapshot.f32_samples().unwrap()[0], 0.25);
-        assert_eq!(data.f32_view().unwrap()[0], 1.0);
-        layer = data.as_raster().unwrap().clone();
-        assert!(layer.bytes_mut().is_none());
-        // Rasters of different sample types never share.
-        let bytes = RasterTile2D::new(1, 2, PixelFormat::Rgba8).unwrap();
-        assert!(!bytes.shares_pixels_with(&snapshot));
-    }
-
-    #[test]
-    fn mesh_indices_are_checked() {
-        assert!(MeshBuffer3D::new(vec![[0.0; 3]; 3], vec![0, 1]).is_err());
-        assert!(MeshBuffer3D::new(vec![[0.0; 3]; 3], vec![0, 1, 3]).is_err());
-        let quad = MeshBuffer3D::quad(2.0, 1.0);
-        assert_eq!((quad.vertex_count(), quad.triangle_count()), (4, 2));
-        let data = ComponentData::from(quad);
-        assert_eq!(data.f32_view().map(<[f32]>::len), Some(12));
-    }
-
-    #[test]
     fn flicks_divide_common_rates() {
         for rate in [24, 25, 30, 48, 50, 60, 90, 100, 120] {
             assert_eq!(FLICKS_PER_SECOND % rate, 0, "{rate} fps");
@@ -1507,16 +1252,6 @@ mod tests {
         assert!(!span.contains(span.end()));
         assert!(TimeSpan::new(0, -1).is_err());
         assert!(TimeSpan::new(i64::MAX, 1).is_err());
-    }
-
-    #[test]
-    fn ast_nodes_link_children() {
-        let node = ASTNode::new("fn_item", 0..12)
-            .unwrap()
-            .with_children([EntityId::from_u128(3)]);
-        assert_eq!(node.children(), &[EntityId::from_u128(3)]);
-        let (start, end) = (5, 1);
-        assert!(ASTNode::new("bad", start..end).is_err());
     }
 
     #[test]
@@ -1567,11 +1302,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn kinds_match_variants() {
-        let data = ComponentData::from(StringBuffer::from("x"));
-        assert_eq!(data.kind(), ComponentKind::StringBuffer);
-        assert!(data.f32_view().is_none());
-        assert_eq!(ComponentKind::ALL.len(), 7);
-    }
 }

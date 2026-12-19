@@ -26,6 +26,7 @@ macro_rules! tr {
     ($($arg:tt)*) => { sue_lang::tr!("wm", $($arg)*) };
 }
 
+mod addon;
 mod applet;
 pub mod brand;
 mod catalog;
@@ -62,6 +63,9 @@ pub mod widgets;
 mod work;
 mod world;
 
+pub use addon::{
+    AddonCx, AddonPlace, HubAddon, MAX_WINDOWS, START_ID, ShellButton, register as register_hub_addon,
+};
 pub use applet::HubPlace;
 pub use applet::{
     AppletContext, AppletError, AppletId, AppletManifest, AppletRole, FilePick, FileTemplate,

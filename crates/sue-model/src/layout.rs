@@ -132,40 +132,6 @@ pub struct PageLayout {
 }
 
 impl PageLayout {
-    /// `count` empty pages of `size`.
-    #[must_use]
-    pub fn with_pages(size: [f64; 2], count: usize) -> Self {
-        Self {
-            pages: vec![Page::new(size); count],
-            ..Self::default()
-        }
-    }
-
-    /// The frames page `index` shows: its master's, then its own.
-    #[must_use]
-    pub fn visible_frames(&self, index: usize) -> Vec<&Frame> {
-        let Some(page) = self.pages.get(index) else {
-            return Vec::new();
-        };
-        let master = page.master.and_then(|master| self.masters.get(master));
-        master
-            .into_iter()
-            .flat_map(|master| master.frames.iter())
-            .chain(&page.frames)
-            .collect()
-    }
-
-    /// The pages that show `content`.
-    #[must_use]
-    pub fn pages_showing(&self, content: EntityId) -> Vec<usize> {
-        (0..self.pages.len())
-            .filter(|index| {
-                self.visible_frames(*index)
-                    .iter()
-                    .any(|frame| frame.content == content)
-            })
-            .collect()
-    }
 }
 
 fn encode_page(out: &mut Writer, page: &Page) {
@@ -404,32 +370,6 @@ pub fn fill(part: &str, fields: &PageFields<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pages_frames_and_masters() {
-        let (logo, story) = (EntityId::new(), EntityId::new());
-        let a4 = page_size("a4").unwrap();
-        assert!((points(&Quantity::new(210.0, "mm")).unwrap() - a4[0]).abs() < 0.01);
-        let mut layout = PageLayout::with_pages(a4, 3);
-        let mut master = Page::new(a4);
-        master
-            .frames
-            .push(Frame::new(logo, [36.0, 36.0, 72.0, 36.0]));
-        layout.masters.push(master);
-        layout.pages[1].master = Some(0);
-        let body = layout.pages[1].content_rect();
-        layout.pages[1].frames.push(Frame::new(story, body));
-        assert_eq!(layout.visible_frames(1).len(), 2);
-        assert_eq!(layout.pages_showing(logo), vec![1]);
-        assert_eq!(layout.pages[1].frames_at(300.0, 400.0).count(), 1);
-        assert_eq!(layout.pages[1].content_rect()[2], a4[0] - 72.0);
-
-        let mut out = Writer::new();
-        ComponentType::encode(&layout, &mut out);
-        let bytes = out.into_bytes();
-        let back = PageLayout::decode(1, &mut Reader::new(&bytes)).unwrap();
-        assert_eq!(back, layout);
-    }
 
     #[test]
     fn running_heads_fill_their_fields_by_page() {

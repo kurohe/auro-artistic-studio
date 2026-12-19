@@ -167,13 +167,6 @@ impl Transport {
         }
     }
 
-    /// Changes the gain of the loaded clip.
-    pub fn set_gain(&mut self, gain: f32) {
-        if let Some(clip) = self.clip.as_mut() {
-            clip.gain = gain;
-        }
-    }
-
     /// Jumps to track frame `frame`, dropping what is queued.
     pub fn seek(&mut self, frame: f64, sink: Option<&mut (dyn AudioSink + 'static)>) {
         self.anchor_frame = frame;

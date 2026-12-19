@@ -333,14 +333,6 @@ impl Stroke {
         }
     }
 
-    /// `true` when the stroke lays its paint through its paint
-    /// behaviours ([`crate::paint::PaintStroke`]), not as a round tip's
-    /// coverage.
-    #[must_use]
-    pub const fn paints_behaviours(&self) -> bool {
-        matches!(self.painting, Painting::Paint(_))
-    }
-
     /// What the compositor shows of it.
     #[must_use]
     pub fn live(&self) -> Arc<LiveView> {
@@ -722,12 +714,6 @@ impl StrokeWorker {
     #[must_use]
     pub fn is_busy(&self) -> bool {
         matches!(self.state, State::Busy(_))
-    }
-
-    /// `true` when a job failed and the stroke is lost.
-    #[must_use]
-    pub fn has_failed(&self) -> bool {
-        matches!(self.state, State::Failed)
     }
 
     /// The work laid so far, while no job holds the stroke (on a pool

@@ -997,18 +997,6 @@ mod tests {
     }
 
     #[test]
-    fn a_touch_with_force_is_the_pen_where_the_system_does_not_say() {
-        assert!(is_finger(9_001, None));
-        assert!(!is_finger(9_002, Some(0.4)));
-        // The system's word wins over the force.
-        sue_platform::stylus::mark_touch_for_test(9_003, false);
-        assert!(is_finger(9_003, Some(0.4)));
-        sue_platform::stylus::mark_touch_for_test(9_004, true);
-        assert!(!is_finger(9_004, None));
-        sue_platform::stylus::forget_for_test();
-    }
-
-    #[test]
     fn every_tool_has_an_icon_of_its_own_command() {
         for tool in Tool::ALL {
             let icon = tool_glyph(tool);

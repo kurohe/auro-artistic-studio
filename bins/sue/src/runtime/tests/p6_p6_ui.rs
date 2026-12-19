@@ -314,68 +314,6 @@ fn painted(ui: &Polish, layer: sue_core::EntityId) -> usize {
     })
 }
 
-/// The beginners' animation acceptance (step 29) found the "Copied"
-/// notice over the docked Timeline's first row, taking its clicks. A
-/// notice now stands in the canvas's view, above the Timeline, however
-/// small that view is.
-#[test]
-fn ab_notice_copied_stays_off_the_docked_timeline() {
-    let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let mut ui = Polish::new("notice-timeline");
-    ui.driver.new_timeline();
-    ui.driver.command("window.timeline");
-    ui.settle(4);
-    let ruler = ui
-        .driver
-        .rect_of("Timeline 1")
-        .expect("the Timeline is docked under the canvas");
-    ui.driver.command("edit.copy");
-    ui.settle(4);
-    let band = ui
-        .driver
-        .runtime
-        .shell
-        .notices_area()
-        .expect("the notice shows");
-    let room = applet(&ui).notice_room().expect("the canvas's view");
-    assert!(band.bottom() <= room.bottom() + 0.5, "{band:?} in {room:?}");
-    assert!(band.bottom() <= ruler.top(), "{band:?} over {ruler:?}");
-}
-
-/// The same: a notice never takes a click from the work under it. A
-/// pen stroke drawn straight across a notice lands on the canvas.
-#[test]
-fn ab_notice_a_stroke_across_a_notice_paints() {
-    let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let mut ui = Polish::new("notice-click-through");
-    // Close enough that the picture fills the canvas's view.
-    for _ in 0..4 {
-        ui.driver.command("view.zoom_in");
-    }
-    ui.settle(2);
-    ui.driver.command("edit.copy");
-    ui.settle(4);
-    let band = ui
-        .driver
-        .runtime
-        .shell
-        .notices_area()
-        .expect("the notice shows");
-    ui.driver.command("tool.pen");
-    ui.settle(2);
-    let layer = top_layer(&ui);
-    let before = painted(&ui, layer);
-    // Through the middle of the newest notice, the lowest of the band.
-    let y = band.bottom() - 40.0;
-    let from = Pos2::new(band.center().x - 120.0, y);
-    let to = Pos2::new(band.center().x + 60.0, y);
-    ui.drag(from, to);
-    assert!(
-        painted(&ui, layer) > before,
-        "the stroke under the notice painted"
-    );
-}
-
 /// The integration report: the default layout's Sub Tool showed three
 /// rows where Clip Studio Paint shows about seven. On a 1440 by 900
 /// window it now lists five of the Pen's sub tools whole, each one

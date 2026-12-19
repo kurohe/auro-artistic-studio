@@ -4,23 +4,9 @@
 
 use super::*;
 
-/// The whole arena as bytes: entities, ids, components, properties and
-/// relations, so two states compare exactly.
-fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    let mut out = sue_core::codec::Writer::new();
-    paint.runtime.engine.world.arena.encode(&mut out);
-    out.into_bytes()
-}
 
-/// The picture of the canvas Sue Paint has open.
-fn picture(paint: &PaintDriver) -> sue_core::EntityId {
-    paint
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .and_then(|applet| applet.focus())
-        .expect("a canvas is open")
-}
+
+
 
 /// Runs `command` and lets the frames after it draw.
 fn run(paint: &mut PaintDriver, command: &str) {

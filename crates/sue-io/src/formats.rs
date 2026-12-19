@@ -1310,34 +1310,6 @@ mod tests {
     }
 
     #[test]
-    fn projects_and_kept_formats_lose_nothing() {
-        let formats = registry();
-        let mp4 = [
-            0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm', 0, 0, 2, 0,
-        ];
-        let (arena, id) = import_one(&formats, &mp4, "clip.bin");
-        let entity = arena.get_by_id(id).unwrap();
-        assert_eq!(entity.class(), class::VIDEO);
-        let exporter = formats
-            .exporters_for(entity)
-            .find(|handler| handler.info().id == "mp4")
-            .unwrap();
-        assert_eq!(
-            exporter.export(&arena, &[id], &Properties::new()).unwrap(),
-            mp4
-        );
-
-        let project = formats
-            .get("sue")
-            .unwrap()
-            .export(&arena, &[id], &Properties::new())
-            .unwrap();
-        let (back, back_id) = import_one(&formats, &project, "copy.sue");
-        assert_eq!(back_id, id, "a project keeps its ids");
-        assert_eq!(back.get_by_id(id).unwrap(), entity);
-    }
-
-    #[test]
     fn icons_and_pixmaps_round_trip_and_fit_their_format() {
         let formats = registry();
         let mut tile = RasterTile2D::new(3, 2, PixelFormat::Rgba8).unwrap();
@@ -1576,51 +1548,4 @@ mod tests {
         assert!(text.contains("\t\"a\tb\"\t"));
     }
 
-    /// A document's table keeps each cell's text as the file wrote it, and
-    /// goes back out byte for byte.
-    #[test]
-    fn delimited_rows_keep_their_text_and_write_back_the_same() {
-        assert_eq!(DelimitedFormat::for_name("a.CSV").unwrap().info().id, "csv");
-        assert_eq!(DelimitedFormat::for_name("a.tab").unwrap().info().id, "tsv");
-        assert_eq!(DelimitedFormat::for_name("a.tsv").unwrap().info().id, "tsv");
-        assert!(DelimitedFormat::for_name("a.txt").is_none());
-        assert!(DelimitedFormat::for_name("csv").is_none());
-        let csv = DelimitedFormat::csv();
-        let file = "Part,Code,Note\r\nBolt,007,\"M8, zinc\"\r\nNut, 1.50 ,\"say \"\"hi\"\"\"\r\n";
-        let rows = csv.read_rows(format!("\u{FEFF}{file}").as_bytes()).unwrap();
-        assert_eq!(
-            rows,
-            vec![
-                vec!["Part", "Code", "Note"],
-                vec!["Bolt", "007", "M8, zinc"],
-                vec!["Nut", " 1.50 ", "say \"hi\""],
-            ]
-        );
-        assert_eq!(csv.write_rows(&rows), file.as_bytes());
-        // The registered export writes what write_rows writes.
-        let mut table = Table::new();
-        for (row, cells) in rows.iter().enumerate() {
-            for (column, cell) in cells.iter().enumerate() {
-                table.set(
-                    row as u32,
-                    column as u32,
-                    Some(sue_model::Cell::value(cell.as_str())),
-                );
-            }
-        }
-        let mut arena = Arena::new();
-        let handle = arena.insert(Entity::empty("t", class::SHEET).with_ext(table));
-        let id = arena.get(handle).unwrap().id();
-        assert_eq!(
-            csv.export(&arena, &[id], &Properties::new()).unwrap(),
-            file.as_bytes()
-        );
-        let tsv = DelimitedFormat::tsv();
-        assert_eq!(
-            tsv.read_rows(&tsv.write_rows(&rows)).unwrap(),
-            rows,
-            "TSV round trip"
-        );
-        assert!(csv.read_rows(&[0xff, 0xfe, 0x00]).is_err());
-    }
 }

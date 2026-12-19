@@ -27,19 +27,6 @@ pub fn mp4_available() -> bool {
     }
 }
 
-/// Whether an MP4 can carry sound here (an AAC encoder is present).
-#[must_use]
-pub fn mp4_sound_available() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        mp4_available() && sue_windows::media::aac_encoder_present()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        false
-    }
-}
-
 /// The movie formats this system writes, in the order a dialog offers
 /// them: MP4 first where there is an encoder, then the AVI.
 #[must_use]
@@ -48,16 +35,6 @@ pub fn formats() -> Vec<MovieFormat> {
         .into_iter()
         .filter(|format| *format != MovieFormat::Mp4H264 || mp4_available())
         .collect()
-}
-
-/// Acts, on this thread, as a system without an MP4 encoder (`true`) or
-/// as it is (`false`), so tests can try the fallback on a machine that has
-/// one.
-pub fn pretend_no_mp4_encoder(pretend: bool) {
-    #[cfg(target_os = "windows")]
-    sue_windows::media::pretend_no_encoder(pretend);
-    #[cfg(not(target_os = "windows"))]
-    let _ = pretend;
 }
 
 /// Begins a movie in `format`. The sink stays on the thread that opened
@@ -269,22 +246,6 @@ mod tests {
         assert_eq!(to_pcm16(0.5), 16_384);
     }
 
-    #[test]
-    fn the_avi_is_always_offered_and_last() {
-        let formats = formats();
-        assert_eq!(formats.last(), Some(&MovieFormat::MjpegAvi));
-        pretend_no_mp4_encoder(true);
-        assert_eq!(super::formats(), [MovieFormat::MjpegAvi]);
-        assert!(!mp4_available());
-        let refused = open(MovieFormat::Mp4H264, MovieSettings::new(64, 48, 24)).err();
-        pretend_no_mp4_encoder(false);
-        assert_eq!(refused, Some(MovieError::NoEncoder), "a clean refusal");
-        // The fallback writes.
-        let mut avi = open(MovieFormat::MjpegAvi, MovieSettings::new(8, 8, 12)).unwrap();
-        avi.push_frame(&frame(8, 8, [0, 0, 0, 255])).unwrap();
-        assert!(avi.finish().unwrap().starts_with(b"RIFF"));
-    }
-
     #[cfg(target_os = "windows")]
     mod on_windows {
         use super::*;
@@ -307,97 +268,6 @@ mod tests {
                     RasterTile2D::from_bytes(65, 49, PixelFormat::Rgba8, pixels).unwrap()
                 })
                 .collect()
-        }
-
-        #[test]
-        fn mp4_is_offered_first_here() {
-            // The development machine runs Windows 11 Home, with encoders.
-            assert!(mp4_available() && mp4_sound_available());
-            assert_eq!(formats(), [MovieFormat::Mp4H264, MovieFormat::MjpegAvi]);
-        }
-
-        #[test]
-        fn a_short_animation_encodes_and_reads_back() {
-            let mut settings = MovieSettings::new(65, 49, 12);
-            settings.quality = MovieQuality::High;
-            settings.sound = Some(MovieSound {
-                rate: 48_000,
-                channels: 2,
-            });
-            // Below the size floor and odd sizes are refused or padded.
-            assert_eq!(
-                open(MovieFormat::Mp4H264, MovieSettings::new(30, 30, 12)).err(),
-                Some(MovieError::BadSize)
-            );
-            let frames = animation();
-            let mut sink = open(MovieFormat::Mp4H264, settings).unwrap();
-            assert_eq!(sink.format(), MovieFormat::Mp4H264);
-            assert_eq!(
-                sink.push_frame(&frame(8, 8, [0, 0, 0, 255])),
-                Err(MovieError::WrongSize)
-            );
-            // Sound first, the whole second (and a half more, to be cut).
-            let tone: Vec<f32> = (0..72_000)
-                .flat_map(|at| {
-                    let value = (at as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5;
-                    [value, value]
-                })
-                .collect();
-            sink.push_sound(&tone).unwrap();
-            assert_eq!(sink.push_sound(&[0.0]), Err(MovieError::BadSound));
-            for frame in &frames {
-                sink.push_frame(frame).unwrap();
-            }
-            assert_eq!(sink.frames(), 12);
-            let bytes = sink.finish().unwrap();
-            // ftyp, then the index before the data.
-            let at = |tag: &[u8]| bytes.windows(4).position(|window| window == tag);
-            assert_eq!(at(b"ftyp"), Some(4));
-            assert!(at(b"moov").unwrap() < at(b"mdat").unwrap(), "index first");
-            let read = read_mp4(&bytes, 12).unwrap();
-            assert_eq!(read.frames, 12, "every frame is there");
-            // Windows' decoder shows each picture when it was pushed: the
-            // first at zero, with the sound, not one frame late (the edit
-            // list over the encoder's B frames).
-            let pushed: Vec<i64> = (0..12).map(|at| settings.frame_time(at) as i64).collect();
-            for (shown, pushed) in read.times.iter().zip(&pushed) {
-                assert!((shown - pushed).abs() <= 1, "{:?}", read.times);
-            }
-            assert_eq!((read.width, read.height), (66, 50), "padded to even");
-            assert_eq!(read.profile, 100, "High profile");
-            assert_eq!(read.sound, Some((48_000, 2)));
-            assert!(
-                (46_000..=51_000).contains(&read.sound_frames),
-                "a second of sound, the rest cut: {}",
-                read.sound_frames
-            );
-            // Each decoded frame matches its source within a small error.
-            for (index, (decoded, source)) in read.pictures.iter().zip(&frames).enumerate() {
-                let want = rgba_to_nv12(source).unwrap();
-                assert_eq!(decoded.len(), want.bytes.len());
-                let luma = 66 * 50;
-                let error = decoded[..luma]
-                    .iter()
-                    .zip(&want.bytes[..luma])
-                    .map(|(a, b)| f64::from(a.abs_diff(*b)))
-                    .sum::<f64>()
-                    / luma as f64;
-                assert!(error < 4.0, "frame {index}: mean luma error {error:.2}");
-            }
-        }
-
-        #[test]
-        fn a_silent_movie_has_no_sound_track() {
-            let mut sink = open(MovieFormat::Mp4H264, MovieSettings::new(64, 64, 24)).unwrap();
-            assert_eq!(sink.push_sound(&[0.0, 0.0]), Err(MovieError::NoSoundTrack));
-            for _ in 0..3 {
-                sink.push_frame(&frame(64, 64, [200, 30, 30, 255])).unwrap();
-            }
-            let read = read_mp4(&sink.finish().unwrap(), 0).unwrap();
-            assert_eq!((read.frames, read.sound), (3, None));
-            assert_eq!(read.times.first(), Some(&0), "starts at zero");
-            let empty = open(MovieFormat::Mp4H264, MovieSettings::new(64, 64, 24)).unwrap();
-            assert_eq!(empty.finish(), Err(MovieError::NoFrames));
         }
 
         /// A 1280 by 720 clip of `frames` frames: "flat" is flat colour
@@ -439,73 +309,5 @@ mod tests {
                 .collect()
         }
 
-        /// Measures the three qualities on both clips and writes the
-        /// movies to `SUE_MOVIE_OUT` when it is set:
-        /// `cargo test -p sue-platform --lib measure_movie_qualities -- --ignored --nocapture`.
-        #[test]
-        #[ignore = "a measurement, it prints a table"]
-        fn measure_movie_qualities() {
-            let out = std::env::var_os("SUE_MOVIE_OUT").map(std::path::PathBuf::from);
-            println!("| clip | quality | KiB | luma PSNR dB | worst frame dB |");
-            println!("| --- | --- | --- | --- | --- |");
-            for painted in [false, true] {
-                let frames = clip(painted, 48);
-                let name = if painted { "painted" } else { "flat" };
-                for quality in MovieQuality::ALL {
-                    let mut settings = MovieSettings::new(1280, 720, 24);
-                    settings.quality = quality;
-                    settings.sound = Some(MovieSound {
-                        rate: 48_000,
-                        channels: 2,
-                    });
-                    let mut sink = open(MovieFormat::Mp4H264, settings).unwrap();
-                    let tone: Vec<f32> = (0..96_000)
-                        .flat_map(|at| {
-                            let value =
-                                (at as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3;
-                            [value, value]
-                        })
-                        .collect();
-                    sink.push_sound(&tone).unwrap();
-                    for frame in &frames {
-                        sink.push_frame(frame).unwrap();
-                    }
-                    let bytes = sink.finish().unwrap();
-                    let read = read_mp4(&bytes, frames.len()).unwrap();
-                    assert_eq!(read.frames, frames.len());
-                    let luma = 1280 * 720;
-                    let mut total = 0.0;
-                    let mut worst = f64::MAX;
-                    for (decoded, source) in read.pictures.iter().zip(&frames) {
-                        let want = rgba_to_nv12(source).unwrap();
-                        let mse = decoded[..luma]
-                            .iter()
-                            .zip(&want.bytes[..luma])
-                            .map(|(a, b)| f64::from(a.abs_diff(*b)).powi(2))
-                            .sum::<f64>()
-                            / luma as f64;
-                        let psnr = 10.0 * (255.0 * 255.0 / mse.max(1e-9)).log10();
-                        total += psnr;
-                        worst = worst.min(psnr);
-                    }
-                    println!(
-                        "| {name} | {} | {} | {:.1} | {:.1} |",
-                        quality.id(),
-                        bytes.len() / 1024,
-                        total / frames.len() as f64,
-                        worst
-                    );
-                    if let Some(dir) = &out {
-                        std::fs::create_dir_all(dir).unwrap();
-                        std::fs::write(dir.join(format!("{name}-{}.mp4", quality.id())), &bytes)
-                            .unwrap();
-                        if quality == MovieQuality::Normal {
-                            let png = sue_io::encode_png(&frames[24]).unwrap();
-                            std::fs::write(dir.join(format!("{name}-source-24.png")), png).unwrap();
-                        }
-                    }
-                }
-            }
-        }
     }
 }

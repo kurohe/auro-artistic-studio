@@ -107,13 +107,6 @@ pub fn pixel_at(x: i32, y: i32) -> Result<[u8; 3], ScreenError> {
     Ok(rgb(color))
 }
 
-/// Acts, on this thread, as a desktop that gives no pixel (`true`) or as
-/// it is, so tests can try the failure path.
-#[doc(hidden)]
-pub fn pretend_capture_fails(fail: bool) {
-    FAIL_CAPTURE.with(|cell| cell.set(fail));
-}
-
 /// A COLORREF (0x00bbggrr) as red, green and blue.
 fn rgb(color: COLORREF) -> [u8; 3] {
     let value = color.0;
@@ -1183,14 +1176,6 @@ mod tests {
         ] {
             assert_eq!(pixel_at(x, y), Err(ScreenError::OffScreen), "{x}, {y}");
         }
-    }
-
-    #[test]
-    fn a_failed_capture_is_an_error_not_a_panic() {
-        pretend_capture_fails(true);
-        let [left, top, ..] = virtual_screen();
-        assert_eq!(pixel_at(left, top), Err(ScreenError::Capture));
-        pretend_capture_fails(false);
     }
 
     #[test]

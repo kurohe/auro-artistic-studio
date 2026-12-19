@@ -373,27 +373,6 @@ impl Shell {
             .collect()
     }
 
-    /// The key the Sue menu shows beside its item at `path` (its submenus,
-    /// then its label): empty for none, `None` when there is no such item
-    /// (scripted runs).
-    #[must_use]
-    pub fn sue_menu_key(&self, path: &[&str]) -> Option<String> {
-        let (last, submenus) = path.split_last()?;
-        let mut items = &self.sue_items;
-        for step in submenus {
-            items = items.iter().find_map(|item| match item {
-                MenuItem::Sub { label, items } if label == step => Some(items),
-                _ => None,
-            })?;
-        }
-        items.iter().find_map(|item| match item {
-            MenuItem::Action {
-                label, shortcut, ..
-            } if label == last => Some(shortcut.clone()),
-            _ => None,
-        })
-    }
-
     /// Picks the Sue menu's item at `path` (its submenus, then its label),
     /// as a click would (scripted runs). Returns `false` if there is none.
     pub fn sue_menu_pick(&mut self, path: &[&str], io: &mut ShellIo<'_>, now: Instant) -> bool {

@@ -15,26 +15,13 @@ use egui::pos2;
 
 // Helpers (as the full guide's tests have them).
 
-/// The whole arena as bytes, so two states compare exactly.
-fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    let mut out = sue_core::codec::Writer::new();
-    paint.runtime.engine.world.arena.encode(&mut out);
-    out.into_bytes()
-}
+
 
 fn arena(paint: &PaintDriver) -> &sue_core::Arena {
     &paint.runtime.engine.world.arena
 }
 
-/// The picture of the canvas Sue Paint has open.
-fn picture(paint: &PaintDriver) -> sue_core::EntityId {
-    paint
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .and_then(|applet| applet.focus())
-        .expect("a canvas is open")
-}
+
 
 /// The layers of the open canvas, bottom first (folders too).
 fn layers(paint: &PaintDriver) -> Vec<sue_paint::doc::LayerInfo> {

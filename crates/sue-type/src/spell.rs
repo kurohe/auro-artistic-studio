@@ -12,23 +12,6 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::OnceLock;
 
-/// A property of a document or project: the words its own dictionary
-/// takes as right (`List` of lower-case `Text`).
-pub const WORDS: &str = "sue.spelling.words";
-
-/// The words of `value` (a [`WORDS`] property), lower case.
-#[must_use]
-pub fn word_set(value: Option<&sue_core::Value>) -> HashSet<String> {
-    match value {
-        Some(sue_core::Value::List(words)) => words
-            .iter()
-            .filter_map(sue_core::Value::as_str)
-            .map(str::to_lowercase)
-            .collect(),
-        _ => HashSet::new(),
-    }
-}
-
 /// The deflated word list (see `data/spelling/ATTRIBUTION.md`).
 const EN_US: &[u8] = include_bytes!("../data/spelling/en-us.dic");
 /// Modern words the list lacks, one base form a line.
@@ -259,15 +242,6 @@ pub fn words(text: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// The words of `text` spelled wrong (`also` as for [`is_correct`]).
-#[must_use]
-pub fn misspelled(text: &str, also: &dyn Fn(&str) -> bool) -> Vec<Range<usize>> {
-    words(text)
-        .into_iter()
-        .filter(|range| !is_correct(&text[range.clone()], also))
-        .collect()
-}
-
 /// Up to `max` words that `word` may have meant, the likeliest first,
 /// in its case.
 #[must_use]
@@ -389,40 +363,6 @@ fn distance(a: &[char], b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn english_words_and_their_inflections_are_known() {
-        assert!(english().len() > 100_000, "{}", english().len());
-        let none = |_: &str| false;
-        for word in [
-            "lighthouse",
-            "Storm",
-            "running",
-            "stopped",
-            "stories",
-            "quickly",
-            "keeper's",
-            "don't",
-            "well-known",
-            "NASA",
-            "1990s",
-            "email",
-            "unhappy",
-        ] {
-            assert!(is_correct(word, &none), "{word}");
-        }
-        for word in ["lighthose", "recieve", "climbd"] {
-            assert!(!is_correct(word, &none), "{word}");
-        }
-        let mine = |word: &str| word == "mara";
-        assert!(is_correct("Mara", &mine));
-        let text = "The keepr climbd the stairs.";
-        let wrong: Vec<&str> = misspelled(text, &none)
-            .into_iter()
-            .map(|range| &text[range])
-            .collect();
-        assert_eq!(wrong, vec!["keepr", "climbd"]);
-    }
 
     #[test]
     fn suggestions_are_near_and_in_case() {

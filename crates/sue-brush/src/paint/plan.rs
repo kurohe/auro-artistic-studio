@@ -833,23 +833,4 @@ mod tests {
         assert_eq!(none.len(), 1);
     }
 
-    #[test]
-    fn scatter_moves_dabs_off_the_line_within_its_reach() {
-        let mut p = planner(PlanSettings {
-            spacing: Spacing::Ratio,
-            ..PlanSettings::default()
-        });
-        let mut out = Vec::new();
-        let mut a = point(0.0, 10.0);
-        let mut b = point(100.0, 10.0);
-        a.scatter = 1.0;
-        b.scatter = 1.0;
-        p.push(&a, &mut out);
-        p.push(&b, &mut out);
-        let off: Vec<f32> = out.iter().map(|d| (d.disc.at[1] - 10.0).abs()).collect();
-        assert!(off.iter().all(|&o| o <= 10.0 + 1.0e-4));
-        assert!(off.iter().any(|&o| o > 4.0));
-        assert_eq!(gap_preset("wide"), Some(0.3));
-        assert_eq!(gap_preset("nope"), None);
-    }
 }

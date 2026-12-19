@@ -50,23 +50,6 @@ impl Bundle {
         id
     }
 
-    /// Adds `child` under `parent` (both in the bundle), after its siblings.
-    pub fn add_child(&mut self, parent: EntityId, child: Entity) -> EntityId {
-        let order = {
-            let siblings = self
-                .relations
-                .iter()
-                .filter(|relation| relation.from == parent && relation.kind == CHILD)
-                .map(|relation| relation.order.clone())
-                .max();
-            crate::OrderKey::between(siblings.as_ref(), None)
-        };
-        let id = self.add(child);
-        self.relations
-            .push(Relation::new(parent, CHILD, id).ordered(order));
-        id
-    }
-
     /// Entities that are no other bundle entity's child, in order.
     #[must_use]
     pub fn roots(&self) -> Vec<EntityId> {
@@ -503,14 +486,6 @@ impl FormatRegistry {
             .import(bytes, name, options)
     }
 
-    /// Handlers that can write `entity`.
-    pub fn exporters_for<'a>(
-        &'a self,
-        entity: &'a Entity,
-    ) -> impl Iterator<Item = &'a dyn FormatHandler> + 'a {
-        self.iter()
-            .filter(move |handler| handler.can_export(entity))
-    }
 }
 
 #[cfg(test)]
@@ -569,94 +544,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn registry_picks_by_content_then_extension() {
-        let mut formats = FormatRegistry::new();
-        formats.register(Plain);
-        assert!(formats.importer_for(b"TXT:hi", "mystery.bin").is_some());
-        assert!(formats.importer_for(b"hi", "C:/notes/A.TXT").is_some());
-        assert!(formats.importer_for(b"hi", "a.png").is_none());
-        let bundle = formats
-            .import(b"hello", "a.txt", &Properties::new())
-            .unwrap();
-        let mut arena = Arena::new();
-        let mut history = UndoStack::new();
-        let insert = InsertBundle::new("Import a.txt", bundle);
-        let id = insert.ids()[0];
-        history.apply(&mut arena, insert).unwrap();
-        let entity = arena.get_by_id(id).unwrap();
-        assert_eq!(formats.exporters_for(entity).count(), 1);
-        let bytes = formats
-            .get("txt")
-            .unwrap()
-            .export(&arena, &[id], &Properties::new())
-            .unwrap();
-        assert_eq!(bytes, b"hello");
-        assert!(formats.import(b"x", "a.mov", &Properties::new()).is_err());
-    }
-
-    #[test]
-    fn copies_get_fresh_ids_and_internal_links_follow() {
-        let mut bundle = Bundle::new();
-        let book = bundle.add(Entity::empty("Book", "book.book"));
-        let one = bundle.add_child(book, Entity::empty("One", "book.chapter"));
-        let two = bundle.add_child(
-            book,
-            Entity::empty("Two", "book.chapter").with_property("book.previous", one),
-        );
-        assert_eq!(bundle.roots(), vec![book]);
-
-        let mut arena = Arena::new();
-        let mut history = UndoStack::new();
-        history
-            .apply(&mut arena, InsertBundle::new("Insert", bundle))
-            .unwrap();
-        assert_eq!(arena.relations().children(book), vec![one, two]);
-
-        // Copy and paste the whole book: new ids, same shape.
-        let mut copy = Bundle::copy_from(&arena, &[book], true).unwrap();
-        assert_eq!(copy.entities.len(), 3);
-        let map = copy.renew_ids();
-        let (new_book, new_one, new_two) = (map[&book], map[&one], map[&two]);
-        history
-            .apply(&mut arena, InsertBundle::new("Paste", copy))
-            .unwrap();
-        assert_eq!(arena.len(), 6);
-        assert_eq!(arena.relations().children(new_book), vec![new_one, new_two]);
-        assert_eq!(
-            arena.get_by_id(new_two).unwrap().property("book.previous"),
-            Some(&Value::Entity(new_one))
-        );
-
-        // Undo the paste, redo it, and the same entities come back.
-        history.undo(&mut arena).unwrap();
-        assert_eq!(arena.len(), 3);
-        history.redo(&mut arena).unwrap();
-        assert_eq!(arena.relations().children(new_book), vec![new_one, new_two]);
-
-        // Pasting the same bundle twice without new ids is refused whole.
-        let mut again = Bundle::copy_from(&arena, &[book], true).unwrap();
-        assert!(
-            history
-                .apply(&mut arena, InsertBundle::new("Dup", again.clone()))
-                .is_err()
-        );
-        assert_eq!(arena.len(), 6);
-        assert!(again.renew_ids_if_taken(&arena));
-        assert!(!again.renew_ids_if_taken(&arena));
-
-        // Import under a parent and through the clipboard encoding.
-        let folder = arena.insert(Entity::empty("Shelf", "sue.folder"));
-        let folder = arena.get(folder).unwrap().id();
-        let mut copy = Bundle::copy_from(&arena, &[book], true).unwrap();
-        copy.renew_ids();
-        let mut out = Writer::new();
-        copy.encode(&mut out);
-        let bytes = out.into_bytes();
-        let pasted = Bundle::decode(&mut Reader::new(&bytes), &ComponentRegistry::new()).unwrap();
-        assert_eq!(pasted, copy);
-        let insert = InsertBundle::new("Paste", pasted).under(&arena, folder);
-        history.apply(&mut arena, insert).unwrap();
-        assert_eq!(arena.relations().children(folder).len(), 1);
-    }
 }

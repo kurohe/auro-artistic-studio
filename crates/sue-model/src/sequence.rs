@@ -87,13 +87,6 @@ impl Clip {
         }
     }
 
-    /// The source time at the clip's out point (just past the last
-    /// that plays).
-    #[must_use]
-    pub fn source_out(&self) -> Time {
-        self.source_time(self.end())
-    }
-
     /// The value of `key` at sequence time `time`: its keyframes when it
     /// has any, else the clip's property, else `default`.
     #[must_use]
@@ -170,12 +163,6 @@ impl Track {
     /// Removes the clip at `index`.
     pub fn remove(&mut self, index: usize) -> Option<Clip> {
         (index < self.clips.len()).then(|| self.clips.remove(index))
-    }
-
-    /// The clips, to change in place. Whoever moves a clip's start calls
-    /// [`Track::sort`] afterwards.
-    pub fn clips_mut(&mut self) -> &mut Vec<Clip> {
-        &mut self.clips
     }
 
     /// Puts the clips and the transitions back in order of start.
@@ -339,36 +326,6 @@ impl Sequence {
             properties: Properties::new(),
             next_id: 1,
         }
-    }
-
-    /// A new clip id.
-    pub fn alloc_id(&mut self) -> u64 {
-        let id = self.next_id.max(1);
-        self.next_id = id + 1;
-        id
-    }
-
-    /// Gives every clip without an id (and every clip whose id an earlier
-    /// clip has too) one of its own, and keeps `next_id` past them all.
-    pub fn ensure_ids(&mut self) {
-        let top = self
-            .tracks
-            .iter()
-            .flat_map(|track| &track.clips)
-            .map(|clip| clip.id)
-            .max()
-            .unwrap_or(0);
-        self.next_id = self.next_id.max(top + 1);
-        let mut seen = std::collections::HashSet::new();
-        let mut next = self.next_id;
-        for clip in self.tracks.iter_mut().flat_map(|track| &mut track.clips) {
-            if clip.id == 0 || !seen.insert(clip.id) {
-                clip.id = next;
-                seen.insert(next);
-                next += 1;
-            }
-        }
-        self.next_id = next;
     }
 
     /// The track index and clip of id `id`.
@@ -653,12 +610,6 @@ impl SequenceEdit {
         })
     }
 
-    /// How many tracks it holds (for tests of its size).
-    #[must_use]
-    pub fn tracks_held(&self) -> usize {
-        self.tracks.len()
-    }
-
     fn put(&self, arena: &mut Arena, forward: bool) -> Result<(), TxnError> {
         let sequence = arena
             .get_by_id_mut(self.id)?
@@ -779,15 +730,6 @@ impl Notes {
             .filter(move |note| note.start <= time && time < note.start + note.duration)
     }
 
-    /// The lyrics in order, joined by spaces.
-    #[must_use]
-    pub fn lyrics(&self) -> String {
-        self.notes
-            .iter()
-            .filter_map(|note| note.lyric.as_deref())
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
 }
 
 impl ComponentType for Notes {
@@ -833,93 +775,7 @@ impl ComponentType for Notes {
 mod tests {
     use super::*;
 
-    #[test]
-    fn clips_trim_split_and_stack() {
-        let (film, song, folder) = (EntityId::new(), EntityId::new(), EntityId::new());
-        let mut sequence = Sequence::new(Rate::FPS_24, 48_000);
-        let mut video = Track::new("V1", "video");
-        // A track naming an entity (the folder it stands for).
-        video.properties.set("anim.folder", folder);
-        let mut clip = Clip::new(film, Time::from_seconds(1.0), Time::from_seconds(4.0));
-        clip.source_in = Time::from_seconds(10.0);
-        video.insert(clip);
-        let mut audio = Track::new("A1", "audio");
-        audio.insert(Clip::new(song, Time::ZERO, Time::from_seconds(8.0)));
-        sequence.tracks.extend([video, audio]);
-        assert_eq!(sequence.duration(), Time::from_seconds(8.0));
-        assert_eq!(sequence.at(Time::from_seconds(2.0)).len(), 2);
-        assert_eq!(sequence.at(Time::from_seconds(6.0)).len(), 1);
 
-        let right = sequence.tracks[0]
-            .split(0, Time::from_seconds(3.0))
-            .unwrap();
-        let halves = sequence.tracks[0].clips();
-        assert_eq!(halves[0].duration, Time::from_seconds(2.0));
-        assert_eq!(halves[right].start, Time::from_seconds(3.0));
-        assert_eq!(halves[right].source_in, Time::from_seconds(12.0));
-        assert_eq!(halves[right].end(), Time::from_seconds(5.0));
-        assert!(
-            sequence.tracks[0]
-                .split(0, Time::from_seconds(9.0))
-                .is_none()
-        );
-
-        sequence.tracks[1].muted = true;
-        assert_eq!(sequence.at(Time::from_seconds(6.0)).len(), 0);
-
-        let mut out = Writer::new();
-        ComponentType::encode(&sequence, &mut out);
-        let bytes = out.into_bytes();
-        let back = Sequence::decode(Sequence::VERSION, &mut Reader::new(&bytes)).unwrap();
-        assert_eq!(back, sequence);
-
-        let (other, other_folder) = (EntityId::new(), EntityId::new());
-        let mut moved = back;
-        ComponentType::remap_entities(&mut moved, &mut |id| {
-            if id == film {
-                other
-            } else if id == folder {
-                other_folder
-            } else {
-                id
-            }
-        });
-        assert_eq!(moved.tracks[0].clips()[0].source, other);
-        assert_eq!(
-            moved.tracks[0]
-                .properties
-                .get("anim.folder")
-                .and_then(sue_core::Value::as_entity),
-            Some(other_folder),
-            "a track's entity properties follow a remap"
-        );
-    }
-
-    /// A sequence as version 1 (0.0.82 and before) wrote it.
-    fn version_1_bytes(sequence: &Sequence) -> Vec<u8> {
-        let mut out = Writer::new();
-        out.u32(sequence.rate.numerator());
-        out.u32(sequence.rate.denominator());
-        out.u32(sequence.sample_rate);
-        out.len(sequence.tracks.len());
-        for track in &sequence.tracks {
-            out.str(&track.name);
-            out.str(&track.kind);
-            out.bool(track.muted);
-            out.bool(track.locked);
-            track.properties.encode(&mut out);
-            out.len(track.clips().len());
-            for clip in track.clips() {
-                write_id(&mut out, clip.source);
-                out.varint_signed(clip.start.flicks());
-                out.varint_signed(clip.source_in.flicks());
-                out.varint_signed(clip.duration.flicks());
-                out.f64(clip.speed);
-                clip.properties.encode(&mut out);
-            }
-        }
-        out.into_bytes()
-    }
 
     fn edit() -> Sequence {
         let (film, song) = (EntityId::new(), EntityId::new());
@@ -939,167 +795,4 @@ mod tests {
         sequence
     }
 
-    #[test]
-    fn a_version_1_sequence_reads_with_the_new_fields_at_their_defaults() {
-        let old = edit();
-        let bytes = version_1_bytes(&old);
-        let mut read = Sequence::decode(1, &mut Reader::new(&bytes)).unwrap();
-        assert_eq!(read, old, "the same clips, ids 0, enabled, unlinked");
-        assert!(read.tracks[0].clips().iter().all(|clip| clip.enabled));
-        assert!(read.markers.is_empty() && read.tracks[0].transitions.is_empty());
-        read.ensure_ids();
-        let ids: Vec<u64> = read
-            .tracks
-            .iter()
-            .flat_map(|track| track.clips().iter().map(|clip| clip.id))
-            .collect();
-        assert_eq!(ids, [1, 2, 3]);
-        assert_eq!(read.next_id, 4);
-        // Saved again it is version 2 and reads back the same.
-        let mut out = Writer::new();
-        ComponentType::encode(&read, &mut out);
-        let bytes = out.into_bytes();
-        assert_eq!(Sequence::decode(2, &mut Reader::new(&bytes)).unwrap(), read);
-    }
-
-    #[test]
-    fn version_2_keeps_ids_links_keys_transitions_and_markers() {
-        let mut sequence = edit();
-        sequence.ensure_ids();
-        sequence.properties.set("ve.width", 1920_i64);
-        let clip = sequence.tracks[0].clip_mut(1).unwrap();
-        clip.link = 7;
-        clip.enabled = false;
-        clip.animation.channel_mut("ve.opacity").insert(crate::Key {
-            time: Time::from_seconds(0.5),
-            value: 0.25,
-            interpolation: crate::Interpolation::Linear,
-        });
-        sequence.tracks[0].transitions.push(Transition::new(
-            "dissolve",
-            Time::from_seconds(4.5),
-            Time::from_seconds(1.0),
-            1,
-            2,
-        ));
-        let mut marker = Marker::new(Time::from_seconds(2.0), "Chorus");
-        marker.duration = Time::from_seconds(1.0);
-        sequence.markers.push(marker);
-        let mut out = Writer::new();
-        ComponentType::encode(&sequence, &mut out);
-        let bytes = out.into_bytes();
-        let back = Sequence::decode(2, &mut Reader::new(&bytes)).unwrap();
-        assert_eq!(back, sequence);
-        assert_eq!(back.linked(1), [1]);
-        // A broken or cut file is an error, never a panic.
-        for cut in 0..bytes.len() {
-            let _ = Sequence::decode(2, &mut Reader::new(&bytes[..cut]));
-        }
-    }
-
-    #[test]
-    fn keyed_values_follow_the_source_so_trims_keep_them() {
-        let mut clip = Clip::new(EntityId::new(), Time::from_seconds(10.0), Time::SECOND);
-        clip.source_in = Time::from_seconds(3.0);
-        clip.properties.set("ve.scale", 2.0);
-        assert_eq!(
-            clip.value_at("ve.scale", Time::from_seconds(10.5), 1.0),
-            2.0
-        );
-        assert_eq!(
-            clip.value_at("ve.rotation", Time::from_seconds(10.5), 0.0),
-            0.0
-        );
-        let curve = clip.animation.channel_mut("ve.scale");
-        for (at, value) in [(3.0, 1.0), (4.0, 3.0)] {
-            curve.insert(crate::Key {
-                time: Time::from_seconds(at),
-                value,
-                interpolation: crate::Interpolation::Linear,
-            });
-        }
-        assert!((clip.value_at("ve.scale", Time::from_seconds(10.5), 1.0) - 2.0).abs() < 1e-9);
-        // Moved and trimmed, the key stays on the same source frame.
-        clip.start = Time::from_seconds(20.0);
-        clip.source_in = Time::from_seconds(3.5);
-        assert!((clip.value_at("ve.scale", Time::from_seconds(20.0), 1.0) - 2.0).abs() < 1e-9);
-        assert_eq!(clip.source_out(), Time::from_seconds(4.5));
-    }
-
-    #[test]
-    fn a_sequence_edit_stores_only_the_tracks_it_changed_and_undoes_exactly() {
-        use sue_core::{Entity, UndoStack};
-        let mut arena = Arena::new();
-        let mut sequence = edit();
-        for index in 0..10 {
-            sequence
-                .tracks
-                .push(Track::new(format!("V{index}"), "video"));
-        }
-        sequence.ensure_ids();
-        let entity = Entity::empty("Edit", crate::class::SEQUENCE).with_ext(sequence.clone());
-        let id = entity.id();
-        arena.insert_keep_id(entity).unwrap();
-        let mut after = sequence.clone();
-        after.tracks[1].clip_mut(3).unwrap().duration = Time::from_seconds(2.0);
-        let edit = SequenceEdit::between(id, "Trim", &sequence, &after).unwrap();
-        assert_eq!(edit.tracks_held(), 1, "one track of twelve");
-        assert!(SequenceEdit::between(id, "Nothing", &sequence, &sequence).is_none());
-        let mut history = UndoStack::new();
-        history.apply(&mut arena, edit).unwrap();
-        let now = |arena: &Arena| {
-            arena
-                .get_by_id(id)
-                .unwrap()
-                .ext::<Sequence>()
-                .unwrap()
-                .clone()
-        };
-        assert_eq!(now(&arena), after);
-        // A track added, a marker and a size changed: one step.
-        let mut more = after.clone();
-        more.tracks.insert(0, Track::new("V0", "video"));
-        more.markers.push(Marker::new(Time::SECOND, "A"));
-        more.properties.set("ve.height", 1080_i64);
-        history
-            .apply(
-                &mut arena,
-                SequenceEdit::between(id, "Add Track", &after, &more).unwrap(),
-            )
-            .unwrap();
-        assert_eq!(now(&arena), more);
-        assert!(history.undo(&mut arena).unwrap());
-        assert_eq!(now(&arena), after);
-        assert!(history.undo(&mut arena).unwrap());
-        assert_eq!(now(&arena), sequence);
-        assert!(history.redo(&mut arena).unwrap());
-        assert!(history.redo(&mut arena).unwrap());
-        assert_eq!(now(&arena), more);
-        // An edit made for another state refuses rather than corrupts.
-        let mut stale = SequenceEdit::between(id, "Stale", &sequence, &after).unwrap();
-        stale.lengths = (1, 1);
-        assert!(stale.apply(&mut arena).is_err());
-        assert_eq!(now(&arena), more);
-    }
-
-    #[test]
-    fn notes_carry_pitch_and_lyrics() {
-        let mut notes = Notes::new();
-        let beat = Time::from_seconds(0.5);
-        for (index, (pitch, lyric)) in [(60.0, "Hap"), (60.0, "py"), (62.0, "birth")]
-            .into_iter()
-            .enumerate()
-        {
-            let mut note = Note::new(Time(beat.flicks() * index as i64), beat, pitch, 0.8);
-            note.lyric = Some(lyric.to_owned());
-            notes.insert(note);
-        }
-        assert_eq!(notes.lyrics(), "Hap py birth");
-        assert_eq!(notes.at(Time::from_seconds(0.75)).count(), 1);
-        assert!((notes.notes()[0].frequency() - 261.625_565).abs() < 1e-3);
-        let mut out = Writer::new();
-        ComponentType::encode(&notes, &mut out);
-        let bytes = out.into_bytes();
-        assert_eq!(Notes::decode(1, &mut Reader::new(&bytes)).unwrap(), notes);
-    }
 }

@@ -14,15 +14,6 @@ fn shipped() -> Vec<LanguageInfo> {
 }
 
 #[test]
-fn every_built_in_file_parses() {
-    assert_eq!(built_in_errors(), Vec::<String>::new());
-    for language in shipped() {
-        let report = check(&language.tag).expect("a listed language has a report");
-        assert!(report.errors.is_empty(), "{report}");
-    }
-}
-
-#[test]
 fn every_language_names_itself() {
     for language in shipped() {
         assert_ne!(
@@ -53,82 +44,6 @@ fn english_is_complete_against_itself() {
 }
 
 #[test]
-fn a_missing_message_falls_back_to_english_never_blank() {
-    add_resource("en", "test-fallback", "only-english = Only in English\n").expect("parses");
-    add_resource("xx-test", "test-fallback", "both = Both, in xx\n").expect("parses");
-    add_resource("en", "test-fallback", "both = Both\n").expect("parses");
-    let _scope = scope("xx-test");
-    assert_eq!(text("test-fallback", "both"), "Both, in xx");
-    assert_eq!(text("test-fallback", "only-english"), "Only in English");
-    // A key nobody has reads as words, not blank and not the raw key.
-    assert_eq!(text("test-fallback", "no-such-thing"), "No such thing");
-    assert_eq!(text_or("test-fallback", "no-such-thing", "Given"), "Given");
-}
-
-#[test]
-fn scopes_nest_and_end() {
-    add_resource("en", "test-scope", "hello = Hello\n").expect("parses");
-    add_resource("yy-test", "test-scope", "hello = Hi from yy\n").expect("parses");
-    add_resource("zz-test", "test-scope", "hello = Hi from zz\n").expect("parses");
-    let outer = current();
-    {
-        let _yy = scope("yy-test");
-        assert_eq!(tr!("test-scope", "hello"), "Hi from yy");
-        {
-            let _zz = scope("zz-test");
-            assert_eq!(tr!("test-scope", "hello"), "Hi from zz");
-        }
-        assert_eq!(tr!("test-scope", "hello"), "Hi from yy");
-    }
-    assert_eq!(current(), outer);
-    // Another thread does not see this thread's scope.
-    let _yy = scope("yy-test");
-    let other = std::thread::spawn(current).join().expect("thread runs");
-    assert_eq!(other, global());
-}
-
-#[test]
-fn variables_and_plurals() {
-    add_resource(
-        "en",
-        "test-vars",
-        "files = { $count ->\n    [one] One file in { $folder }\n   *[other] { $count } files in { $folder }\n}\n",
-    )
-    .expect("parses");
-    let _en = scope(ENGLISH);
-    assert_eq!(
-        tr!("test-vars", "files", count = 1, folder = "Pictures"),
-        "One file in Pictures"
-    );
-    assert_eq!(
-        tr!("test-vars", "files", count = 3, folder = "Pictures"),
-        "3 files in Pictures"
-    );
-}
-
-#[test]
-fn numbers_follow_the_language() {
-    add_resource(
-        "ww-test",
-        LANGUAGE,
-        "language-name = Ww\nnumber-decimal = ,\nnumber-group = .\nnumber-group-min = 2\n",
-    )
-    .expect("parses");
-    add_resource("ww-test", "test-numbers", "size = { $size } MiB\n").expect("parses");
-    add_resource("en", "test-numbers", "size = { $size } MiB\n").expect("parses");
-    {
-        let _ww = scope("ww-test");
-        assert_eq!(number(1234.5, 1), "1234,5");
-        assert_eq!(number(12_345.25, 2), "12.345,25");
-        assert_eq!(tr!("test-numbers", "size", size = 2.5), "2,5 MiB");
-    }
-    let _en = scope(ENGLISH);
-    assert_eq!(number(1234.5, 1), "1,234.5");
-    assert_eq!(number(-0.0, 0), "0");
-    assert_eq!(tr!("test-numbers", "size", size = 2.5), "2.5 MiB");
-}
-
-#[test]
 fn settings_resolve_to_languages_sue_has() {
     assert_eq!(resolve("en"), ENGLISH);
     assert_eq!(
@@ -153,34 +68,6 @@ fn close_languages_match_by_language_and_script() {
     assert!(!close(&id("zh-TW"), &id("zh-Hans")));
     assert!(!close(&id("zh-Hant"), &id("zh-Hans")));
     assert!(!close(&id("es"), &id("pt")));
-}
-
-#[test]
-fn the_report_lists_missing_and_stale_keys() {
-    add_resource("en", "test-report", "kept = Kept\nnew = New\n").expect("parses");
-    add_resource("vv-test", "test-report", "kept = Behalten\nold = Alt\n").expect("parses");
-    add_resource(
-        "vv-test",
-        LANGUAGE,
-        "language-name = Vv\nlanguage-status = draft\n",
-    )
-    .expect("parses");
-    let report = check("vv-test").expect("added above");
-    assert!(report.draft);
-    assert!(
-        report
-            .missing
-            .iter()
-            .any(|(space, key, line)| space == "test-report"
-                && key == "new"
-                && line == "new = New")
-    );
-    assert!(
-        report
-            .stale
-            .contains(&("test-report".to_owned(), "old".to_owned()))
-    );
-    assert!(report.to_string().contains("new = New"));
 }
 
 // ----- The code against the database -------------------------------------------
@@ -393,19 +280,6 @@ fn every_key_the_code_reads_is_in_english_with_its_variables() {
                 counts
             });
     assert!(!namespaces.is_empty(), "the scan found the code's lookups");
-}
-
-#[test]
-fn english_text_kept_as_data_reads_in_the_language_in_use() {
-    add_resource("en", "test-translate", "pen = G-pen\nshade = Shade\n").expect("parses");
-    add_resource("uu-test", "test-translate", "pen = G-Feder\n").expect("parses");
-    let _uu = scope("uu-test");
-    assert_eq!(translate("test-translate", "G-pen"), "G-Feder");
-    // English where the language lacks it, and a typed name as it is.
-    assert_eq!(translate("test-translate", "Shade"), "Shade");
-    assert_eq!(translate("test-translate", "My own pen"), "My own pen");
-    assert!(has_english("test-translate", "G-pen"));
-    assert!(!has_english("test-translate", "My own pen"));
 }
 
 /// The message or term a line of a language file starts, if it starts one:

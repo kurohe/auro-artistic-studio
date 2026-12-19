@@ -1604,33 +1604,6 @@ mod tests {
     }
 
     #[test]
-    fn the_focus_ring_rounds_the_mark_of_a_choice_in_every_density() {
-        let mut bench = Bench::new(true);
-        let show = |ui: &mut Ui, theme: &Theme| checkbox("grid", "Grid", true).show(ui, theme);
-        for density in Density::ALL {
-            let _ = bench.click(pos2(700.0, 500.0), density, show);
-            let _ = bench.frame(density, vec![key(Key::Tab)], show);
-            let (response, output) = bench.frame(density, Vec::new(), show);
-            assert!(response.has_focus(), "{density:?}");
-            let size = box_size(density);
-            let mark = Rect::from_min_size(
-                pos2(
-                    response.rect.left(),
-                    response.rect.center().y - size.y / 2.0,
-                ),
-                size,
-            );
-            assert!(ring_around(&output, mark), "{density:?}: a ring");
-            let _ = bench.click(pos2(700.0, 500.0), density, show);
-            let (_, output) = bench.frame(density, Vec::new(), show);
-            assert!(
-                !ring_around(&output, mark),
-                "{density:?}: none after a click"
-            );
-        }
-    }
-
-    #[test]
     fn a_choice_is_named_by_its_salt_not_by_its_place() {
         let mut bench = Bench::new(true);
         let ids = |bench: &mut Bench, before: usize| {

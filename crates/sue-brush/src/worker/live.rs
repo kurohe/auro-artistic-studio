@@ -175,18 +175,6 @@ impl LiveView {
         std::mem::take(&mut shown.fresh).into_iter().collect()
     }
 
-    /// `true` when the view shows laid pixels (a stroke with paint
-    /// behaviours), not coverage and one ink.
-    #[must_use]
-    pub fn shows_pixels(&self) -> bool {
-        !self
-            .shown
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pixels
-            .is_empty()
-    }
-
     /// The laid pixel shown at layer pixel `(x, y)`, straight RGBA8, or
     /// `None` where the view shows no laid pixels.
     #[must_use]
@@ -201,15 +189,6 @@ impl LiveView {
             let i = (((y - oy) * TILE + (x - ox)) * 4) as usize;
             [tile[i], tile[i + 1], tile[i + 2], tile[i + 3]]
         })
-    }
-
-    /// `true` once [`Self::end`] was called.
-    #[must_use]
-    pub fn is_ended(&self) -> bool {
-        self.shown
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .ended
     }
 
     /// The layer pixels the stroke may cover, or `None` while it covers

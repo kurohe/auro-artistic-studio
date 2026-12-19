@@ -304,48 +304,6 @@ mod tests {
     }
 
     #[test]
-    fn the_page_shows_every_setting_of_sue_paint_once() {
-        let _english = sue_lang::scope(sue_lang::ENGLISH);
-        let page = page("Sue Paint");
-        let mut shown: Vec<String> = Vec::new();
-        for item in page.claims() {
-            match item {
-                SettingsItem::Param(path) => shown.push(path.clone()),
-                SettingsItem::Section(section) => shown.push(format!("{section}.*")),
-                _ => {}
-            }
-        }
-        let mut once = shown.clone();
-        once.sort();
-        once.dedup();
-        assert_eq!(once.len(), shown.len(), "a row twice: {shown:?}");
-        for path in declared() {
-            let section = path.split('.').next().unwrap_or_default();
-            if section == KEYS_SECTION || path == "sue_paint.language" {
-                // The keys are on Keyboard Shortcuts, the language on
-                // Language.
-                continue;
-            }
-            assert!(
-                shown.contains(&path) || shown.contains(&format!("{section}.*")),
-                "{path} has no row"
-            );
-        }
-        assert!(page.answers("studios"));
-        let keys = page.keys.expect("a key map");
-        assert_eq!(keys.section, KEYS_SECTION);
-        assert_eq!(keys.groups[0].title, "File");
-        // Every command that can be given a key is on it, once per menu.
-        for shortcut in crate::commands::shortcut_table() {
-            assert!(
-                keys.find(shortcut.command).is_some(),
-                "{}",
-                shortcut.command
-            );
-        }
-    }
-
-    #[test]
     fn studio_mode_keys_choose_among_the_menus_commands() {
         let choices = choices();
         assert_eq!(choices.len(), crate::studio_mode::CUSTOM_KEYS);

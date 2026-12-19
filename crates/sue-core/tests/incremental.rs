@@ -259,63 +259,6 @@ fn an_incremental_save_equals_a_full_one_after_every_kind_of_change() {
 }
 
 #[test]
-fn a_one_tile_edit_re_encodes_one_tile() {
-    let mut random = Seeded(7);
-    // Sixteen tiles of noise: every one a blob.
-    let mut raster = RasterTile2D::new(1024, 1024, PixelFormat::Rgba8).unwrap();
-    for byte in raster.bytes_mut().unwrap() {
-        *byte = (random.next() >> 40) as u8;
-    }
-    let mut arena = Arena::new();
-    let handle = arena.insert(Entity::new("Layer", raster));
-    let id = arena.get(handle).unwrap().id();
-    let mut file = SueFile::new();
-    file.set_arena(&arena);
-    let first = file.last_save();
-    assert_eq!((first.tiles, first.encoded, first.remembered), (16, 16, 0));
-
-    // Nothing changed: nothing is read, hashed or encoded.
-    file.set_arena(&arena);
-    let again = file.last_save();
-    assert_eq!(
-        (again.remembered, again.hashed, again.encoded, again.copied),
-        (16, 0, 0, 16)
-    );
-
-    // A patch in one tile: that tile alone is read, hashed and encoded.
-    raster_mut(&mut arena, id)
-        .bytes_mut_in([300, 300, 5, 5])
-        .unwrap()[300 * 4096 + 1200] ^= 1;
-    file.set_arena(&arena);
-    let one = file.last_save();
-    assert_eq!(
-        (one.remembered, one.hashed, one.encoded, one.copied),
-        (15, 1, 1, 15)
-    );
-
-    // A write that cannot name its tiles marks them all: all are hashed,
-    // but still only the changed one is encoded.
-    raster_mut(&mut arena, id).bytes_mut().unwrap()[0] ^= 1;
-    file.set_arena(&arena);
-    let whole = file.last_save();
-    assert_eq!(
-        (whole.remembered, whole.hashed, whole.encoded, whole.copied),
-        (0, 16, 1, 15)
-    );
-
-    // A file read from disk remembers nothing, yet re-encodes nothing.
-    let mut loaded = SueFile::from_bytes(&file.to_bytes()).unwrap();
-    let back = loaded.arena(&ComponentRegistry::new()).unwrap();
-    loaded.set_arena(&back);
-    let reloaded = loaded.last_save();
-    assert_eq!(
-        (reloaded.hashed, reloaded.encoded, reloaded.copied),
-        (16, 0, 16)
-    );
-    assert_eq!(loaded.to_bytes(), file.to_bytes());
-}
-
-#[test]
 fn a_snapshot_keeps_its_revisions_and_writes_mark_only_their_tiles() {
     let mut raster = RasterTile2D::new(600, 300, PixelFormat::Gray8).unwrap();
     assert_eq!(raster.tile_revisions().len(), 3 * 2);

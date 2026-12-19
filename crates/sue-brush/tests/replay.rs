@@ -11,6 +11,9 @@
 //! at the stroke sheets; from the release on a change needs a new
 //! engine version (`sue_brush::replay::ENGINE`).
 
+mod common;
+use common::{picture, rgb_png};
+
 use sue_brush::input::{Device, Kind, Pipeline, Sample, Settings};
 use sue_brush::math;
 use sue_brush::paint::wet::RasterBackdrop;
@@ -85,18 +88,7 @@ fn pen(size: f32) -> BrushPreset {
     preset
 }
 
-/// A picture of `size` by rule, with the engine's own math.
-fn picture(size: usize, f: impl Fn(f32, f32) -> f32) -> TipImage {
-    let mut texels = Vec::with_capacity(size * size);
-    for y in 0..size {
-        for x in 0..size {
-            let u = (x as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-            let v = (y as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-            texels.push(f(u, v).clamp(0.0, 1.0));
-        }
-    }
-    TipImage::from_texels(size, size, texels).expect("a picture")
-}
+
 
 /// A ragged blot.
 fn blot() -> TipImage {
@@ -455,67 +447,16 @@ fn the_set() -> (u64, Vec<(&'static str, u64)>) {
         let rows = (sheet.len() / (W as usize * 3)) as u32;
         std::fs::write(
             std::path::Path::new(&dir).join("replay-set.png"),
-            png(&sheet, W, rows),
+            rgb_png(&sheet, W, rows),
         )
         .expect("the sheet is written");
     }
     (all, each)
 }
 
-/// `rgb` as an uncompressed PNG, `width` by `height`.
-fn png(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let mut raw = Vec::with_capacity((width * 3 + 1) as usize * height as usize);
-    for row in rgb.chunks(width as usize * 3) {
-        raw.push(0);
-        raw.extend_from_slice(row);
-    }
-    let mut zlib = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
-    for (i, block) in blocks.iter().enumerate() {
-        zlib.push(u8::from(i + 1 == blocks.len()));
-        let len = block.len() as u16;
-        zlib.extend_from_slice(&len.to_le_bytes());
-        zlib.extend_from_slice(&(!len).to_le_bytes());
-        zlib.extend_from_slice(block);
-    }
-    let (mut a, mut b) = (1_u32, 0_u32);
-    for &byte in &raw {
-        a = (a + u32::from(byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    let mut chunk = |kind: &[u8], data: &[u8]| {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend_from_slice(data);
-        out.extend_from_slice(&body);
-        out.extend_from_slice(&crc(&body).to_be_bytes());
-    };
-    let mut header = Vec::new();
-    header.extend_from_slice(&width.to_be_bytes());
-    header.extend_from_slice(&height.to_be_bytes());
-    header.extend_from_slice(&[8, 2, 0, 0, 0]);
-    chunk(b"IHDR", &header);
-    chunk(b"IDAT", &zlib);
-    chunk(b"IEND", &[]);
-    out
-}
 
-fn crc(bytes: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFF_u32;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
+
+
 
 // ------------------------------------------------------------------- tests
 

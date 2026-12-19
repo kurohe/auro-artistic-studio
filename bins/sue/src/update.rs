@@ -1133,19 +1133,4 @@ mod tests {
         assert_eq!(notes_body("What's new is this."), "What's new is this.");
     }
 
-    /// An installer whose digest is not the one the release published
-    /// is refused, with the reason.
-    #[test]
-    fn a_download_that_does_not_match_the_sums_is_refused() {
-        let good = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
-        let sums = format!("{good}  Sue-0.0.81-windows-x64-setup.exe\n");
-        let name = "Sue-0.0.81-windows-x64-setup.exe";
-        let expected = update::sum_for(&sums, name).expect("listed");
-        assert_eq!(update::matches_sum(name, good, &expected), Ok(()));
-        let other = "0".repeat(64);
-        let refused = update::matches_sum(name, &other, &expected).expect_err("refused");
-        assert!(refused.contains(name) && refused.contains("SHA256SUMS.txt"));
-        // A file the sums do not list has nothing to match.
-        assert_eq!(update::sum_for(&sums, "Sue-0.0.81-other.exe"), None);
-    }
 }

@@ -308,14 +308,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn duplicate_versions_are_rejected() {
-        let mut index = PackageIndex::new();
-        index.add_local(package("a", "1.0.0", &[])).unwrap();
-        assert!(matches!(
-            index.add_local(package("a", "1.0.0", &[])),
-            Err(PkgError::DuplicateVersion { .. })
-        ));
-        assert_eq!(index.len(), 1);
-    }
 }

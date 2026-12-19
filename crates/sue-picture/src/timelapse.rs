@@ -420,20 +420,6 @@ pub fn read_frame(path: &Path) -> Result<RasterTile2D, String> {
     Ok(sue_io::decode_jpeg(&bytes)?.tile)
 }
 
-/// The frames of `dir` read back, each laid over white in the video's
-/// size, and the frames a second ([`Plan`]). The last frame holds a
-/// second.
-///
-/// # Errors
-/// If there are no frames, or one will not read.
-pub fn video_frames(dir: &Path, export: Export) -> Result<(Vec<RasterTile2D>, u32), String> {
-    let plan = Plan::new(&frames(dir), export)?;
-    let out = (0..plan.len())
-        .map(|index| plan.frame(index))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((out, plan.fps))
-}
-
 /// `tile` scaled to fit `size`, centered on white.
 #[must_use]
 pub fn letterbox(tile: &RasterTile2D, size: [u32; 2]) -> RasterTile2D {
@@ -460,71 +446,9 @@ pub fn letterbox(tile: &RasterTile2D, size: [u32; 2]) -> RasterTile2D {
         .unwrap_or_else(|_| tile.clone())
 }
 
-/// The timelapse in `dir` as a Motion JPEG AVI video, and how many frames
-/// it has.
-///
-/// # Errors
-/// As [`video_frames`].
-pub fn export_avi(dir: &Path, export: Export) -> Result<(Vec<u8>, usize), String> {
-    let (frames, fps) = video_frames(dir, export)?;
-    let first = frames.first().ok_or(tr!("no-frames"))?;
-    let mut video = sue_io::MjpegAvi::new(first.width(), first.height(), fps);
-    for frame in &frames {
-        video.push_frame(frame, 85)?;
-    }
-    let count = video.frames();
-    Ok((video.finish(), count))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn frames_are_kept_and_export_as_a_video_of_the_drawing() {
-        let dir = std::env::temp_dir().join(format!("sue-timelapse-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(
-            video_frames(&dir, Export::default()).is_err(),
-            "nothing recorded"
-        );
-        // Three steps of a 64 by 32 picture darkening.
-        for (index, shade) in [255_u8, 160, 60].into_iter().enumerate() {
-            let pixels = [shade, shade, shade, 255].repeat(64 * 32);
-            capture(&dir, index, &pixels, [64, 32]).unwrap();
-        }
-        assert_eq!(frames(&dir).len(), 3);
-        assert_eq!(fit([4000, 2000], 1280), [1280, 640]);
-        // Every frame at 30 a second, the last held a second.
-        let all = Export {
-            side: 32,
-            seconds: None,
-            ..Export::default()
-        };
-        let (video, fps) = video_frames(&dir, all).unwrap();
-        assert_eq!(fps, 30);
-        assert_eq!(video.len(), 3 + 30);
-        assert_eq!((video[0].width(), video[0].height()), (32, 16));
-        assert!(
-            video[0].bytes().unwrap()[0] > video[2].bytes().unwrap()[0],
-            "it darkens"
-        );
-        let (avi, count) = export_avi(&dir, all).unwrap();
-        assert_eq!(&avi[..4], b"RIFF");
-        assert_eq!(count, 33);
-        // Fit to a second: a second long, the three frames held evenly.
-        let (video, fps) = video_frames(
-            &dir,
-            Export {
-                side: 32,
-                seconds: Some(1.0),
-                ..Export::default()
-            },
-        )
-        .unwrap();
-        assert_eq!((fps, video.len()), (FIT_FPS, 10));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn the_video_takes_the_shape_asked_and_fits_the_drawing_on_white() {

@@ -28,8 +28,8 @@ pub const ID: &str = "sue-gallery";
 /// Whether this run lists the gallery (`sue --gallery`).
 static LISTED: AtomicBool = AtomicBool::new(false);
 
-/// Lists the gallery in this run: under Tools in the Hub, and in the
-/// command palette. Called before Sue boots.
+/// Lists the gallery under Tools in this run (`sue --gallery`). Call it
+/// before the Hub is built.
 pub fn list_in_this_run() {
     LISTED.store(true, Ordering::Relaxed);
 }

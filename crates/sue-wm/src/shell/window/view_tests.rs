@@ -178,42 +178,6 @@ fn strip_of(form: FormFactor, views: &[&str]) -> (Rig, HeadlessWindows) {
 }
 
 #[test]
-fn a_view_is_a_tile_of_the_strip_never_a_window_of_its_own() {
-    let (rig, host) = strip_of(FormFactor::Desktop, &["canvas"]);
-    assert!(host.windows().is_empty());
-    let (tile, close) = rig.shell.view_rects(&view_key(&viewer(), "canvas")).unwrap();
-    let page = rig.shell.page_rect();
-    assert!(page.contains_rect(tile), "{tile:?} on {page:?}");
-    assert!(tile.width() < page.width(), "padding at the sides");
-    assert!(tile.top() > page.top(), "and above");
-    assert!(tile.contains_rect(close));
-}
-
-#[test]
-fn tiles_run_down_the_page_with_the_main_interface_first() {
-    let (mut rig, mut host) = strip_of(FormFactor::Desktop, &["a", "b"]);
-    let page = rig.shell.page_rect();
-    let rect = |rig: &Rig, view: &str| rig.shell.view_rects(&view_key(&viewer(), view));
-    // The last opened is in focus: padded in from the page's top, the one
-    // before it above it and out of the page.
-    let (b, _) = rect(&rig, "b").unwrap();
-    assert!(b.top() > page.top() && b.top() < page.top() + 100.0, "{b:?}");
-    assert!(rect(&rig, "a").is_none(), "a is out of the page");
-    // Moving the focus up brings the strip down, tile by tile.
-    rig.shell.focus_view(1);
-    rig.frames(&mut host, 240);
-    let (a, _) = rect(&rig, "a").unwrap();
-    assert!((a.top() - b.top()).abs() < 1.0, "a is where b was");
-    let (b2, _) = rect(&rig, "b").unwrap();
-    assert!(b2.top() >= a.bottom(), "b is under a");
-    // And to the main interface, the first tile.
-    rig.shell.focus_view(0);
-    rig.frames(&mut host, 240);
-    assert!(rect(&rig, "a").is_some_and(|(a, _)| a.top() >= page.bottom() - 40.0));
-    assert_eq!(rig.shell.focus, 0);
-}
-
-#[test]
 fn asking_again_for_an_open_view_moves_the_strip_to_it_without_moving_it() {
     let (mut rig, mut host) = strip_of(FormFactor::Desktop, &["a", "b"]);
     rig.ask(open("a", "A again"));

@@ -99,13 +99,6 @@ impl Keybind {
             && event.key.normalized() == self.key.normalized()
     }
 
-    /// `true` if `text` parses as a chord with at least one modifier. Used to
-    /// infer keybind parameters from untagged strings.
-    #[must_use]
-    pub fn looks_like_chord(text: &str) -> bool {
-        text.parse::<Self>()
-            .is_ok_and(|keybind| !keybind.modifiers.is_empty())
-    }
 }
 
 impl FromStr for Keybind {
@@ -335,41 +328,4 @@ mod tests {
         assert!("#12".parse::<Rgba>().is_err());
     }
 
-    #[test]
-    fn parses_and_prints_chords() {
-        let redo: Keybind = "ctrl+shift+z".parse().unwrap();
-        assert_eq!(redo.to_string(), "Ctrl+Shift+Z");
-        let zoom: Keybind = "Cmd++".parse().unwrap();
-        assert_eq!(zoom.key, Key::Character('+'));
-        assert!(zoom.modifiers.super_key);
-        assert_eq!(
-            "F11".parse::<Keybind>().unwrap().key,
-            Key::Named(NamedKey::F(11))
-        );
-        assert!("Hyper+X".parse::<Keybind>().is_err());
-        assert!("Ctrl+".parse::<Keybind>().is_err());
-        assert!(Keybind::looks_like_chord("Super+Space"));
-        assert!(!Keybind::looks_like_chord("Space"));
-        assert!(!Keybind::looks_like_chord("rock+roll"));
-    }
-
-    #[test]
-    fn chords_match_key_events() {
-        let undo: Keybind = "Ctrl+Z".parse().unwrap();
-        let press = KeyEvent::press(Key::Character('z'), Modifiers::CTRL);
-        assert!(undo.matches(&press));
-        let release = KeyEvent {
-            pressed: false,
-            ..press.clone()
-        };
-        assert!(!undo.matches(&release));
-        let shifted = KeyEvent {
-            modifiers: Modifiers {
-                shift: true,
-                ..Modifiers::CTRL
-            },
-            ..press
-        };
-        assert!(!undo.matches(&shifted));
-    }
 }

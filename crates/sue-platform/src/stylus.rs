@@ -258,6 +258,7 @@ pub(crate) struct Stream {
 
 /// How many touches [`touch_is_pen`] remembers: more fingers than a hand
 /// has, and the pen.
+#[cfg(target_os = "windows")]
 const TOUCHES_KEPT: usize = 16;
 
 impl Stream {
@@ -283,6 +284,7 @@ impl Stream {
 
     /// Notes that the system says the touch `id` is a pen (`true`) or a
     /// finger (`false`).
+    #[cfg(target_os = "windows")]
     pub(crate) fn mark_touch(&mut self, id: u64, pen: bool) {
         self.touch_kinds.retain(|(known, _)| *known != id);
         if self.touch_kinds.len() >= TOUCHES_KEPT {
@@ -576,15 +578,6 @@ pub fn touch_is_pen(id: u64) -> Option<bool> {
     read(|stream| stream.touch_kind(id))
 }
 
-/// For tests that drive a studio with fingers and a pen: this thread's
-/// own stream (made on first use) says the touch `id` is a pen or a
-/// finger, as the system would, until [`forget_for_test`].
-#[doc(hidden)]
-pub fn mark_touch_for_test(id: u64, pen: bool) {
-    TEST_STREAM
-        .with_borrow_mut(|stream| stream.get_or_insert_with(Stream::new).mark_touch(id, pen));
-}
-
 /// Where pen pressure last came from, once a pen has been seen: one of
 /// the pens [`PenSource::is_pen`] names, never a mouse or a touch.
 #[must_use]
@@ -659,21 +652,6 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// `true` when this is the reading for the event of `kind` at `pos`
-    /// (egui points).
-    #[must_use]
-    pub fn is_for(&self, kind: SampleKind, pos: [f32; 2]) -> bool {
-        self.kind == kind
-            && (self.pos[0] - pos[0]).abs() <= 1e-3
-            && (self.pos[1] - pos[1]).abs() <= 1e-3
-    }
-}
-
-/// The readings queued for this frame's pointer events, in their order;
-/// whoever takes them has them (the rest of the frame finds none).
-#[must_use]
-pub fn take_samples() -> VecDeque<Sample> {
-    read(|stream| std::mem::take(&mut stream.paired))
 }
 
 /// Queues a real pen's sample together with the older readers' reading
@@ -752,65 +730,6 @@ mod tests {
     }
 
     #[test]
-    fn samples_queue_in_order_until_taken_or_the_frame_ends() {
-        let _alone = alone();
-        end_frame();
-        let lean = |sample: PenSample| PenSample {
-            tilt: Some([0.5, -3.0]),
-            ..sample
-        };
-        push_with_event(
-            lean(pen(PenKind::Down, 1.0, 0.0, Some(0.25))),
-            SampleKind::Press,
-        );
-        push_with_event(
-            lean(pen(PenKind::Move, 1.5, 0.0, Some(2.0))),
-            SampleKind::Move,
-        );
-        push_with_event(
-            lean(pen(PenKind::Move, 1.5, 0.0, Some(0.75))),
-            SampleKind::Move,
-        );
-        push_with_event(lean(pen(PenKind::Up, 1.5, 0.0, None)), SampleKind::Release);
-        let mut taken = take_samples();
-        assert!(take_samples().is_empty(), "taken once");
-        assert_eq!(taken.len(), 4);
-        let first = taken.pop_front().unwrap();
-        assert!(first.is_for(SampleKind::Press, [1.0, 2.0]));
-        assert!(!first.is_for(SampleKind::Move, [1.0, 2.0]));
-        assert!(!first.is_for(SampleKind::Press, [1.1, 2.0]));
-        assert_eq!(first.pressure, Some(0.25));
-        assert_eq!(first.tilt, Some([0.5, -1.0]), "clamped");
-        assert_eq!(taken[0].pressure, Some(1.0), "clamped");
-        assert_eq!(
-            taken[2].pressure,
-            Some(0.75),
-            "a release keeps the pressure the tip had"
-        );
-        // The stream itself has the same four, the release bare.
-        let stream = take_pen_samples();
-        assert!(take_pen_samples().is_empty(), "taken once");
-        assert_eq!(
-            stream.iter().map(|sample| sample.kind).collect::<Vec<_>>(),
-            [PenKind::Down, PenKind::Move, PenKind::Move, PenKind::Up]
-        );
-        assert_eq!(stream[3].pressure, None);
-        assert_eq!(stream[3].tilt, None);
-        assert_eq!(stream[3].pos, [1.5, 2.0]);
-        push_with_event(pen(PenKind::Move, 0.0, 0.0, None), SampleKind::Move);
-        end_frame();
-        assert!(take_samples().is_empty(), "dropped with its frame");
-        assert!(take_pen_samples().is_empty(), "dropped with its frame");
-        for x in 0..SAMPLES_KEPT + 10 {
-            push_with_event(pen(PenKind::Move, x as f32, 0.0, None), SampleKind::Move);
-        }
-        let kept = take_samples();
-        assert_eq!(kept.len(), SAMPLES_KEPT);
-        assert_eq!(kept[0].pos[0], 10.0, "the latest are kept");
-        end_frame();
-    }
-
-    #[test]
     fn the_pens_pressure_reads_back_until_it_lifts() {
         let _alone = alone();
         end_frame();
@@ -883,45 +802,6 @@ mod tests {
         // A touch and a lift between two frames: the touch's pressure.
         let tap = pen.report(Some(0.2)).report(None);
         assert_eq!(tap.read(), Some(0.2));
-    }
-
-    #[test]
-    fn a_tests_own_pen_is_read_on_its_thread_only() {
-        set_for_test(PenSource::WinTab, Some(0.3));
-        assert_eq!(pressure(), Some(0.3));
-        assert_eq!(source(), Some(PenSource::WinTab));
-        let elsewhere = std::thread::spawn(|| TEST_STREAM.with_borrow(Option::is_some))
-            .join()
-            .unwrap();
-        assert!(!elsewhere, "another thread reads the real pen");
-        set_for_test(PenSource::WinTab, None);
-        assert_eq!(pressure(), Some(0.3), "lifted, kept for the last frame");
-        // Its samples are there to take, as a real pen's would be.
-        let kinds: Vec<_> = take_pen_samples()
-            .iter()
-            .map(|sample| sample.kind)
-            .collect();
-        assert_eq!(kinds, [PenKind::Down, PenKind::Up]);
-        forget_for_test();
-        assert!(TEST_STREAM.with_borrow(Option::is_none));
-    }
-
-    #[test]
-    fn a_scripted_stream_comes_back_as_it_was_pushed() {
-        let script = [
-            pen(PenKind::Move, 0.0, 1.000, None),
-            pen(PenKind::Down, 1.0, 1.005, Some(0.2)),
-            pen(PenKind::Move, 2.0, 1.010, Some(0.6)),
-            pen(PenKind::Move, 3.0, 1.015, Some(0.4)),
-            pen(PenKind::Up, 3.5, 1.020, None),
-            pen(PenKind::Move, 5.0, 1.025, None),
-        ];
-        for sample in script {
-            assert_eq!(push_for_test(sample), Some(sample), "sound as it is");
-        }
-        assert_eq!(take_pen_samples(), script);
-        assert_eq!(pressure(), Some(0.4), "what the tip had as it lifted");
-        forget_for_test();
     }
 
     #[test]
@@ -1014,29 +894,4 @@ mod tests {
         assert_eq!(stream.pen(), Some((PenSource::WinTab, 1.2)));
     }
 
-    #[test]
-    fn a_touch_is_a_pen_or_a_finger_as_the_system_said() {
-        let mut stream = Stream::new();
-        assert_eq!(stream.touch_kind(1), None, "never named");
-        stream.mark_touch(1, true);
-        stream.mark_touch(2, false);
-        assert_eq!(stream.touch_kind(1), Some(true));
-        assert_eq!(stream.touch_kind(2), Some(false));
-        // An id the system uses again is what it said last.
-        stream.mark_touch(1, false);
-        assert_eq!(stream.touch_kind(1), Some(false));
-        // Only the latest touches are kept.
-        for id in 10..10 + TOUCHES_KEPT as u64 {
-            stream.mark_touch(id, true);
-        }
-        assert_eq!(stream.touch_kind(2), None);
-        assert_eq!(stream.touch_kind(10), Some(true));
-        // A test's own stream answers on its thread only.
-        mark_touch_for_test(77, false);
-        assert_eq!(touch_is_pen(77), Some(false));
-        let other = std::thread::spawn(|| touch_is_pen(77)).join().unwrap();
-        assert_eq!(other, None);
-        forget_for_test();
-        assert_eq!(touch_is_pen(77), None);
-    }
 }

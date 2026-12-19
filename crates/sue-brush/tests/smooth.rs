@@ -8,6 +8,9 @@
 //! a clean taper (or a clean round end where the brush has none): never
 //! cut off, never hooked, never wider than the body.
 
+mod common;
+use common::{largest_turn, pen};
+
 use sue_brush::input::{Device, Kind, Pipeline, Sample, Settings, StrokePoint};
 use sue_model::BrushPreset;
 use sue_model::brush::{Binding, BrushRegistry, Taper, TaperMode, input, param};
@@ -15,38 +18,13 @@ use sue_model::brush::{Binding, BrushRegistry, Taper, TaperMode, input, param};
 const CENTRE: [f32; 2] = [400.0, 400.0];
 const RADIUS: f32 = 160.0;
 
-fn pen(size: f32, level: u32) -> BrushPreset {
-    let mut preset = BrushPreset::new("Test pen");
-    preset.set(param::SIZE, size);
-    preset
-        .dynamics
-        .push(Binding::new(param::SIZE, input::PRESSURE).range(0.15, 1.0));
-    preset.input.stabilization = level;
-    preset
-}
+
 
 fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// The largest turn between consecutive steps of at least a tenth of a
-/// pixel, in degrees, over `points`.
-fn largest_turn(points: &[StrokePoint]) -> f32 {
-    let steps: Vec<[f32; 2]> = points
-        .windows(2)
-        .map(|w| [w[1].pos[0] - w[0].pos[0], w[1].pos[1] - w[0].pos[1]])
-        .filter(|d| d[0].hypot(d[1]) >= 0.1)
-        .collect();
-    steps
-        .windows(2)
-        .map(|w| {
-            let (a, b) = (w[0], w[1]);
-            let cross = a[0] * b[1] - a[1] * b[0];
-            let dot = a[0] * b[0] + a[1] * b[1];
-            cross.atan2(dot).abs().to_degrees()
-        })
-        .fold(0.0, f32::max)
-}
+
 
 /// The largest turn over any stretch of `span` pixels of arc: a corner
 /// shows as a large turn over a short stretch even when it is made of

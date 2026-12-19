@@ -13,7 +13,7 @@ use std::ops::RangeInclusive;
 
 use egui::{
     CursorIcon, EventFilter, Id, Key, Modifiers, Rangef, Rect, Response, Role, Sense, Stroke, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
+    WidgetInfo,
 };
 
 use super::focus::focus_visible;
@@ -286,72 +286,6 @@ impl<'a> Splitter<'a> {
         }
     }
 
-    /// Splits the room `ui` has left in two panes with this splitter
-    /// between them, and draws them: `first` before the line (left or
-    /// above), `second` after it. `size` is the pane the splitter sizes;
-    /// it is kept so that the other pane keeps at least the least of the
-    /// range too.
-    pub fn panes<R1, R2>(
-        self,
-        ui: &mut Ui,
-        theme: &Theme,
-        size: &mut f32,
-        first: impl FnOnce(&mut Ui) -> R1,
-        second: impl FnOnce(&mut Ui) -> R2,
-    ) -> (Response, R1, R2) {
-        let room = ui.available_rect_before_wrap();
-        let length = match self.axis {
-            SplitAxis::Columns => room.width(),
-            SplitAxis::Rows => room.height(),
-        };
-        let least = *self.range.start();
-        let most = self.range.end().min(length - least).max(least);
-        let splitter = self.range(least..=most);
-        *size = splitter.clamp(*size);
-        let lead = if splitter.after {
-            length - *size
-        } else {
-            *size
-        };
-        let line = match splitter.axis {
-            SplitAxis::Columns => room.left() + lead,
-            SplitAxis::Rows => room.top() + lead,
-        };
-        let (one, two) = match splitter.axis {
-            SplitAxis::Columns => (
-                Rect::from_min_max(room.min, pos2(line, room.bottom())),
-                Rect::from_min_max(pos2(line, room.top()), room.max),
-            ),
-            SplitAxis::Rows => (
-                Rect::from_min_max(room.min, pos2(room.right(), line)),
-                Rect::from_min_max(pos2(room.left(), line), room.max),
-            ),
-        };
-        let half = theme.border_width.max(1.0) / 2.0;
-        let pane = |ui: &mut Ui, rect: Rect, salt: &str| {
-            let rect = match splitter.axis {
-                SplitAxis::Columns => rect.shrink2(vec2(half, 0.0)),
-                SplitAxis::Rows => rect.shrink2(vec2(0.0, half)),
-            };
-            ui.new_child(
-                UiBuilder::new()
-                    .id_salt(splitter.id.with(salt))
-                    .max_rect(rect)
-                    .layout(*ui.layout()),
-            )
-        };
-        let mut left = pane(ui, one, "sue-first");
-        let r1 = first(&mut left);
-        let mut right = pane(ui, two, "sue-second");
-        let r2 = second(&mut right);
-        let span = match splitter.axis {
-            SplitAxis::Columns => room.y_range(),
-            SplitAxis::Rows => room.x_range(),
-        };
-        let response = splitter.show(ui, theme, line, span, size);
-        ui.advance_cursor_after_rect(room);
-        (response, r1, r2)
-    }
 }
 
 /// A splitter between two columns; see [`Splitter`].
@@ -501,20 +435,4 @@ mod tests {
         assert_eq!(rows.cursor(300.0, -1.0), CursorIcon::ResizeSouth);
     }
 
-    #[test]
-    fn panes_share_the_room_and_leave_the_other_its_least() {
-        let mut run = Run::new();
-        let mut size = 5000.0;
-        let (one, two) = run
-            .frame(Vec::new(), |ui, theme| {
-                let (_, one, two) = Splitter::columns("panes")
-                    .range(120.0..=f32::INFINITY)
-                    .panes(ui, theme, &mut size, |ui| ui.max_rect(), |ui| ui.max_rect());
-                (one, two)
-            })
-            .0;
-        assert!(two.width() >= 119.0, "{two:?}");
-        assert!((one.right() - two.left()).abs() <= 1.0);
-        assert!((size - (one.width() + 0.5)).abs() <= 1.0, "{size} {one:?}");
-    }
 }

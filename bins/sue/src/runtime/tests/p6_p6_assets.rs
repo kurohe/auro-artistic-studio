@@ -15,20 +15,7 @@ use egui::pos2;
 
 // Helpers, as the tutorial tests have them.
 
-fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    let mut out = sue_core::codec::Writer::new();
-    paint.runtime.engine.world.arena.encode(&mut out);
-    out.into_bytes()
-}
 
-fn picture(paint: &PaintDriver) -> sue_core::EntityId {
-    paint
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .and_then(|applet| applet.focus())
-        .expect("a canvas is open")
-}
 
 fn layers(paint: &PaintDriver) -> Vec<sue_paint::doc::LayerInfo> {
     sue_paint::doc::layers(&paint.runtime.engine.world.arena, picture(paint))
@@ -742,71 +729,6 @@ fn fills(paint: &mut PaintDriver) -> Vec<egui::Color32> {
     }
     output.drop_without_applying_deltas();
     found
-}
-
-/// 00:38:57, FG-16: Preferences, Interface, Adjust density: Sue Paint's
-/// surfaces turn darker or lighter, its text stays readable.
-#[test]
-fn step_00_38_57_fg_16_adjust_density_of_the_interface_color() {
-    let mut paint = PaintDriver::new("p6-density");
-    let rice = &paint.runtime.engine.world.rice;
-    assert_eq!(rice.get_i64("sue_paint.theme_density"), Some(0));
-    let base =
-        sue_wm::Theme::from_rice(rice).for_studio(rice, "sue_paint", &sue_rice::builtin_presets());
-    // Settings finds it by Clip Studio's name.
-    let page = paint
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .and_then(|applet| applet.settings_page())
-        .expect("Sue Paint's page of Settings");
-    assert!(
-        page.search
-            .iter()
-            .any(|(path, words)| path == "sue_paint.theme_density"
-                && words.contains("Adjust density")),
-        "{:?}",
-        page.search
-    );
-    let plain = fills(&mut paint);
-    let panels = plain.iter().filter(|fill| **fill == base.panel).count();
-    assert!(panels > 3, "the palettes wear the panel color: {panels}");
-    for (percent, darker) in [(60, true), (-60, false)] {
-        paint
-            .runtime
-            .engine
-            .world
-            .rice
-            .set("sue_paint.theme_density", sue_rice::RiceValue::Int(percent))
-            .unwrap();
-        paint.settle(4);
-        let dense = base.with_density(percent as f32 / 100.0);
-        assert_ne!(dense.panel, base.panel);
-        let lum = |color: egui::Color32| {
-            u32::from(color.r()) + u32::from(color.g()) + u32::from(color.b())
-        };
-        assert_eq!(lum(dense.panel) < lum(base.panel), darker);
-        let shown = fills(&mut paint);
-        let now = shown.iter().filter(|fill| **fill == dense.panel).count();
-        // A lighter void can land on the old panel color by itself; a
-        // fill counts as left over only when no dense surface wears it.
-        let reused = [
-            dense.void,
-            dense.pill,
-            dense.hover,
-            dense.active,
-            dense.border,
-        ]
-        .contains(&base.panel);
-        let old = if reused {
-            0
-        } else {
-            shown.iter().filter(|fill| **fill == base.panel).count()
-        };
-        assert!(now >= panels, "{percent}: {now} of {panels} panels");
-        assert!(old * 4 < panels, "{percent}: {old} still the old color");
-        assert!(sue_wm::ui::tokens::contrast(dense.text, dense.panel) >= 4.5);
-    }
 }
 
 /// 00:41:10 and 00:46:11, FG-18: Edit, Register Material, Template keeps

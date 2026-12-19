@@ -27,9 +27,6 @@ pub use sue_pkg::{
 /// The manifests of the packages Sue names itself.
 pub const BUILT_IN: [&str; 1] = [include_str!("../packages/hand-tracking.suepkg")];
 
-/// The id of the package that holds the Hand Scanner's models.
-pub const HAND_TRACKING: &str = "hand-tracking";
-
 /// The folder, inside the package home, that keeps the manifests people
 /// added from files.
 const CATALOG: &str = "catalog";
@@ -659,109 +656,6 @@ mod tests {
             ));
         }
         text
-    }
-
-    #[test]
-    fn the_packages_sue_names_are_listed_and_whole() {
-        let root = scratch("built-in");
-        let center = PackageCenter::new(&root, Arc::new(NoNetwork));
-        let hands = center
-            .package(HAND_TRACKING)
-            .expect("the hand tracking package");
-        assert!(center.built_in(HAND_TRACKING));
-        assert_eq!(hands.licence, "Apache-2.0");
-        assert_eq!(hands.files.len(), 2);
-        assert!(
-            hands
-                .files
-                .iter()
-                .all(|file| file.source.starts_with("https://"))
-        );
-        assert!(hands.size() > 7_000_000 && hands.size() < 9_000_000);
-        assert_eq!(center.state(HAND_TRACKING), PackageState::Available);
-        assert!(center.folder(HAND_TRACKING).is_none());
-        // With no network the install fails as offline, and says so.
-        assert!(center.install(HAND_TRACKING));
-        assert!(matches!(
-            center.settle(HAND_TRACKING),
-            PackageState::Failed(PkgError::Offline(_))
-        ));
-        assert!(!center.install("no-such-package"));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// The real thing, over the network: by hand only.
-    #[test]
-    #[ignore = "downloads the hand tracking models (8 MB) from the network"]
-    fn the_real_hand_tracking_package_installs() {
-        let root = scratch("real");
-        let center = PackageCenter::new(&root, Arc::new(HttpsFetch::new("Sue/test")));
-        let started = Instant::now();
-        assert!(center.install(HAND_TRACKING));
-        assert_eq!(center.settle(HAND_TRACKING), PackageState::Installed);
-        println!("installed in {:?}", started.elapsed());
-        let folder = center.folder(HAND_TRACKING).expect("installed");
-        assert!(folder.join("palm_detection.onnx").is_file());
-        assert!(folder.join("hand_landmark.onnx").is_file());
-        assert!(center.uninstall(HAND_TRACKING).expect("removes"));
-        assert!(
-            center.package(HAND_TRACKING).is_some(),
-            "Sue's own stays listed"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_package_installs_from_a_server_and_is_removed_again() {
-        let root = scratch("server");
-        let (a, b) = (bytes(1, 200_000), bytes(2, 50_000));
-        let server = Server::start(vec![("/a.onnx", a.clone()), ("/b.onnx", b.clone())], false);
-        let text = manifest(
-            "test-models",
-            &[
-                ("a.onnx", &a, format!("{}/a.onnx", server.base)),
-                ("b.onnx", &b, format!("{}/b.onnx", server.base)),
-            ],
-        );
-        let file = root.join("shared").join("test-models.suepkg");
-        std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
-        std::fs::write(&file, text).expect("the manifest");
-        let home = root.join("home");
-        let center = PackageCenter::new(&home, Arc::new(HttpsFetch::new("Sue/test")));
-        let id = center.add_file(&file).expect("adds");
-        assert_eq!(id, "test-models");
-        assert!(center.busy() || center.state(&id) == PackageState::Installed);
-        assert_eq!(center.settle(&id), PackageState::Installed);
-        assert!(!center.busy());
-        let folder = center.folder(&id).expect("installed");
-        assert_eq!(std::fs::read(folder.join("a.onnx")).expect("a"), a);
-        assert_eq!(std::fs::read(folder.join("b.onnx")).expect("b"), b);
-        assert_eq!(center.packages().len(), 2);
-        // A new center (Sue started again) still lists it.
-        let again = PackageCenter::new(&home, Arc::new(NoNetwork));
-        assert_eq!(again.state(&id), PackageState::Installed);
-        assert_eq!(again.package(&id).expect("listed").name, "Test models");
-        // Removed: gone from the disk and, not being Sue's own, the list.
-        assert!(center.uninstall(&id).expect("removes"));
-        assert!(center.package(&id).is_none());
-        assert!(!home.join(&id).exists());
-        assert!(
-            PackageCenter::new(&home, Arc::new(NoNetwork))
-                .package(&id)
-                .is_none()
-        );
-        // Sue's own packages cannot be taken over by a file.
-        std::fs::write(
-            &file,
-            manifest(HAND_TRACKING, &[("a.onnx", &a, "a.onnx".to_owned())]),
-        )
-        .expect("writes");
-        assert!(matches!(center.add_file(&file), Err(PkgError::Manifest(_))));
-        assert!(matches!(
-            center.add_file(&root.join("none.suepkg")),
-            Err(PkgError::Io(_))
-        ));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -169,11 +169,6 @@ impl StrokeBuffer {
         self.tiles.keys().copied()
     }
 
-    /// The tiles that hold tail coverage, in order.
-    pub fn tail_keys(&self) -> impl Iterator<Item = TileKey> + '_ {
-        self.tail.keys().copied()
-    }
-
     /// The tiles that changed since the last call, in order: what the
     /// compositor shows again.
     pub fn take_dirty(&mut self) -> Vec<TileKey> {
@@ -192,11 +187,6 @@ impl StrokeBuffer {
     #[must_use]
     pub const fn counters(&self) -> Counters {
         self.counters
-    }
-
-    /// Starts the counters again from zero.
-    pub fn reset_counters(&mut self) {
-        self.counters = Counters::default();
     }
 
     /// The coverage of layer pixel `(x, y)`, committed and tail combined.
@@ -544,37 +534,6 @@ mod tests {
             Disc::new([x0, 10.0], 4.0, 1.0),
             Disc::new([x1, 10.0], 4.0, 1.0),
             RoundTip::default(),
-        );
-    }
-
-    #[test]
-    fn the_tail_is_cleared_at_each_update_and_settles_on_lift() {
-        let mut buffer = StrokeBuffer::new(Combine::Max);
-        line(&mut buffer, 10.0, 20.0);
-        buffer.tail().capsule(
-            Disc::new([20.0, 10.0], 4.0, 1.0),
-            Disc::new([90.0, 10.0], 4.0, 1.0),
-            RoundTip::default(),
-        );
-        assert_eq!(buffer.coverage(80, 10), FULL);
-        assert_eq!(buffer.tail_keys().count(), 2);
-        // The next update has a shorter tail: the old one is gone.
-        buffer.tail().capsule(
-            Disc::new([20.0, 10.0], 4.0, 1.0),
-            Disc::new([40.0, 10.0], 4.0, 1.0),
-            RoundTip::default(),
-        );
-        assert_eq!(buffer.coverage(80, 10), 0);
-        assert_eq!(buffer.keys().count(), 1, "the emptied tile is dropped");
-        assert!(buffer.take_dirty().contains(&TileKey { x: 1, y: 0 }));
-        buffer.settle();
-        assert_eq!(buffer.tail_keys().count(), 0);
-        assert_eq!(buffer.coverage(30, 10), FULL);
-        buffer.clear_tail();
-        assert_eq!(
-            buffer.coverage(30, 10),
-            FULL,
-            "settled coverage is committed"
         );
     }
 

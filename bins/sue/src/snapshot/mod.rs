@@ -505,33 +505,34 @@ pub fn cli(dir: &str, options: &[&str]) -> ExitCode {
     }
 }
 
-/// Reads what follows the two folders of `--snapshot-compare`: any
-/// number of `--changed <scene>`.
-fn changed_scenes(args: &[&str]) -> Result<Vec<String>, String> {
-    args.chunks(2)
-        .map(|pair| match pair {
-            ["--changed", scene] => Ok((*scene).to_owned()),
-            _ => Err(
-                "after the two folders --snapshot-compare takes only --changed <scene>".to_owned(),
-            ),
-        })
-        .collect()
-}
-
-/// Runs `sue --snapshot-compare <before> <after> [--changed <scene>]...`:
-/// prints how each scene of the second folder stands against the first.
-/// Fails (exit code 1) when a scene differs that no `--changed` names;
-/// exit code 2 means the comparison could not be made.
+/// Runs `sue --snapshot-compare <before> <after> [--changed <scene>]...`.
+/// Exits 1 when a scene differs that no `--changed` names.
 #[must_use]
 pub fn compare_cli(args: &[&str]) -> ExitCode {
-    let [before, after, rest @ ..] = args else {
-        eprintln!("sue: --snapshot-compare needs two folders");
-        return ExitCode::from(2);
+    let mut folders = Vec::new();
+    let mut changed = Vec::new();
+    let mut rest = args.iter();
+    while let Some(&arg) = rest.next() {
+        if arg == "--changed" {
+            match rest.next() {
+                Some(scene) => changed.push((*scene).to_owned()),
+                None => {
+                    eprintln!("sue: --changed needs a scene name");
+                    return ExitCode::from(2);
+                }
+            }
+        } else {
+            folders.push(arg);
+        }
+    }
+    let (before, after) = match folders.as_slice() {
+        [before, after] => (Path::new(before), Path::new(after)),
+        _ => {
+            eprintln!("sue: --snapshot-compare needs two folders: <before> <after>");
+            return ExitCode::from(2);
+        }
     };
-    let scenes = changed_scenes(rest).and_then(|changed| {
-        compare::compare_folders(Path::new(before), Path::new(after), &changed)
-    });
-    match scenes {
+    match compare::compare_folders(before, after, &changed) {
         Ok(scenes) => {
             print!("{}", compare::report(&scenes));
             if scenes.iter().any(compare::Scene::unexpected) {
@@ -542,7 +543,7 @@ pub fn compare_cli(args: &[&str]) -> ExitCode {
         }
         Err(error) => {
             eprintln!("sue: {error}");
-            ExitCode::from(2)
+            ExitCode::FAILURE
         }
     }
 }
@@ -569,15 +570,6 @@ fn fresh_profile(dir: &Path, options: &Options) -> Result<PathBuf, String> {
 }
 
 /// Renders the shell's main scenes into `dir` as PNG files and returns
-/// their paths: the plain run, at scale 1.0 with the default theme.
-///
-/// # Errors
-/// GPU, boot or file-system failures.
-pub fn write_snapshots(dir: &Path, width: u32, height: u32) -> Result<Vec<PathBuf>, String> {
-    write_snapshots_with(dir, width, height, &Options::default())
-}
-
-/// Renders the shell's main scenes into `dir` as PNG files and returns
 /// their paths. `width` and `height` are the desktop window's size in
 /// points.
 ///
@@ -590,6 +582,15 @@ pub fn write_snapshots_with(
     options: &Options,
 ) -> Result<Vec<PathBuf>, String> {
     tour_with(dir, width, height, options, scenes::run)
+}
+
+/// Writes the plain run of every scene at `width` by `height` into `dir`
+/// (`sue --snapshot <dir>`).
+///
+/// # Errors
+/// As [`write_snapshots_with`].
+pub fn write_snapshots(dir: &Path, width: u32, height: u32) -> Result<Vec<PathBuf>, String> {
+    write_snapshots_with(dir, width, height, &Options::default())
 }
 
 /// Boots Sue as [`write_snapshots_with`] does and runs `run` on the tour
@@ -721,17 +722,6 @@ mod tests {
         assert_eq!(pixel_size([1440, 900], 1.5), [2160, 1350]);
         assert_eq!(pixel_size([430, 932], 2.0), [860, 1864]);
         assert_eq!(pixel_size([393, 851], 1.5), [590, 1277]);
-    }
-
-    #[test]
-    fn only_changed_follows_the_two_folders() {
-        assert_eq!(changed_scenes(&[]), Ok(Vec::new()));
-        assert_eq!(
-            changed_scenes(&["--changed", "00-hub", "--changed", "20-*"]),
-            Ok(vec!["00-hub".to_owned(), "20-*".to_owned()])
-        );
-        assert!(changed_scenes(&["--changed"]).is_err());
-        assert!(changed_scenes(&["--same", "00-hub"]).is_err());
     }
 
     #[test]

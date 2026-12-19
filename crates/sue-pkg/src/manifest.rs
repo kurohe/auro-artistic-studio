@@ -148,13 +148,6 @@ impl PackageManifest {
         Ok(self)
     }
 
-    /// Marks the payload as a binary delta against `base`.
-    #[must_use]
-    pub fn with_delta_base(mut self, base: ContentHash) -> Self {
-        self.delta_base = Some(base);
-        self
-    }
-
     /// The deterministic, domain-separated bytes that are signed. Dependencies
     /// are sorted, so their declaration order does not matter.
     #[must_use]

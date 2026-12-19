@@ -126,21 +126,6 @@ impl TileCache {
         Some(tile.bytes)
     }
 
-    /// Drops every tile of `layer`, e.g. after the layer was edited. Returns
-    /// how many tiles were dropped.
-    pub fn invalidate_layer(&mut self, layer: u32) -> usize {
-        let keys: Vec<TileKey> = self
-            .tiles
-            .keys()
-            .filter(|key| key.layer == layer)
-            .copied()
-            .collect();
-        for &key in &keys {
-            self.remove(key);
-        }
-        keys.len()
-    }
-
     /// Number of cached tiles.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -225,17 +210,4 @@ mod tests {
         assert_eq!(cache.len(), 1);
     }
 
-    #[test]
-    fn invalidates_whole_layers() {
-        let mut cache = TileCache::new(1024);
-        for x in 0..4 {
-            cache.insert(key(1, x), vec![1; 8]);
-            cache.insert(key(2, x), vec![2; 8]);
-        }
-        assert_eq!(cache.invalidate_layer(1), 4);
-        assert_eq!((cache.len(), cache.used_bytes()), (4, 32));
-        assert!(cache.remove(key(2, 0)).is_some());
-        assert!(!cache.is_empty());
-        assert_eq!(cache.budget_bytes(), 1024);
-    }
 }

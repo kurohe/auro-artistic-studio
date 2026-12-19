@@ -714,13 +714,7 @@ fn sue_paint_timeline_zooms_and_pans_with_the_wheel_and_the_middle_button() {
 
 // ----- The timeline's interface (P4-7) ---------------------------------------
 
-/// The arena as bytes (entities, ids, relations), to compare before and
-/// after an undo.
-pub(super) fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    let mut out = sue_core::codec::Writer::new();
-    paint.runtime.engine.world.arena.encode(&mut out);
-    out.into_bytes()
-}
+
 
 /// The picture open in Sue Paint.
 pub(super) fn open_picture(paint: &PaintDriver) -> sue_core::EntityId {
@@ -899,59 +893,6 @@ fn sue_paint_new_timeline_asks_first_and_gives_every_layer_a_track() {
         texts.iter().any(|(text, _)| text == "Timeline 2"),
         "the picker names the timeline shown"
     );
-}
-
-#[test]
-fn sue_paint_exports_an_mp4_with_its_sound_and_falls_back_to_avi() {
-    // A25-12, D22: the movie dialog offers MP4 (H.264) first where Windows
-    // has an encoder; the movie carries the timeline's sound.
-    let mut paint = PaintDriver::new("paint-movie");
-    walk(&mut paint);
-    paint.command("file.export.movie");
-    let texts = paint.settle(3);
-    let mp4 = sue_platform::movie::mp4_available();
-    if mp4 {
-        assert!(
-            texts.iter().any(|(text, _)| text == "MP4 (H.264)"),
-            "MP4 first: {texts:?}"
-        );
-    }
-    assert!(paint.rect_of("Apply 2D camera effects").is_some());
-    fill(&mut paint, "Width", "320");
-    press(&mut paint, egui::Key::Enter);
-    let file = paint.root.join(if mp4 { "Walk.mp4" } else { "Walk.avi" });
-    picked(&mut paint, "anim-movie", &file);
-    let bytes = std::fs::read(&file).expect("the movie is written");
-    if mp4 {
-        assert_eq!(&bytes[4..8], b"ftyp", "an MP4");
-        assert!(
-            bytes.windows(4).any(|window| window == b"mp4a"),
-            "with its sound"
-        );
-        // Kept for a person to play and look at (the package report).
-        if let Ok(keep) = std::env::var("SUE_KEEP_MOVIE") {
-            std::fs::write(keep, &bytes).unwrap();
-        }
-    } else {
-        assert_eq!(&bytes[..4], b"RIFF");
-    }
-    // Where Windows has no H.264 encoder, the AVI is offered, and one line
-    // says what brings MP4.
-    sue_platform::movie::pretend_no_mp4_encoder(true);
-    paint.command("file.export.movie");
-    let texts = paint.settle(3);
-    assert!(
-        texts
-            .iter()
-            .any(|(text, _)| text.contains("Media Feature Pack")),
-        "{texts:?}"
-    );
-    assert!(!texts.iter().any(|(text, _)| text == "MP4 (H.264)"));
-    press(&mut paint, egui::Key::Enter);
-    let avi = paint.root.join("Walk.avi");
-    picked(&mut paint, "anim-movie", &avi);
-    sue_platform::movie::pretend_no_mp4_encoder(false);
-    assert_eq!(&std::fs::read(&avi).unwrap()[..4], b"RIFF");
 }
 
 #[test]

@@ -736,13 +736,6 @@ pub fn probe(path: &Path) -> Result<MediaInfo, MediaError> {
     }
 }
 
-/// Whether this system can make a Direct3D 11 device with video support
-/// for Media Foundation.
-#[must_use]
-pub fn hardware_present() -> bool {
-    Session::start().is_ok_and(|_session| card().is_some())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,6 +5,9 @@
 //! PNG pictures (the stroke, its centre line, and its width along the
 //! arc), for looking at by eye.
 
+mod common;
+use common::{largest_turn, pen, png};
+
 use sue_brush::input::{Device, Kind, Pipeline, Sample, Settings, StrokePoint};
 use sue_model::BrushPreset;
 use sue_model::brush::{Binding, BrushRegistry, Taper, TaperMode, input, param};
@@ -26,17 +29,7 @@ fn jitter(seed: u64, i: u64) -> f32 {
     ((z >> 40) as f32 / (1_u64 << 24) as f32) * 2.0 - 1.0
 }
 
-/// A pen with the size following pressure, from 15 % at no pressure
-/// (Sue's default pen) to all of `size`.
-fn pen(size: f32, level: u32) -> BrushPreset {
-    let mut preset = BrushPreset::new("Test pen");
-    preset.set(param::SIZE, size);
-    preset
-        .dynamics
-        .push(Binding::new(param::SIZE, input::PRESSURE).range(0.15, 1.0));
-    preset.input.stabilization = level;
-    preset
-}
+
 
 fn with_end_taper(mut preset: BrushPreset, start: f32, end: f32) -> BrushPreset {
     preset.taper = Taper {
@@ -184,24 +177,7 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
-/// The largest turn between consecutive steps of at least a tenth of a
-/// pixel, in degrees.
-fn largest_turn(points: &[StrokePoint]) -> f32 {
-    let steps: Vec<[f32; 2]> = points
-        .windows(2)
-        .map(|w| [w[1].pos[0] - w[0].pos[0], w[1].pos[1] - w[0].pos[1]])
-        .filter(|d| d[0].hypot(d[1]) >= 0.1)
-        .collect();
-    steps
-        .windows(2)
-        .map(|w| {
-            let (a, b) = (w[0], w[1]);
-            let cross = a[0] * b[1] - a[1] * b[0];
-            let dot = a[0] * b[0] + a[1] * b[1];
-            cross.atan2(dot).abs().to_degrees()
-        })
-        .fold(0.0, f32::max)
-}
+
 
 #[test]
 fn a_jittered_circle_and_line_come_out_smooth() {
@@ -848,58 +824,4 @@ fn capsule(coverage: &mut [f32], width: usize, height: usize, a: &StrokePoint, b
     }
 }
 
-/// An RGB picture as a PNG with stored (uncompressed) deflate blocks.
-fn png(width: usize, height: usize, pixels: &[[u8; 3]]) -> Vec<u8> {
-    fn crc(bytes: &[u8]) -> u32 {
-        let mut crc = !0_u32;
-        for byte in bytes {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        out.extend((data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend(data);
-        out.extend(&body);
-        out.extend(crc(&body).to_be_bytes());
-    }
-    let mut raw = Vec::with_capacity(height * (width * 3 + 1));
-    for row in pixels.chunks(width) {
-        raw.push(0);
-        for pixel in row {
-            raw.extend(pixel);
-        }
-    }
-    let mut zlib = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
-    for (i, block) in blocks.iter().enumerate() {
-        zlib.push(u8::from(i + 1 == blocks.len()));
-        let len = block.len() as u16;
-        zlib.extend(len.to_le_bytes());
-        zlib.extend((!len).to_le_bytes());
-        zlib.extend(*block);
-    }
-    let (mut a, mut b) = (1_u32, 0_u32);
-    for byte in &raw {
-        a = (a + u32::from(*byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    zlib.extend(((b << 16) | a).to_be_bytes());
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut header = Vec::new();
-    header.extend((width as u32).to_be_bytes());
-    header.extend((height as u32).to_be_bytes());
-    header.extend([8, 2, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &header);
-    chunk(&mut out, b"IDAT", &zlib);
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
+

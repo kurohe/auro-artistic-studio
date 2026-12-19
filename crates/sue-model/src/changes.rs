@@ -13,10 +13,6 @@ use sue_core::Value;
 
 use crate::text::{TextMarks, kind};
 
-/// A property of a document (or a project of documents) that is `true`
-/// while its changes are recorded (`Bool`).
-pub const TRACK: &str = "sue.track_changes";
-
 /// Who made a change, and when.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Change {
@@ -141,12 +137,6 @@ pub fn reject(text: &str, marks: &TextMarks, range: Range<usize>) -> (String, Te
     settle(text, marks, range, false)
 }
 
-/// `text` as it is with every change accepted.
-#[must_use]
-pub fn accepted(text: &str, marks: &TextMarks) -> (String, TextMarks) {
-    accept(text, marks, 0..text.len())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,20 +163,4 @@ mod tests {
         assert_eq!(found[1].change, Change::new("Ann", "2026-10-30"));
     }
 
-    #[test]
-    fn accepting_keeps_and_rejecting_undoes_each_change() {
-        let (text, marks) = marked();
-        let (kept, kept_marks) = accepted(&text, &marks);
-        assert_eq!(kept, "The big cat\n");
-        assert!(changes(&kept_marks).is_empty());
-        assert!(kept_marks.covers(8..11, kind::BOLD), "{kept_marks:?}");
-        let (undone, undone_marks) = reject(&text, &marks, 0..text.len());
-        assert_eq!(undone, "The old cat\n");
-        assert!(changes(&undone_marks).is_empty());
-        // Only the change the range touches.
-        let (one, one_marks) = accept(&text, &marks, 5..5);
-        assert_eq!(one, "The big cat\n");
-        assert_eq!(changes(&one_marks).len(), 1);
-        assert!(changes(&one_marks)[0].inserted);
-    }
 }

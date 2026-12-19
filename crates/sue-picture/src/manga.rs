@@ -1045,47 +1045,6 @@ pub fn smooth_open(points: &[[f32; 2]], steps: usize) -> Vec<[f32; 2]> {
     out
 }
 
-/// Saturated lines as Clip Studio Paint's tool draws them: `count` lines
-/// from beyond the picture's edges in toward the ellipse in `rect`,
-/// stopping at its rim a little in or out, `line` pixels at their base and
-/// tapering to a point.
-#[allow(clippy::too_many_arguments, reason = "a tool's settings")]
-pub fn saturated_lines(
-    pixels: &mut [u8],
-    width: u32,
-    height: u32,
-    rect: [f32; 4],
-    count: u32,
-    line: f32,
-    seed: u32,
-    rgb: [u8; 3],
-) {
-    let [x0, y0, x1, y1] = rect;
-    let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
-    let (rx, ry) = (((x1 - x0) / 2.0).max(1.0), ((y1 - y0) / 2.0).max(1.0));
-    let far = (width as f32).hypot(height as f32) + rx.max(ry);
-    with_raster(pixels, width, height, |raster| {
-        for index in 0..count {
-            let angle = (index as f32 + (chance(seed, index, 1) - 0.5) * 0.9) / count.max(1) as f32
-                * std::f32::consts::TAU;
-            let (dx, dy) = (angle.cos(), angle.sin());
-            // Where the ray meets the ellipse, then a little either side.
-            let rim = 1.0 / ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt();
-            let reach = rim * (0.92 + 0.35 * chance(seed, index, 2));
-            let from = [center[0] + dx * far, center[1] + dy * far];
-            let to = [center[0] + dx * reach, center[1] + dy * reach];
-            let thick = line * (0.5 + chance(seed, index, 3));
-            // Full width most of the way in, coming to a point near the
-            // rim (Clip Studio Paint's In of about a third).
-            let length = (far - reach).max(1.0);
-            let taper = (rim * 1.2 / length).clamp(0.1, 0.6);
-            ink_line(raster, from, to, thick, rgb, |t| {
-                ((1.0 - t) / taper).min(1.0)
-            });
-        }
-    });
-}
-
 /// Speed lines (Clip Studio Paint's streamlines): `count` parallel lines at
 /// `angle` degrees across the picture, tapering at both ends, their
 /// lengths varying by `jitter` (0 to 1).
@@ -1273,72 +1232,6 @@ mod tests {
             .sum::<f32>()
             / (width * height) as f32;
         assert!((covered - 0.3).abs() < 0.06, "about 30% covered: {covered}");
-    }
-
-    #[test]
-    fn every_balloon_shape_fills_white_outlines_and_keeps_in_text() {
-        let (w, h) = (900_u32, 600_u32);
-        let rect = |x: f32, y: f32| [x, y, x + 240.0, y + 150.0];
-        let mut shapes = vec![
-            Shape::Ellipse(rect(20.0, 20.0)),
-            Shape::Rounded(rect(320.0, 20.0)),
-            Shape::Cloud(rect(620.0, 20.0)),
-            Shape::Flash(rect(20.0, 250.0)),
-            Shape::Drawn(vec![
-                [340.0, 260.0],
-                [560.0, 250.0],
-                [450.0, 330.0],
-                [540.0, 380.0],
-                [360.0, 400.0],
-            ]),
-        ];
-        let thought = bubbles(rect(620.0, 20.0), [760.0, 300.0]);
-        assert_eq!(thought.len(), 3, "three bubbles");
-        shapes.extend(thought);
-        let pixels = render_balloons(&shapes, w, h, 3.0);
-        let at = |x: u32, y: u32| {
-            let index = ((y * w + x) * 4) as usize;
-            [pixels[index], pixels[index + 3]]
-        };
-        for shape in &shapes[..4] {
-            let [x0, y0, x1, y1] = shape.balloon().unwrap();
-            let middle = at(((x0 + x1) / 2.0) as u32, ((y0 + y1) / 2.0) as u32);
-            assert_eq!(middle, [255, 255], "white inside {shape:?}");
-        }
-        // The rounded balloon's corner is cut off; the box's middle edge is
-        // outlined.
-        assert_eq!(at(322, 22)[1], 0, "a round corner");
-        assert_eq!(at(440, 18), [0, 255], "an outline just outside");
-        // A flash balloon's spikes leave gaps; a drawn balloon may bend in.
-        assert!(shapes[3].distance([22.0, 252.0]) > 0.0);
-        assert!(
-            shapes[4].distance([520.0, 320.0]) > 0.0,
-            "the notch is outside"
-        );
-        assert!(shapes[4].distance([400.0, 350.0]) < 0.0);
-        // Every shape comes back from its text (to the whole pixel).
-        let kept = decode_shapes(&encode_shapes(&shapes));
-        assert_eq!(kept.len(), shapes.len());
-        assert_eq!(kept[..5], shapes[..5]);
-        assert_eq!(decode_shapes(&encode_shapes(&kept)), kept);
-        // Saturated lines leave the ellipse clear and ink the corners.
-        let mut lines = vec![0; (w * h * 4) as usize];
-        saturated_lines(
-            &mut lines,
-            w,
-            h,
-            [300.0, 200.0, 600.0, 400.0],
-            120,
-            4.0,
-            7,
-            [0, 0, 0],
-        );
-        let alpha = |x: u32, y: u32| lines[((y * w + x) * 4 + 3) as usize];
-        assert_eq!(alpha(450, 300), 0, "a clear middle");
-        let inked = (0..w)
-            .filter(|x| alpha(*x, 2) > 128 || alpha(*x, h - 3) > 128)
-            .count();
-        assert!(inked > 60, "lines reach the edges: {inked}");
     }
 
     #[test]

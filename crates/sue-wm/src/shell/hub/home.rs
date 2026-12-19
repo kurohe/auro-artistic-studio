@@ -4,10 +4,9 @@
 
 use egui::{Align, Layout, Rect, Ui, UiBuilder, Vec2, vec2};
 
+use super::HubAct;
 use super::kit;
-use super::{HubAct, HubButton};
-use crate::icons::Icon;
-use crate::ui::{Density, Space, TextRole};
+use crate::ui::Space;
 use crate::{ItemState, MenuItem, ShellRequest, ShellView, Theme};
 
 use super::super::{Shell, ShellIo, templates};
@@ -29,6 +28,7 @@ impl Shell {
         full: bool,
         acts: &mut Vec<HubAct>,
     ) {
+        self.sync_addons(ui);
         if !narrow {
             self.board_ui(ui, pane, io, theme, view, full, acts);
             return;
@@ -52,7 +52,18 @@ impl Shell {
                         .layout(Layout::top_down(Align::Min)),
                 );
                 column.spacing_mut().item_spacing = Vec2::splat(gap);
-                self.home_header(&mut column, width, io, theme, narrow, acts);
+                self.start_ui(&mut column, width, io, theme, acts);
+                let windows: Vec<usize> = (0..self.hub.addons.len())
+                    .filter(|i| {
+                        let addon = &self.hub.addons[*i];
+                        addon.place() == crate::AddonPlace::Window
+                    })
+                    .collect();
+                for index in windows {
+                    column.add_space(gap);
+                    kit::heading(&mut column, width, &self.hub.addons[index].title(), None, theme);
+                    self.addon_ui(index, &mut column, io, theme, acts);
+                }
                 column.add_space(gap);
                 // Jump back in: the most recent work, as a feed the page scrolls.
                 kit::heading(&mut column, width, &tr!("hub-jump-back-in"), None, theme);
@@ -71,111 +82,55 @@ impl Shell {
             });
     }
 
-    /// The page's name, then New and Open.
-    fn home_header(
+    /// The Start panel: the add-on that is the Start panel (Welcome, New
+    /// and Open: `addons/welcome.rs`), or else only the buttons other
+    /// add-ons put there.
+    pub(super) fn start_ui(
         &mut self,
         ui: &mut Ui,
-        width: f32,
+        _width: f32,
         io: &mut ShellIo<'_>,
         theme: &Theme,
-        narrow: bool,
         acts: &mut Vec<HubAct>,
     ) {
-        // A phone keeps the small row, with no logo.
-        let height = Density::of(ui)
-            .icon_button()
-            .max(theme.text_size(TextRole::Display) * 1.4);
-        let (row, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
-        Self::welcome_in(ui, row, theme, narrow);
-        let mut buttons = ui.new_child(
-            UiBuilder::new()
-                .max_rect(row)
-                .layout(Layout::right_to_left(Align::Center)),
-        );
-        buttons.spacing_mut().item_spacing.x = theme.space(Space::S4);
-        let open = crate::ui::button("sue-hub-open", &tr!("hub-open"))
-            .icon(Icon::FileOpen)
-            .hint(&tr!("hub-open-hint"))
-            .show(&mut buttons, theme);
-        self.hub.buttons.push((HubButton::Open, open.rect));
-        if open.clicked() {
-            acts.push(HubAct::request(ShellRequest::Command(
-                "file.open".to_owned(),
-            )));
+        if let Some(index) = self
+            .hub
+            .addons
+            .iter()
+            .position(|addon| crate::AddonCx::is_start_panel(&**addon))
+        {
+            self.addon_ui(index, ui, io, theme, acts);
+            return;
         }
-        let new = crate::ui::button("sue-hub-new", &tr!("hub-new"))
-            .primary()
-            .icon(Icon::Plus)
-            .hint(&tr!("hub-new-hint"))
-            .show(&mut buttons, theme);
-        self.hub.buttons.push((HubButton::New, new.rect));
-        // In reading order: New, then Open.
-        self.hub.walk.push(new.clone());
-        self.hub.walk.push(open.clone());
-        self.new_menu_ui(ui, &new, io, theme, acts);
+        self.start_addons_ui(ui, io, theme, acts);
     }
 
-    /// The logo and the name, in `row`. `logo` is the mark's side (none
-    /// on a phone).
-    fn welcome_in(ui: &mut Ui, row: Rect, theme: &Theme, narrow: bool) {
-        ui.painter().text(
-            row.left_center(),
-            egui::Align2::LEFT_CENTER,
-            if narrow {
-                tr!("hub-home")
-            } else {
-                tr!("hub-welcome")
-            },
-            theme.text_font(TextRole::Display),
-            theme.text,
-        );
-    }
-
-    /// The Welcome panel: the name, filling its rect.
-    pub(super) fn welcome_ui(ui: &mut Ui, width: f32, theme: &Theme) {
-        let height = Density::of(ui)
-            .icon_button()
-            .max(theme.text_size(TextRole::Display) * 1.4);
-        let (row, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
-        Self::welcome_in(ui, row, theme, false);
-    }
-
-    /// The New and Open panel: the two buttons, New first.
-    pub(super) fn new_open_ui(
+    /// The add-ons that draw in the Start panel, side by side.
+    fn start_addons_ui(
         &mut self,
         ui: &mut Ui,
         io: &mut ShellIo<'_>,
         theme: &Theme,
         acts: &mut Vec<HubAct>,
     ) {
-        let (new, open) = ui
-            .horizontal(|ui| {
-                let new = crate::ui::button("sue-hub-new", &tr!("hub-new"))
-                    .primary()
-                    .icon(Icon::Plus)
-                    .hint(&tr!("hub-new-hint"))
-                    .show(ui, theme);
-                let open = crate::ui::button("sue-hub-open", &tr!("hub-open"))
-                    .icon(Icon::FileOpen)
-                    .hint(&tr!("hub-open-hint"))
-                    .show(ui, theme);
-                (new, open)
+        let starts: Vec<usize> = (0..self.hub.addons.len())
+            .filter(|index| {
+                let addon = &self.hub.addons[*index];
+                addon.place() == crate::AddonPlace::Start
             })
-            .inner;
-        self.hub.buttons.push((HubButton::New, new.rect));
-        self.hub.buttons.push((HubButton::Open, open.rect));
-        self.hub.walk.push(new.clone());
-        self.hub.walk.push(open.clone());
-        if open.clicked() {
-            acts.push(HubAct::request(ShellRequest::Command(
-                "file.open".to_owned(),
-            )));
+            .collect();
+        if starts.is_empty() {
+            return;
         }
-        self.new_menu_ui(ui, &new, io, theme, acts);
+        ui.horizontal_wrapped(|ui| {
+            for index in starts {
+                self.addon_ui(index, ui, io, theme, acts);
+            }
+        });
     }
 
     /// New's menu under `new`: every studio's kinds of work, by category.
-    fn new_menu_ui(
+    pub(super) fn new_menu_ui(
         &mut self,
         ui: &mut Ui,
         new: &egui::Response,

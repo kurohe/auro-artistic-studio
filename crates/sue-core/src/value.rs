@@ -623,16 +623,6 @@ impl PropertySchema {
         self.defs.get(key)
     }
 
-    /// Definitions whose key starts with `prefix` (a feature's namespace).
-    pub fn with_prefix<'a>(
-        &'a self,
-        prefix: &'a str,
-    ) -> impl Iterator<Item = &'a PropertyDef> + 'a {
-        self.defs
-            .values()
-            .filter(move |def| def.key.starts_with(prefix))
-    }
-
     /// Every definition.
     pub fn iter(&self) -> impl Iterator<Item = &PropertyDef> {
         self.defs.values()
@@ -671,30 +661,6 @@ mod tests {
     }
 
     #[test]
-    fn every_value_round_trips() {
-        let id = EntityId::new();
-        let values = vec![
-            Value::Bool(true),
-            Value::Int(-42),
-            Value::Float(1.25),
-            Value::Text("héllo".into()),
-            Value::Vec2([1.0, 2.0]),
-            Value::Vec3([1.0, 2.0, 3.0]),
-            Value::Vec4([1.0, 2.0, 3.0, 4.0]),
-            Value::Color(Color::srgb8(10, 20, 30)),
-            Value::Quantity(Quantity::new(12.5, "mm")),
-            Value::Time(Time::SECOND),
-            Value::Entity(id),
-            Value::Bytes(vec![1, 2, 3]),
-        ];
-        let mut map = BTreeMap::new();
-        map.insert("nested".to_owned(), Value::List(values.clone()));
-        for value in values.into_iter().chain([Value::Map(map)]) {
-            assert_eq!(round_trip(&value), value);
-        }
-    }
-
-    #[test]
     fn unknown_tags_are_kept_byte_for_byte() {
         let mut out = Writer::new();
         out.u8(200);
@@ -711,53 +677,6 @@ mod tests {
         let mut again = Writer::new();
         value.encode(&mut again);
         assert_eq!(again.into_bytes(), bytes);
-    }
-
-    #[test]
-    fn schemas_validate_and_supply_defaults() {
-        let mut schema = PropertySchema::new();
-        schema.register(PropertyDef::new("audio.gain", "Gain", 0.0).range(-60.0, 12.0));
-        schema.register(
-            PropertyDef::new("duct.size", "Size", Quantity::new(200.0, "mm"))
-                .typed(ValueType::Quantity(Dimension::Length)),
-        );
-        schema.register(
-            PropertyDef::new("blend", "Blend", "normal")
-                .typed(ValueType::Choice(vec!["normal".into(), "multiply".into()])),
-        );
-        assert!(schema.validate("audio.gain", &Value::Float(-6.0)).is_ok());
-        assert!(schema.validate("audio.gain", &Value::Int(3)).is_ok());
-        assert!(schema.validate("audio.gain", &Value::Float(20.0)).is_err());
-        assert!(
-            schema
-                .validate("audio.gain", &Value::Text("x".into()))
-                .is_err()
-        );
-        assert!(
-            schema
-                .validate("duct.size", &Quantity::new(8.0, "in").into())
-                .is_ok()
-        );
-        assert!(
-            schema
-                .validate("duct.size", &Quantity::new(8.0, "kPa").into())
-                .is_err()
-        );
-        assert!(schema.validate("blend", &"multiply".into()).is_ok());
-        assert!(schema.validate("blend", &"screen".into()).is_err());
-        assert!(schema.validate("private.key", &Value::Bool(true)).is_ok());
-        let properties = Properties::new().with("audio.gain", -3.0);
-        assert_eq!(
-            schema.resolve(&properties, "audio.gain"),
-            Some(&Value::Float(-3.0))
-        );
-        assert_eq!(
-            schema
-                .resolve(&Properties::new(), "blend")
-                .and_then(Value::as_str),
-            Some("normal")
-        );
-        assert_eq!(schema.with_prefix("audio.").count(), 1);
     }
 
     #[test]

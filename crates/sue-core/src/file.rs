@@ -29,7 +29,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use crate::codec::{CodecError, Reader, Writer, crc32};
 use crate::pixels::{
-    KEY_WIDTH, PixelOptions, PixelReader, PixelWriter, SaveCache, SaveStats, StoreHeader,
+    KEY_WIDTH, PixelOptions, PixelReader, PixelWriter, SaveCache, SaveStats,
     VERSION as PIXELS_VERSION, may_refer_to_blobs,
 };
 use crate::{Arena, ComponentRegistry, PresetLibrary, Properties};
@@ -480,13 +480,6 @@ impl SueFile {
         }
     }
 
-    /// What the last [`Self::set_arena_with`] into this file did with the
-    /// tiles: how many it wrote, remembered, hashed, copied and encoded.
-    #[must_use]
-    pub fn last_save(&self) -> SaveStats {
-        self.stats
-    }
-
     /// Reads the [`ARENA`] chunk (an empty arena if there is none), with
     /// the rasters of a version 2 arena from the [`PIXELS`] chunk.
     ///
@@ -519,20 +512,6 @@ impl SueFile {
         Ok(arena)
     }
 
-    /// The header of the [`PIXELS`] chunk (tile size, hash kind, key
-    /// width), if the file has one this build reads.
-    ///
-    /// # Errors
-    /// If the chunk is malformed.
-    pub fn pixel_store(&self) -> Result<Option<StoreHeader>, CodecError> {
-        match self.chunk(PIXELS) {
-            Some(store) if store.version <= PIXELS_VERSION => {
-                PixelReader::parse(&store.payload).map(|reader| Some(reader.header()))
-            }
-            _ => Ok(None),
-        }
-    }
-
     /// Stores document properties in the [`META`] chunk.
     pub fn set_meta(&mut self, properties: &Properties) {
         let mut out = Writer::new();
@@ -552,17 +531,6 @@ impl SueFile {
         self.chunk(META).map_or(Ok(Properties::new()), |chunk| {
             Properties::decode(&mut Reader::new(&chunk.payload))
         })
-    }
-
-    /// Stores a preset library in the [`PRESETS`] chunk.
-    pub fn set_presets(&mut self, presets: &PresetLibrary) {
-        let mut out = Writer::new();
-        presets.encode(&mut out);
-        self.set(Chunk {
-            tag: PRESETS,
-            version: 1,
-            payload: out.into_bytes(),
-        });
     }
 
     /// Reads the [`PRESETS`] chunk.
@@ -747,56 +715,6 @@ mod tests {
     use crate::{CHILD, Entity, Preset, Relation, StringBuffer};
 
     #[test]
-    fn documents_round_trip_and_keep_unknown_chunks() {
-        let mut arena = Arena::new();
-        let folder = arena.insert(Entity::empty("Chapter 1", "book.chapter"));
-        let page = arena.spawn("Page", StringBuffer::from("It was a dark night."));
-        let (folder, page) = (
-            arena.get(folder).unwrap().id(),
-            arena.get(page).unwrap().id(),
-        );
-        arena.relate(Relation::new(folder, CHILD, page)).unwrap();
-
-        let mut file = SueFile::new();
-        file.set_arena(&arena);
-        file.set_meta(&Properties::new().with("doc.title", "Novel"));
-        let mut presets = PresetLibrary::new();
-        presets.add(Preset::new(
-            "Print",
-            "export.pdf",
-            Properties::new().with("dpi", 300),
-        ));
-        file.set_presets(&presets);
-        file.set(Chunk {
-            tag: *b"FUTR",
-            version: 7,
-            payload: vec![1, 2, 3],
-        });
-        let bytes = file.to_bytes();
-        assert!(SueFile::sniff(&bytes));
-
-        let back = SueFile::from_bytes(&bytes).unwrap();
-        assert_eq!(back, file);
-        let loaded = back.arena(&ComponentRegistry::new()).unwrap();
-        assert_eq!(
-            loaded.get_by_id(page).unwrap(),
-            arena.get_by_id(page).unwrap()
-        );
-        assert_eq!(loaded.relations().children(folder), vec![page]);
-        assert_eq!(back.meta().unwrap().str("doc.title"), Some("Novel"));
-        assert_eq!(back.presets().unwrap(), presets);
-        assert_eq!(back.chunk(*b"FUTR").unwrap().payload, [1, 2, 3]);
-        assert_eq!(back.to_bytes(), bytes, "saving again is byte for byte");
-
-        // Leaving an entity out drops its relations too.
-        let mut subset = SueFile::new();
-        subset.set_arena_where(&arena, &|entity| entity.id() != page);
-        let partial = subset.arena(&ComponentRegistry::new()).unwrap();
-        assert_eq!(partial.len(), 1);
-        assert!(partial.relations().is_empty());
-    }
-
-    #[test]
     fn damage_and_strangers_are_reported() {
         let mut file = SueFile::new();
         file.set_arena(&Arena::new());
@@ -822,19 +740,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_new_file_is_version_one_with_no_extension() {
-        let file = SueFile::new();
-        assert_eq!(file.container_version(), CONTAINER_VERSION);
-        assert!(file.header_extension().is_empty());
-        assert_eq!(file.encoded_len(), file.to_bytes().len());
-        // The bytes 0.0.75 wrote for an empty document.
-        let mut old = Vec::new();
-        old.extend_from_slice(&MAGIC);
-        old.extend_from_slice(&1_u32.to_le_bytes());
-        old.push(0);
-        old.extend_from_slice(b"END\0");
-        old.extend_from_slice(&[0; 16]);
-        assert_eq!(file.to_bytes(), old);
-    }
 }

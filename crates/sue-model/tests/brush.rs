@@ -355,42 +355,6 @@ fn the_version_1_brush_loads() {
 }
 
 #[test]
-fn the_version_1_brush_set_loads_from_its_project() {
-    let file = SueFile::from_bytes(&golden("brushes-v1.sue")).expect("a project reads");
-    let arena = file.arena(&sue_model::registry()).expect("its arena reads");
-    assert!(same(&arena, &brush_set()));
-    assert_eq!(arena.relations().children(SET), vec![FIRST, SECOND]);
-    let brushes: Vec<&BrushPreset> = arena
-        .relations()
-        .children(SET)
-        .into_iter()
-        .map(|id| {
-            let entity = arena.get_by_id(id).unwrap();
-            assert_eq!(entity.class(), class::BRUSH);
-            entity.ext::<BrushPreset>().expect("a brush, not bytes")
-        })
-        .collect();
-    assert_eq!(brushes, vec![&fixture(), &plain_pen()]);
-
-    // Saved and loaded again it is the same, ids and all.
-    let mut saved = SueFile::new();
-    saved.set_arena(&arena);
-    let again = SueFile::from_bytes(&saved.to_bytes())
-        .unwrap()
-        .arena(&sue_model::registry())
-        .unwrap();
-    assert!(same(&again, &arena));
-
-    // A build without the brush model keeps the brushes byte for byte.
-    let blind = file.arena(&sue_core::ComponentRegistry::new()).unwrap();
-    let mut kept = SueFile::new();
-    kept.set_arena(&blind);
-    let mut known = SueFile::new();
-    known.set_arena(&arena);
-    assert_eq!(kept.to_bytes(), known.to_bytes());
-}
-
-#[test]
 fn brush_edits_undo_and_redo_exactly() {
     let mut arena = Arena::new();
     let mut stack = UndoStack::new();

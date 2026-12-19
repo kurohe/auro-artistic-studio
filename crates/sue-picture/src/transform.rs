@@ -17,7 +17,7 @@ type Matrix = [f64; 9];
 /// The homography from the unit square to `quad` (Heckbert's square to
 /// quad): corner 0 at (0, 0), 1 at (1, 0), 2 at (1, 1), 3 at (0, 1).
 #[must_use]
-fn square_to_quad(quad: &Quad) -> Matrix {
+pub fn square_to_quad(quad: &Quad) -> Matrix {
     let [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad.map(|[x, y]| [f64::from(x), f64::from(y)]);
     let (sx, sy) = (x0 - x1 + x2 - x3, y0 - y1 + y2 - y3);
     if sx.abs() < 1e-12 && sy.abs() < 1e-12 {
@@ -42,7 +42,7 @@ fn square_to_quad(quad: &Quad) -> Matrix {
 }
 
 /// The inverse of `m`, or `None` if it squashes everything flat.
-fn invert(m: &Matrix) -> Option<Matrix> {
+pub fn invert(m: &Matrix) -> Option<Matrix> {
     let [a, b, c, d, e, f, g, h, i] = *m;
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
     if det.abs() < 1e-12 {
@@ -65,7 +65,7 @@ fn invert(m: &Matrix) -> Option<Matrix> {
 }
 
 /// `p` through `m`.
-fn apply(m: &Matrix, [x, y]: [f64; 2]) -> [f64; 2] {
+pub fn apply(m: &Matrix, [x, y]: [f64; 2]) -> [f64; 2] {
     let w = m[6] * x + m[7] * y + m[8];
     [
         (m[0] * x + m[1] * y + m[2]) / w,
@@ -282,15 +282,15 @@ pub fn drag_corner(
     out
 }
 
-fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+pub fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-fn unit(a: [f32; 2]) -> [f32; 2] {
+pub fn unit(a: [f32; 2]) -> [f32; 2] {
     let length = a[0].hypot(a[1]);
     if length < 1e-6 {
         [1.0, 0.0]
@@ -461,7 +461,7 @@ impl Interpolation {
 }
 
 /// Catmull-Rom's weight for a pixel `t` away (0 to 2).
-fn cubic_weight(t: f32) -> f32 {
+pub fn cubic_weight(t: f32) -> f32 {
     let t = t.abs();
     if t < 1.0 {
         1.5 * t * t * t - 2.5 * t * t + 1.0
@@ -474,7 +474,7 @@ fn cubic_weight(t: f32) -> f32 {
 
 /// Bicubic (Catmull-Rom) sampling over premultiplied colors, so a clear
 /// pixel's color never bleeds in; outside the source is clear.
-fn bicubic(source: &[u8], width: u32, height: u32, x: f32, y: f32) -> [u8; 4] {
+pub fn bicubic(source: &[u8], width: u32, height: u32, x: f32, y: f32) -> [u8; 4] {
     let (x, y) = (x - 0.5, y - 0.5);
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);

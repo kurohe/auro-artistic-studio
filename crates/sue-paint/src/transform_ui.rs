@@ -54,6 +54,11 @@ use crate::select::Selection;
 use crate::studio::{Gesture, SuePaint};
 use crate::view::View;
 
+// The projective mapping lives in `sue-picture`; these keep the paths
+// `crate::transform_ui::middle` and friends working.
+pub use sue_picture::transform::{middle, drag_angle};
+use sue_picture::transform::{square_to_quad, invert, apply, on_quad, rotated, turned, sub, dot, unit, bicubic, lift};
+
 // ----- Shared types ----------------------------------------------------------
 
 /// What a press in the transform box grabbed.
@@ -314,104 +319,19 @@ pub type Quad = [[f32; 2]; 4];
 /// A 3 by 3 matrix, row by row.
 type Matrix = [f64; 9];
 
-/// The homography from the unit square to `quad` (Heckbert's square to
-/// quad): corner 0 at (0, 0), 1 at (1, 0), 2 at (1, 1), 3 at (0, 1).
-#[must_use]
-fn square_to_quad(quad: &Quad) -> Matrix {
-    let [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad.map(|[x, y]| [f64::from(x), f64::from(y)]);
-    let (sx, sy) = (x0 - x1 + x2 - x3, y0 - y1 + y2 - y3);
-    if sx.abs() < 1e-12 && sy.abs() < 1e-12 {
-        // A parallelogram: affine.
-        return [x1 - x0, x2 - x1, x0, y1 - y0, y2 - y1, y0, 0.0, 0.0, 1.0];
-    }
-    let (dx1, dx2, dy1, dy2) = (x1 - x2, x3 - x2, y1 - y2, y3 - y2);
-    let det = dx1 * dy2 - dx2 * dy1;
-    let g = (sx * dy2 - dx2 * sy) / det;
-    let h = (dx1 * sy - sx * dy1) / det;
-    [
-        x1 - x0 + g * x1,
-        x3 - x0 + h * x3,
-        x0,
-        y1 - y0 + g * y1,
-        y3 - y0 + h * y3,
-        y0,
-        g,
-        h,
-        1.0,
-    ]
-}
 
-/// The inverse of `m`, or `None` if it squashes everything flat.
-fn invert(m: &Matrix) -> Option<Matrix> {
-    let [a, b, c, d, e, f, g, h, i] = *m;
-    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if det.abs() < 1e-12 {
-        return None;
-    }
-    Some(
-        [
-            e * i - f * h,
-            c * h - b * i,
-            b * f - c * e,
-            f * g - d * i,
-            a * i - c * g,
-            c * d - a * f,
-            d * h - e * g,
-            b * g - a * h,
-            a * e - b * d,
-        ]
-        .map(|value| value / det),
-    )
-}
 
-/// `p` through `m`.
-fn apply(m: &Matrix, [x, y]: [f64; 2]) -> [f64; 2] {
-    let w = m[6] * x + m[7] * y + m[8];
-    [
-        (m[0] * x + m[1] * y + m[2]) / w,
-        (m[3] * x + m[4] * y + m[5]) / w,
-    ]
-}
 
-/// Where the point `uv` of the unit square lands on `quad`.
-#[must_use]
-pub fn on_quad(quad: &Quad, [u, v]: [f32; 2]) -> [f32; 2] {
-    let [x, y] = apply(&square_to_quad(quad), [f64::from(u), f64::from(v)]);
-    [x as f32, y as f32]
-}
 
-/// The corners of a `width` by `height` rectangle scaled by `scale`,
-/// turned `angle` radians and centered on `center`.
-#[must_use]
-pub fn rotated(center: [f32; 2], width: f32, height: f32, scale: [f32; 2], angle: f32) -> Quad {
-    let (sin, cos) = angle.sin_cos();
-    let (hw, hh) = (width * scale[0] / 2.0, height * scale[1] / 2.0);
-    [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
-        .map(|[x, y]| [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos])
-}
 
-/// The middle of `quad`: where its rotation centre starts.
-#[must_use]
-pub fn middle(quad: &Quad) -> [f32; 2] {
-    let sum = quad.iter().fold([0.0, 0.0], |sum, corner| {
-        [sum[0] + corner[0], sum[1] + corner[1]]
-    });
-    [sum[0] / 4.0, sum[1] / 4.0]
-}
 
-/// `quad` turned `angle` radians (clockwise on the screen) around
-/// `pivot`, the rotation centre, which can be anywhere.
-#[must_use]
-pub fn turned(quad: &Quad, pivot: [f32; 2], angle: f32) -> Quad {
-    let (sin, cos) = angle.sin_cos();
-    quad.map(|[x, y]| {
-        let (dx, dy) = (x - pivot[0], y - pivot[1]);
-        [
-            pivot[0] + dx * cos - dy * sin,
-            pivot[1] + dx * sin + dy * cos,
-        ]
-    })
-}
+
+
+
+
+
+
+
 
 // ----- Modes ---------------------------------------------------------------
 //
@@ -500,20 +420,7 @@ impl Mode {
     }
 }
 
-/// The angle from `pivot` to `from` turned to the angle from `pivot` to
-/// `to`, snapped to steps of `step` radians when `step` is above nothing
-/// (Snap angle, or Shift).
-#[must_use]
-pub fn drag_angle(pivot: [f32; 2], from: [f32; 2], to: [f32; 2], step: f32) -> f32 {
-    let a = (from[1] - pivot[1]).atan2(from[0] - pivot[0]);
-    let b = (to[1] - pivot[1]).atan2(to[0] - pivot[0]);
-    let angle = b - a;
-    if step > 0.0 {
-        (angle / step).round() * step
-    } else {
-        angle
-    }
-}
+
 
 /// `quad` with corner `corner` (0 top left, then clockwise) dragged to
 /// `to` in `mode`, scaling about `pivot` where the mode scales. `keep`
@@ -590,22 +497,11 @@ pub fn drag_corner(
     out
 }
 
-fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
-    [a[0] - b[0], a[1] - b[1]]
-}
 
-fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
-    a[0] * b[0] + a[1] * b[1]
-}
 
-fn unit(a: [f32; 2]) -> [f32; 2] {
-    let length = a[0].hypot(a[1]);
-    if length < 1e-6 {
-        [1.0, 0.0]
-    } else {
-        [a[0] / length, a[1] / length]
-    }
-}
+
+
+
 
 // ----- Mesh lattice --------------------------------------------------------
 //
@@ -740,102 +636,16 @@ impl Interpolation {
     }
 }
 
-/// Catmull-Rom's weight for a pixel `t` away (0 to 2).
-fn cubic_weight(t: f32) -> f32 {
-    let t = t.abs();
-    if t < 1.0 {
-        1.5 * t * t * t - 2.5 * t * t + 1.0
-    } else if t < 2.0 {
-        -0.5 * t * t * t + 2.5 * t * t - 4.0 * t + 2.0
-    } else {
-        0.0
-    }
-}
 
-/// Bicubic (Catmull-Rom) sampling over premultiplied colors, so a clear
-/// pixel's color never bleeds in; outside the source is clear.
-fn bicubic(source: &[u8], width: u32, height: u32, x: f32, y: f32) -> [u8; 4] {
-    let (x, y) = (x - 0.5, y - 0.5);
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let mut sum = [0.0_f32; 4];
-    for dy in -1..=2_i64 {
-        let wy = cubic_weight(fy - dy as f32);
-        let py = y0 as i64 + dy;
-        if wy == 0.0 || py < 0 || py >= i64::from(height) {
-            continue;
-        }
-        for dx in -1..=2_i64 {
-            let wx = cubic_weight(fx - dx as f32);
-            let px = x0 as i64 + dx;
-            if wx == 0.0 || px < 0 || px >= i64::from(width) {
-                continue;
-            }
-            let at = ((py as u32 * width + px as u32) * 4) as usize;
-            let weight = wx * wy;
-            let a = f32::from(source[at + 3]) / 255.0;
-            for channel in 0..3 {
-                sum[channel] += f32::from(source[at + channel]) * a * weight;
-            }
-            sum[3] += a * weight;
-        }
-    }
-    let alpha = sum[3].clamp(0.0, 1.0);
-    if alpha <= 1e-6 {
-        return [0; 4];
-    }
-    [
-        (sum[0] / alpha).round().clamp(0.0, 255.0) as u8,
-        (sum[1] / alpha).round().clamp(0.0, 255.0) as u8,
-        (sum[2] / alpha).round().clamp(0.0, 255.0) as u8,
-        (alpha * 255.0).round().clamp(0.0, 255.0) as u8,
-    ]
-}
+
+
 
 // ----- Pixel work ----------------------------------------------------------
 //
 // The pixel work: lifting a piece off a layer, and placing it on a quad.
 // The only code that writes transformed pixels.
 
-/// The piece to transform: the part of a layer (RGBA8) under `selection`
-/// (in the layer's pixels), or all of its pixels. Returns the piece's
-/// rectangle `[x0, y0, x1, y1]`, its pixels and the layer without it.
-#[must_use]
-pub fn lift(
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-    selection: Option<&Selection>,
-) -> Option<([u32; 4], Vec<u8>, Vec<u8>)> {
-    let cover = |x: u32, y: u32| selection.map_or(1.0, |selection| selection.at(x, y));
-    let mut bounds: Option<[u32; 4]> = None;
-    for y in 0..height {
-        for x in 0..width {
-            if pixels[((y * width + x) * 4 + 3) as usize] == 0 || cover(x, y) <= 0.0 {
-                continue;
-            }
-            bounds = Some(match bounds {
-                None => [x, y, x + 1, y + 1],
-                Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1)],
-            });
-        }
-    }
-    let [x0, y0, x1, y1] = bounds?;
-    let (w, h) = (x1 - x0, y1 - y0);
-    let mut piece = vec![0; (w * h * 4) as usize];
-    let mut rest = pixels.to_vec();
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let at = ((y * width + x) * 4) as usize;
-            let to = (((y - y0) * w + (x - x0)) * 4) as usize;
-            let share = cover(x, y);
-            piece[to..to + 4].copy_from_slice(&pixels[at..at + 4]);
-            piece[to + 3] = (f32::from(pixels[at + 3]) * share).round() as u8;
-            rest[at + 3] = (f32::from(pixels[at + 3]) * (1.0 - share)).round() as u8;
-        }
-    }
-    Some(([x0, y0, x1, y1], piece, rest))
-}
+
 
 #[cfg(test)]
 /// `rest` (the layer without the piece, `width` by `height`) with `piece`

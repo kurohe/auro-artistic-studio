@@ -354,13 +354,6 @@ impl NodeRegistry {
         self.types.get(name)
     }
 
-    /// Every type in `category`.
-    pub fn in_category<'a>(&'a self, category: &'a str) -> impl Iterator<Item = &'a NodeType> + 'a {
-        self.types
-            .values()
-            .filter(move |node_type| node_type.category == category)
-    }
-
     /// A node of `name` with every parameter at its default.
     #[must_use]
     pub fn instantiate(&self, name: &str, position: [f32; 2]) -> Option<Node> {
@@ -372,38 +365,6 @@ impl NodeRegistry {
         Some(node)
     }
 
-    /// Checks that `link` joins an existing output to an existing input of
-    /// a compatible kind. Unknown node types (from a missing feature) are
-    /// allowed through, so their graphs still load and save.
-    ///
-    /// # Errors
-    /// A message for the UI.
-    pub fn check_link(&self, graph: &NodeGraph, link: &Link) -> Result<(), String> {
-        let (Some(from), Some(to)) = (graph.node(link.from), graph.node(link.to)) else {
-            return Err("both nodes must exist".to_owned());
-        };
-        if link.from == link.to {
-            return Err("a node cannot feed itself".to_owned());
-        }
-        let (Some(from_type), Some(to_type)) = (self.get(&from.node_type), self.get(&to.node_type))
-        else {
-            return Ok(());
-        };
-        let output = from_type
-            .outputs
-            .iter()
-            .find(|port| port.name == link.output)
-            .ok_or_else(|| format!("{} has no output {}", from_type.label, link.output))?;
-        let input = to_type
-            .inputs
-            .iter()
-            .find(|port| port.name == link.input)
-            .ok_or_else(|| format!("{} has no input {}", to_type.label, link.input))?;
-        if output.kind != input.kind && output.kind != "any" && input.kind != "any" {
-            return Err(format!("cannot connect {} to {}", output.kind, input.kind));
-        }
-        Ok(())
-    }
 }
 
 /// One undoable change to an entity's [`NodeGraph`].
@@ -573,47 +534,6 @@ mod tests {
             to,
             input: input.into(),
         }
-    }
-
-    #[test]
-    fn links_are_type_checked_and_nodes_ordered() {
-        let registry = registry();
-        let mut graph = NodeGraph::new();
-        let read = graph.add(registry.instantiate("comp.read", [0.0, 0.0]).unwrap());
-        let blur = graph.add(registry.instantiate("comp.blur", [200.0, 0.0]).unwrap());
-        let blur2 = graph.add(registry.instantiate("comp.blur", [400.0, 0.0]).unwrap());
-        let osc = graph.add(registry.instantiate("audio.osc", [0.0, 200.0]).unwrap());
-        assert_eq!(graph.node(blur).unwrap().params.f64("radius"), Some(4.0));
-        assert!(
-            registry
-                .check_link(&graph, &link(read, "image", blur, "image"))
-                .is_ok()
-        );
-        assert!(
-            registry
-                .check_link(&graph, &link(osc, "out", blur, "image"))
-                .is_err()
-        );
-        assert!(
-            registry
-                .check_link(&graph, &link(read, "nope", blur, "image"))
-                .is_err()
-        );
-        graph.link(link(blur, "image", blur2, "image"));
-        graph.link(link(read, "image", blur, "image"));
-        let order = graph.order().unwrap();
-        let position = |key| order.iter().position(|k| *k == key).unwrap();
-        assert!(position(read) < position(blur) && position(blur) < position(blur2));
-        graph.link(link(blur2, "image", blur, "image"));
-        assert!(graph.order().is_err(), "a cycle is reported");
-        // One input takes one link: the cycle link replaced read -> blur.
-        assert_eq!(graph.input_link(blur, "image").unwrap().from, blur2);
-        let unknown = graph.add(Node::new("plugin.missing", [0.0, 0.0]));
-        assert!(
-            registry
-                .check_link(&graph, &link(unknown, "x", blur2, "image"))
-                .is_ok()
-        );
     }
 
     #[test]

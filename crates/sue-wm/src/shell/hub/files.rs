@@ -55,27 +55,6 @@ fn upkeep_items() -> [MenuItem; 3] {
 }
 
 impl Shell {
-    /// Runs the entry of the Files place's menu that reads `label`, as a
-    /// click on it does (scripted runs and tests). Returns `false` when
-    /// the menu has no such entry.
-    pub fn hub_files_menu_pick(&mut self, label: &str, io: &mut ShellIo<'_>) -> bool {
-        let command = upkeep_items().into_iter().find_map(|item| match item {
-            MenuItem::Action {
-                label: name,
-                command,
-                ..
-            } if name == label => Some(command),
-            _ => None,
-        });
-        match command {
-            Some(command) => {
-                self.hub_upkeep(&command, io);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Jump Back In's top: the search field and the upkeep menu at its
     /// right. The panel's header already says its name.
     pub(super) fn jump_back_in_ui(

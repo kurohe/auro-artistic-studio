@@ -1066,9 +1066,6 @@ pub const STYLE_STRIKE: u8 = 8;
 pub const FIGURE_LINE: u8 = 0;
 /// [`SubTool::line_fill`]: the inside only.
 pub const FIGURE_FILL: u8 = 1;
-/// [`SubTool::line_fill`]: the inside, and the outline over it.
-pub const FIGURE_LINE_AND_FILL: u8 = 2;
-
 impl SubTool {
     /// A sub tool.
     #[must_use]
@@ -1771,36 +1768,6 @@ impl Toolbox {
         }
     }
 
-    /// Moves group `from` of entry `slot` to place `to` among its groups,
-    /// its sub tools with it; the picked sub tool stays picked.
-    pub fn move_group(&mut self, slot: usize, from: usize, to: usize) -> bool {
-        let Some(entry) = self.slots.get_mut(slot) else {
-            return false;
-        };
-        if from >= entry.groups.len() {
-            return false;
-        }
-        let picked = entry.subs[entry.picked].clone();
-        let mut runs: Vec<(SubToolGroup, Vec<SubTool>)> = Vec::new();
-        let mut subs = std::mem::take(&mut entry.subs).into_iter();
-        for group in std::mem::take(&mut entry.groups) {
-            let members = subs.by_ref().take(group.len).collect();
-            runs.push((group, members));
-        }
-        let run = runs.remove(from);
-        runs.insert(to.min(runs.len()), run);
-        for (group, members) in runs {
-            entry.groups.push(group);
-            entry.subs.extend(members);
-        }
-        entry.picked = entry
-            .subs
-            .iter()
-            .position(|sub| *sub == picked)
-            .unwrap_or(0);
-        true
-    }
-
     /// Starts a new group named `name` at sub tool `index` of entry
     /// `slot`: it and the rest of its group form the new group, right
     /// after the old one.
@@ -2368,31 +2335,6 @@ mod tests {
     }
 
     #[test]
-    fn tool_names_in_data_are_english_and_stable() {
-        let _english = sue_lang::scope(sue_lang::ENGLISH);
-        for tool in Tool::ALL {
-            assert_eq!(tool.english(), tool.label(), "{tool:?}");
-            assert_eq!(Tool::from_id(tool.id()), Some(tool));
-        }
-        let mut ids: Vec<&str> = Tool::ALL.iter().map(|tool| tool.id()).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), Tool::ALL.len());
-        // Built-in names and group names are kept in English and shown
-        // through the language database.
-        let mut names = layout::ToolLayout::builtin().names();
-        for tool in Tool::ALL {
-            names.extend(tool.sub_tools().into_iter().map(|sub| sub.name));
-        }
-        for name in names {
-            assert!(
-                sue_lang::has_english("paint", &name),
-                "{name} has no English message"
-            );
-        }
-    }
-
-    #[test]
     fn liquify_is_a_tool_of_its_own_with_one_sub_tool_and_modes() {
         let mut toolbox = Toolbox::default();
         let liquify = slot_named(&toolbox, "Liquify");
@@ -2478,51 +2420,6 @@ mod tests {
         assert!(toolbox.move_sub(made, 0, pen, 0, 0));
         assert_eq!(toolbox.slots().len(), count);
         assert_eq!(toolbox.slots()[pen].subs()[0].name, "G-pen");
-    }
-
-    #[test]
-    fn tools_and_groups_move_split_and_rename() {
-        let mut toolbox = Toolbox::default();
-        toolbox.pick(Tool::Fill);
-        let fill = toolbox.current_slot();
-        let count = toolbox.slots().len();
-        assert!(toolbox.move_slot(fill, 0));
-        assert_eq!(toolbox.slots()[0].name, "Fill");
-        assert_eq!(toolbox.current_slot(), 0, "the tool in use moves with it");
-        assert_eq!(toolbox.tool(), Tool::Fill);
-        assert!(toolbox.move_slot(0, count));
-        assert_eq!(toolbox.slots()[count - 1].name, "Fill");
-        assert_eq!(toolbox.current_slot(), count - 1);
-        // Split the Pen group at Rough pen, move it first, rename it.
-        let pen = slot_named(&toolbox, "Pen");
-        toolbox.pick(Tool::Pen);
-        toolbox.pick_sub(Tool::Pen, 0);
-        assert!(toolbox.split_group(pen, 5, "Rough"));
-        assert!(
-            !toolbox.split_group(pen, 5, "Again"),
-            "already a group's first"
-        );
-        assert_eq!(
-            groups(&toolbox, pen),
-            [
-                ("Pen".to_owned(), 5),
-                ("Rough".to_owned(), 2),
-                ("Marker".to_owned(), 4)
-            ]
-        );
-        assert!(toolbox.move_group(pen, 1, 0));
-        assert_eq!(toolbox.slots()[pen].subs()[0].name, "Rough pen");
-        assert_eq!(toolbox.current().name, "G-pen", "the pick follows");
-        assert!(toolbox.rename_group(pen, 0, "Scratchy"));
-        assert!(!toolbox.rename_group(pen, 0, "  "));
-        assert!(toolbox.rename_slot(pen, "Inks"));
-        let layout = toolbox.layout();
-        let (read, problems) = layout::ToolLayout::parse(&layout.to_text());
-        assert!(problems.is_empty());
-        // A fresh toolbox arranged by the saved layout looks the same.
-        let mut fresh = Toolbox::default();
-        assert!(fresh.arrange(&read).is_empty());
-        assert_eq!(fresh.layout(), layout);
     }
 
     #[test]

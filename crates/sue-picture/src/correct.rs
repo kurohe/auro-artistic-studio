@@ -391,8 +391,6 @@ pub fn add_control_after(line: &mut Line, base: &Line, along: f32) -> usize {
 
 /// Pinch vector line's Fix end: both ends stay where they are.
 pub const FIX_BOTH: u8 = 0;
-/// Pinch vector line's Fix end: neither end is held.
-pub const FIX_NONE: u8 = 1;
 /// Pinch vector line's Fix end: the end farther from the pull stays, the
 /// nearer one moves with it.
 pub const FIX_FAR: u8 = 2;
@@ -1179,19 +1177,6 @@ mod tests {
         assert_eq!(remove_dust(&mut pixels, w, h, [0, 0, w, h], 4), 1);
         assert_eq!(pixels[((5 * w + 5) * 4 + 3) as usize], 0);
         assert_eq!(pixels[((12 * w + 20) * 4 + 3) as usize], 255);
-    }
-
-    #[test]
-    fn pinch_holds_the_far_end_or_neither() {
-        let base = line(&[[0.0, 0.0], [100.0, 0.0]]);
-        // Pulled near its start: the start goes along, the end stays.
-        let far = pinch(&base, 10.0, [0.0, -10.0], 60.0, 2, FIX_FAR);
-        assert!(far.samples[0].at[1] < -5.0, "{:?}", far.samples[0].at);
-        assert_eq!(far.samples.last().unwrap().at, [100.0, 0.0]);
-        let both = pinch(&base, 10.0, [0.0, -10.0], 60.0, 2, FIX_BOTH);
-        assert_eq!(both.samples[0].at, [0.0, 0.0]);
-        let free = pinch(&base, 10.0, [0.0, -10.0], 60.0, 2, FIX_NONE);
-        assert!(free.samples[0].at[1] < -5.0);
     }
 
     #[test]

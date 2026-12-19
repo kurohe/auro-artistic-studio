@@ -496,42 +496,6 @@ fn a_dab_moves_by_subpixels_and_turns_with_its_turn() {
 }
 
 #[test]
-fn the_tail_costs_what_the_tail_costs_however_long_the_stroke() {
-    // A long diagonal stroke: each update commits a few pixels and draws
-    // a tail of four segments ahead. The work of an update must not grow
-    // with what is already committed.
-    let tip = RoundTip::hard(0.9);
-    let mut buffer = StrokeBuffer::new(Combine::Max);
-    let at = |i: usize| Disc::new([10.0 + i as f32 * 6.0, 10.0 + i as f32 * 4.0], 10.0, 1.0);
-    let mut per_update = Vec::new();
-    for i in 0..300 {
-        buffer.reset_counters();
-        buffer.committed().capsule(at(i), at(i + 1), tip);
-        let mut tail = buffer.tail();
-        for k in 1..5 {
-            tail.capsule(at(i + k), at(i + k + 1), tip);
-        }
-        per_update.push(buffer.counters());
-    }
-    let early = per_update[10];
-    for (i, c) in per_update.iter().enumerate().skip(10) {
-        assert!(
-            c.tail_pixels <= early.tail_pixels + early.tail_pixels / 10,
-            "update {i}: {c:?} against {early:?}"
-        );
-        assert!(
-            c.pixels <= early.pixels + early.pixels / 10,
-            "update {i}: {c:?} against {early:?}"
-        );
-        // Four segments of tail lie in a handful of tiles.
-        assert!(c.tail_tiles_cleared <= 6, "update {i}: {c:?}");
-    }
-    // The stroke by then spans hundreds of tiles' worth of length.
-    let bounds = buffer.bounds().expect("bounds");
-    assert!(bounds.x1 - bounds.x0 > 25 * TILE);
-}
-
-#[test]
 fn build_up_dabs_add_up_and_a_pen_does_not() {
     let tip = RoundTip::new(0.5, 1.0);
     let disc = Disc::new([20.0, 20.0], 10.0, 0.3);

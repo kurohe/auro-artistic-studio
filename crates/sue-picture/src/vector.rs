@@ -1700,33 +1700,6 @@ fn brush_of(tip: &Tip, finish: Finish) -> LineBrush {
     brush
 }
 
-/// The lines of the vector `layer` changed by `change` (from the lines
-/// there, `None` to change nothing), the layer painted again from them,
-/// as one step named `label` that undo takes back whole. `None` when the
-/// layer is not a vector layer or nothing changed.
-#[must_use]
-pub fn relined(
-    arena: &mut Arena,
-    layer: EntityId,
-    label: &str,
-    change: impl FnOnce(&[Line]) -> Option<Vec<Line>>,
-) -> Option<Edit> {
-    if !is_vector(arena, layer) {
-        return None;
-    }
-    let old = geometry(arena, layer);
-    let before = lines(&old);
-    let after = change(&before)?;
-    let raster = crate::doc::raster_mut(arena, layer)?;
-    let (width, height) = (raster.width(), raster.height());
-    let was = raster.bytes()?.to_vec();
-    let painted = render(&after, width, height)?;
-    raster.bytes_mut()?.copy_from_slice(painted.bytes()?);
-    let pixels = crate::doc::diff_patch(&was, painted.bytes()?, width, height)
-        .map(|patch| RasterEdit::new(layer, label, vec![patch]));
-    Some(keep(arena, layer, old, &after, pixels, label))
-}
-
 // ----- Editing lines: Tool Property, the Object tool's box, figures --------------
 
 /// What Tool Property sets on picked lines: each part `None` stays as
@@ -2603,20 +2576,7 @@ mod tests {
         );
     }
 
-    /// The vector layer of the picture Sue 0.0.75 wrote for the golden
-    /// tests (`crates/sue-paint/tests/golden/picture.sue`).
-    fn golden_layer() -> (sue_core::Arena, EntityId) {
-        let bytes = include_bytes!("../../sue-paint/tests/golden/picture.sue");
-        let file = sue_core::SueFile::from_bytes(bytes).expect("a 0.0.75 file reads");
-        let arena = file.arena(&sue_model::registry()).expect("its arena reads");
-        let layer = arena
-            .iter()
-            .map(|(_, entity)| entity)
-            .find(|entity| entity.class() == CLASS)
-            .expect("the vector layer")
-            .id();
-        (arena, layer)
-    }
+
 
     /// The whole arena as the bytes of a `.sue` file.
     fn saved(arena: &sue_core::Arena) -> Vec<u8> {
@@ -2631,42 +2591,6 @@ mod tests {
             .expect("the file reads")
             .arena(&sue_model::registry())
             .expect("its arena reads")
-    }
-
-    #[test]
-    fn a_line_of_the_new_engine_saved_and_opened_paints_the_same_bytes() {
-        let _ = crate::tools::Tool::Decoration.sub_tools();
-        let (mut arena, layer) = golden_layer();
-        let _ = relined(&mut arena, layer, "Engine lines", |lines| {
-            Some(
-                lines
-                    .iter()
-                    .map(|line| engine_of(line).unwrap_or_else(|| line.clone()))
-                    .collect(),
-            )
-        })
-        .expect("a vector layer");
-        let painted = crate::doc::raster(&arena, layer).unwrap().clone();
-        let kept = lines(&geometry(&arena, layer));
-        // Saved as a file and opened again.
-        let opened = opened(&saved(&arena));
-        let read = lines(&geometry(&opened, layer));
-        assert_eq!(read, kept, "every line reads back as it was kept");
-        // (Compared as text: a part the pen did not say is kept as not a
-        // number, which is never equal to itself.)
-        assert_eq!(
-            format!("{:?}", to_geometry(&read)),
-            format!("{:?}", geometry(&opened, layer))
-        );
-        let again = render(&read, painted.width(), painted.height()).expect("painted");
-        assert_eq!(again.bytes(), painted.bytes(), "the same bytes");
-        // What the engine keeps of a line is the stroke it replays.
-        let stored = read[0].engine.as_ref().unwrap().stored(&read[0]);
-        assert!(stored.is_finished());
-        assert_eq!(
-            sue_brush::replay::StoredStroke::from_bytes(&stored.to_bytes()),
-            Ok(stored)
-        );
     }
 
     #[test]
@@ -3011,42 +2935,4 @@ mod tests {
         assert_eq!(open.samples.last().unwrap().at, end, "the last end stays");
     }
 
-    #[test]
-    fn the_vector_eraser_over_several_layers_erases_each_where_it_touched() {
-        let (a, b) = (EntityId::from_u128(1), EntityId::from_u128(2));
-        let layers = vec![
-            (a, vec![line([0.0, 0.0], [40.0, 0.0])], [20.0, 0.0]),
-            // The second layer sits 100 pixels to the right: in its own
-            // pixels the eraser is far from its line.
-            (b, vec![line([0.0, 0.0], [40.0, 0.0])], [-80.0, 0.0]),
-        ];
-        let out = erase_layers(&layers, 3.0, Erase::Whole);
-        assert_eq!(out.len(), 1, "only the layer it touched");
-        assert_eq!(out[0].0, a);
-        assert!(out[0].1.is_empty());
-    }
-
-    #[test]
-    fn restyling_a_layer_is_one_step_undo_takes_back() {
-        let (mut arena, layer) = golden_layer();
-        let before = saved(&arena);
-        let restyle = Restyle {
-            main: Some([0.9, 0.1, 0.1]),
-            size: Some(6.0),
-            ..Restyle::default()
-        };
-        let mut edit = relined(&mut arena, layer, "Line style", |lines| {
-            Some(restyled(lines, &[0, 1], &restyle))
-        })
-        .expect("a vector layer");
-        let after = saved(&arena);
-        assert_ne!(after, before);
-        let now = lines(&geometry(&arena, layer));
-        assert_eq!(now[0].colors[0], [0.9, 0.1, 0.1]);
-        assert!(relined(&mut arena, layer, "Nothing", |_| None).is_none());
-        edit.revert(&mut arena).expect("undone");
-        assert_eq!(saved(&arena), before);
-        edit.apply(&mut arena).expect("redone");
-        assert_eq!(saved(&arena), after);
-    }
 }

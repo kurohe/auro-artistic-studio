@@ -14,13 +14,6 @@ pub struct SpringParams {
 }
 
 impl SpringParams {
-    /// The damping ratio `ζ = c / (2√(km))`: below 1 overshoots, 1 is
-    /// critically damped, above 1 is sluggish.
-    #[must_use]
-    pub fn damping_ratio(&self) -> f32 {
-        self.damping / (2.0 * (self.stiffness * self.mass).sqrt())
-    }
-
     /// The least and most stiffness an animation runs with: softer
     /// crawls for seconds, stiffer than this moves faster than a frame
     /// shows.
@@ -237,12 +230,6 @@ mod tests {
         (1..=10_000)
             .find(|_| !spring.step(dt))
             .expect("spring settles")
-    }
-
-    #[test]
-    fn default_constants_are_near_critical_damping() {
-        let ratio = PARAMS.damping_ratio();
-        assert!((0.95..=1.05).contains(&ratio), "ζ = {ratio}");
     }
 
     #[test]

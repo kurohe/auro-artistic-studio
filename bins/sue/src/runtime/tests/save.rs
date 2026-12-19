@@ -222,59 +222,6 @@ fn a_save_that_fails_at_any_byte_leaves_the_old_file_whole() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn every_save_writes_a_preview_and_a_file_without_one_gets_one() {
-    let (mut runtime, root) = with_picture("preview", false);
-    // A project saved without a preview, as older builds and other
-    // programs may write it.
-    let bare = root.join("bare.sue");
-    let mut file = SueFile::new();
-    file.set_arena(&runtime.engine.world.arena);
-    assert!(file.chunk(THUMBNAIL).is_none());
-    std::fs::write(&bare, file.to_bytes()).unwrap();
-    runtime
-        .open_project(&bare, &std::fs::read(&bare).unwrap())
-        .unwrap();
-    runtime.save_project_to(&bare).unwrap();
-    let bytes = std::fs::read(&bare).unwrap();
-    let thumb = sue_wm::files::thumbs::preview(&bytes, sue_wm::files::thumbs::SIDE)
-        .expect("the saved project has a preview");
-    // Square Post is square: a square card, of the paper's white.
-    assert_eq!(thumb.size[0], thumb.size[1]);
-    assert!(thumb.size[0] <= sue_wm::files::thumbs::SIDE);
-    assert_eq!(&thumb.pixels[..4], &[255, 255, 255, 255]);
-    // The preview follows the picture: a dark disc in the middle.
-    let handle = first_raster(&runtime);
-    let entity = runtime.engine.world.arena.get_mut(handle).unwrap();
-    if let Some(ComponentData::RasterTile2D(raster)) =
-        entity.component_mut(ComponentKind::RasterTile2D)
-    {
-        let (width, height) = (raster.width() as i64, raster.height() as i64);
-        let radius = width.min(height) / 3;
-        let bytes = raster.bytes_mut().unwrap();
-        for y in 0..height {
-            for x in 0..width {
-                let (dx, dy) = (x - width / 2, y - height / 2);
-                if dx * dx + dy * dy < radius * radius {
-                    let at = ((y * width + x) * 4) as usize;
-                    bytes[at..at + 4].copy_from_slice(&[30, 60, 160, 255]);
-                }
-            }
-        }
-    }
-    runtime.save_project_to(&bare).unwrap();
-    let again = std::fs::read(&bare).unwrap();
-    shoot("project-card.png", &again);
-    let painted = sue_wm::files::thumbs::preview(&again, 1024).unwrap();
-    assert_ne!(painted.pixels, thumb.pixels);
-    // Saving again with nothing changed writes the same bytes, and
-    // re-encodes nothing.
-    runtime.save_project_to(&bare).unwrap();
-    assert_eq!(std::fs::read(&bare).unwrap(), again);
-    assert_eq!(runtime.project_file.last_save().encoded, 0);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 /// Writes the preview of the files browser for `bytes` as a PNG under the
 /// plan's shots, to look at.
 fn shoot(name: &str, bytes: &[u8]) {

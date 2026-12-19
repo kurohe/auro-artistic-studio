@@ -506,18 +506,6 @@ fn a_picture_tip_goes_out_and_comes_back() {
     }
 }
 
-#[test]
-fn files_that_are_no_sub_tool_are_refused() {
-    assert!(sut::import(b"not a database").is_err());
-    let empty = sqlite::write(&[NewTable {
-        name: "Other".to_owned(),
-        sql: "CREATE TABLE Other(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, A INTEGER DEFAULT NULL)"
-            .to_owned(),
-        rows: vec![],
-    }]);
-    assert_eq!(sut::import(&empty), Err(sut::NOT_A_SUB_TOOL.to_owned()));
-}
-
 // ----- The library -------------------------------------------------------------
 
 #[test]

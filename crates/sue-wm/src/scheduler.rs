@@ -112,12 +112,6 @@ impl FrameScheduler {
         }
     }
 
-    /// `true` if something asked for a redraw that has not been drawn yet.
-    #[must_use]
-    pub fn has_damage(&self) -> bool {
-        self.damage.is_some()
-    }
-
     /// Marks `rect` as needing a redraw. Regions merge by union.
     pub fn invalidate(&mut self, rect: Rect) {
         self.damage = Some(match self.damage {
@@ -125,11 +119,6 @@ impl FrameScheduler {
             Some(Damage::Region(existing)) => Damage::Region(existing.union(rect)),
             Some(Damage::Full) => Damage::Full,
         });
-    }
-
-    /// Marks everything as needing a redraw.
-    pub fn invalidate_all(&mut self) {
-        self.damage = Some(Damage::Full);
     }
 
     /// Declares whether an animation is running.
@@ -173,12 +162,6 @@ impl FrameScheduler {
         self.animating
     }
 
-    /// Frames rendered so far.
-    #[must_use]
-    pub fn frames_rendered(&self) -> u64 {
-        self.frames
-    }
-
     /// Frames skipped because nothing changed.
     #[must_use]
     pub fn sleeps(&self) -> u64 {
@@ -189,46 +172,6 @@ impl FrameScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn idle_scenes_sleep() {
-        let mut scheduler = FrameScheduler::new(HardwareProfile::HighRefresh, 240);
-        assert_eq!(scheduler.demand(), RenderDemand::Sleep);
-        assert!(scheduler.begin_frame().is_none());
-        assert_eq!((scheduler.frames_rendered(), scheduler.sleeps()), (0, 1));
-    }
-
-    #[test]
-    fn damage_merges_and_is_consumed_by_one_frame() {
-        let mut scheduler = FrameScheduler::new(HardwareProfile::Balanced, 144);
-        scheduler.invalidate(Rect::from_min_size(
-            egui::pos2(0.0, 0.0),
-            egui::vec2(10.0, 10.0),
-        ));
-        scheduler.invalidate(Rect::from_min_size(
-            egui::pos2(20.0, 0.0),
-            egui::vec2(10.0, 10.0),
-        ));
-        assert_eq!(
-            scheduler.demand(),
-            RenderDemand::ActiveFrame { target_hz: 60 }
-        );
-        let ticket = scheduler.begin_frame().unwrap();
-        assert_eq!(
-            ticket.damage,
-            Some(Damage::Region(Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(30.0, 10.0)
-            )))
-        );
-        assert!(scheduler.begin_frame().is_none());
-        scheduler.invalidate_all();
-        scheduler.invalidate(Rect::from_min_size(
-            egui::pos2(1.0, 1.0),
-            egui::vec2(1.0, 1.0),
-        ));
-        assert_eq!(scheduler.begin_frame().unwrap().damage, Some(Damage::Full));
-    }
 
     #[test]
     fn animations_keep_frames_coming_at_the_profile_rate() {
@@ -244,20 +187,6 @@ mod tests {
         );
         scheduler.set_animating(false);
         assert!(scheduler.demand().is_sleep());
-    }
-
-    #[test]
-    fn a_user_cap_lowers_the_frame_rate() {
-        let mut scheduler = FrameScheduler::new(HardwareProfile::HighRefresh, 240);
-        assert_eq!(scheduler.target_hz(), 240);
-        scheduler.set_frame_cap(60);
-        assert_eq!(scheduler.target_hz(), 60);
-        scheduler.set_frame_cap(500);
-        assert_eq!(scheduler.target_hz(), 240, "a cap never raises the rate");
-        scheduler.invalidate_all();
-        assert!(scheduler.has_damage());
-        scheduler.begin_frame();
-        assert!(!scheduler.has_damage());
     }
 
     #[test]

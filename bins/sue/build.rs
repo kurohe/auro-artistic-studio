@@ -52,7 +52,47 @@ fn res_of(ico: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Finds the add-ons in `addons/*.rs` and writes `addons.rs` into the build
+/// folder: a `mod` for each file and `register_all`, which calls each file's
+/// `register`. Dropping a file in is all it takes; no list to edit.
+fn add_ons() {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let folder = root.join("addons");
+    println!("cargo:rerun-if-changed={}", folder.display());
+    let mut names: Vec<String> = std::fs::read_dir(&folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .filter_map(|path| path.file_stem().map(|n| n.to_string_lossy().into_owned()))
+        .filter(|name| {
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+        })
+        .collect();
+    names.sort();
+    let mut code = String::new();
+    for name in &names {
+        let path = folder.join(format!("{name}.rs"));
+        println!("cargo:rerun-if-changed={}", path.display());
+        code.push_str(&format!(
+            "#[path = {:?}]\nmod {name};\n",
+            path.display().to_string()
+        ));
+    }
+    code.push_str("\n/// Registers every add-on found in `addons/`.\npub fn register_all() {\n");
+    for name in &names {
+        code.push_str(&format!("    {name}::register();\n"));
+    }
+    code.push_str("}\n");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("addons.rs");
+    let _ = std::fs::write(out, code);
+}
+
 fn main() {
+    add_ons();
     // When this copy was built, for the update check: a release made
     // after it is newer than it, whatever the version numbers say.
     // A reproducible build names its own time.

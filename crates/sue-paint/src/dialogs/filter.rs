@@ -14,7 +14,9 @@ use sue_wm::{AppletContext, ArenaEdit, Theme, widgets};
 use super::Outcome;
 use crate::doc;
 use crate::filters::{Filter, LEVELS_SAME, SMART_LEVELS};
-use crate::gradient_bar::{GradientLibrary, gradient_bar, looks_alike, paint_gradient, stop_ui};
+use crate::gradient_bar::{
+    GradientLibrary, color, gradient_bar, looks_alike, number, paint_gradient, stop_ui,
+};
 use crate::gradient_map::GradientMap;
 use crate::select::Selection;
 use crate::studio::SuePaint;
@@ -371,33 +373,7 @@ fn label_room(theme: &Theme) -> f32 {
     theme.space(Space::S9) * 3.0
 }
 
-/// A slider for `value` with its name before it and in its tooltip.
-fn number(
-    ui: &mut Ui,
-    salt: &str,
-    label: &str,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    decimals: usize,
-    theme: &Theme,
-) -> bool {
-    let mut wide = f64::from(*value);
-    let response = ui::slider(
-        ("sue-paint-filter", salt),
-        &mut wide,
-        f64::from(*range.start())..=f64::from(*range.end()),
-    )
-    .label(label)
-    .label_width(label_room(theme))
-    .decimals(decimals)
-    .show(ui, theme);
-    let changed = response.changed();
-    ui::tooltip(response, &Tip::new(label), theme);
-    if changed {
-        *value = wide as f32;
-    }
-    changed
-}
+
 
 /// [`number`], its values mapped by their logarithm (sizes).
 fn size(
@@ -487,24 +463,7 @@ fn check(ui: &mut Ui, salt: &str, label: &str, value: &mut bool, theme: &Theme) 
     clicked
 }
 
-/// A color swatch that opens the color wheel, with its name beside it.
-fn color(ui: &mut Ui, salt: &str, label: &str, rgb: &mut [u8; 3], theme: &Theme) -> bool {
-    let mut changed = false;
-    ui.horizontal(|ui| {
-        let mut rgba = [rgb[0], rgb[1], rgb[2], 255];
-        let pick = sue_wm::color_button(ui, ("sue-paint-filter", salt), &mut rgba, false, theme);
-        if pick.changed {
-            *rgb = [rgba[0], rgba[1], rgba[2]];
-            changed = true;
-        }
-        ui.label(
-            egui::RichText::new(label)
-                .font(theme.text_font(TextRole::Body))
-                .color(theme.text),
-        );
-    });
-    changed
-}
+
 
 /// A line of muted text under the settings.
 fn note(ui: &mut Ui, text: &str, theme: &Theme) {

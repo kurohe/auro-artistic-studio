@@ -16,22 +16,9 @@ use egui::{Event, Key, Modifiers, PointerButton, pos2};
 
 // Helpers.
 
-/// The whole arena as bytes, so two states compare exactly.
-fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    let mut out = sue_core::codec::Writer::new();
-    paint.runtime.engine.world.arena.encode(&mut out);
-    out.into_bytes()
-}
 
-/// The picture Sue Paint has open.
-fn picture(paint: &PaintDriver) -> sue_core::EntityId {
-    paint
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .and_then(|applet| applet.focus())
-        .expect("a canvas is open")
-}
+
+
 
 /// The open picture's layers, bottom first.
 fn layers(paint: &PaintDriver) -> Vec<sue_paint::doc::LayerInfo> {

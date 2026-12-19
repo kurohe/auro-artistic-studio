@@ -393,14 +393,6 @@ pub struct ProjectsState {
 }
 
 impl ProjectsState {
-    /// Every project on `shelf`, newest first.
-    #[must_use]
-    pub fn on_shelf(shelf: Shelf) -> Self {
-        Self {
-            shelf,
-            ..Self::default()
-        }
-    }
 }
 
 /// Forgets a project in the work Sue remembers (files stay on disk), or

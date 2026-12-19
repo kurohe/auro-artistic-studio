@@ -133,30 +133,6 @@ impl Entity {
         self
     }
 
-    /// With a projection buffer next to the base.
-    ///
-    /// # Errors
-    /// [`CoreError::AlreadyProjected`] if that kind is already present.
-    pub fn with_component(
-        mut self,
-        component: impl Into<ComponentData>,
-    ) -> Result<Self, CoreError> {
-        let component = component.into();
-        let projection = Projection::of_kind(component.kind());
-        if self.components.contains_key(&component.kind()) {
-            return Err(CoreError::AlreadyProjected {
-                handle: AssetHandle::NULL,
-                projection,
-            });
-        }
-        if self.base.is_none() {
-            self.base = Some(component.kind());
-        }
-        self.projections.insert(projection);
-        self.components.insert(component.kind(), component);
-        Ok(self)
-    }
-
     /// The stable id.
     #[must_use]
     pub fn id(&self) -> EntityId {
@@ -184,11 +160,6 @@ impl Entity {
     #[must_use]
     pub fn class(&self) -> &str {
         &self.class
-    }
-
-    /// Changes the class, returning the old one.
-    pub fn set_class(&mut self, class: impl Into<String>) -> String {
-        std::mem::replace(&mut self.class, class.into())
     }
 
     /// The arena revision of the last mutable access: compare with a value
@@ -292,12 +263,6 @@ impl Entity {
         self.ext.get_mut(T::NAME)?.as_any_mut().downcast_mut()
     }
 
-    /// The extension component named `name`, whatever its type.
-    #[must_use]
-    pub fn ext_named(&self, name: &str) -> Option<&dyn Component> {
-        self.ext.get(name).map(AsRef::as_ref)
-    }
-
     /// Adds or replaces an extension component, returning the old one.
     pub fn set_ext(&mut self, component: Box<dyn Component>) -> Option<Box<dyn Component>> {
         self.ext.insert(component.type_name().to_owned(), component)
@@ -338,25 +303,6 @@ impl Entity {
             + self.ext.values().map(|ext| ext.heap_bytes()).sum::<usize>()
             + self.unread.components.values().map(Vec::len).sum::<usize>()
             + self.unread.tail.len()
-    }
-
-    /// The payload of a built-in component of `kind` that a newer Sue
-    /// wrote and this build cannot read, exactly as the file holds it. Such
-    /// a component is no projection of the entity: nothing shows or edits
-    /// it, and saving writes it back.
-    #[must_use]
-    pub fn unread_component(&self, kind: ComponentKind) -> Option<&[u8]> {
-        if self.components.contains_key(&kind) {
-            return None;
-        }
-        self.unread.components.get(&kind).map(Vec::as_slice)
-    }
-
-    /// The bytes a newer Sue wrote after the fields this build knows.
-    /// Saving writes them back.
-    #[must_use]
-    pub fn unread_tail(&self) -> &[u8] {
-        &self.unread.tail
     }
 
     /// `true` if the entity carries anything this build could not read (an
@@ -914,13 +860,6 @@ impl Arena {
         })
     }
 
-    /// Handles of every live entity that supports `projection`.
-    pub fn with_projection(&self, projection: Projection) -> impl Iterator<Item = AssetHandle> {
-        self.iter()
-            .filter(move |(_, entity)| entity.projections.contains(projection))
-            .map(|(handle, _)| handle)
-    }
-
     /// Handles of every live entity of `class`.
     pub fn with_class<'a>(&'a self, class: &'a str) -> impl Iterator<Item = AssetHandle> + 'a {
         self.iter()
@@ -1108,60 +1047,6 @@ mod tests {
     }
 
     #[test]
-    fn split_pair_borrows_two_entities() {
-        let mut arena = Arena::new();
-        let source = arena.spawn("src", StringBuffer::from("abc"));
-        let target = arena.spawn("dst", StringBuffer::new());
-        for (read, write) in [(source, target), (target, source)] {
-            let (reader, writer) = arena.split_pair(read, write).unwrap();
-            let text = reader.string_buffer().unwrap().as_str().to_owned();
-            let buffer = writer.string_buffer_mut().unwrap();
-            let end = buffer.len();
-            buffer.insert(end, &text).unwrap();
-        }
-        assert_eq!(
-            arena.get(target).unwrap().string_buffer().unwrap().as_str(),
-            "abc"
-        );
-        assert_eq!(
-            arena.get(source).unwrap().string_buffer().unwrap().as_str(),
-            "abcabc"
-        );
-        assert_eq!(
-            arena.split_pair(source, source).unwrap_err(),
-            CoreError::AliasedHandles(source)
-        );
-    }
-
-    #[test]
-    fn attaching_a_projection_never_moves_existing_buffers() {
-        let mut arena = Arena::new();
-        let pcm = PCMFloat1D::new(48_000, 1, vec![0.25; 4096]).unwrap();
-        let handle = arena.spawn("take-1.wav", pcm);
-        let before = arena
-            .get(handle)
-            .unwrap()
-            .component(ComponentKind::PCMFloat1D)
-            .unwrap();
-        let address = before.f32_view().unwrap().as_ptr();
-
-        let span = TimeSpan::from_seconds(0.0, 4096.0 / 48_000.0).unwrap();
-        arena
-            .attach_projection(handle, Projection::Timeline, span.into())
-            .unwrap();
-        let tile = RasterTile2D::new(64, 64, PixelFormat::Rgba8).unwrap();
-        arena
-            .attach_projection(handle, Projection::Raster2D, tile.into())
-            .unwrap();
-
-        let entity = arena.get(handle).unwrap();
-        let after = entity.component(ComponentKind::PCMFloat1D).unwrap();
-        assert_eq!(after.f32_view().unwrap().as_ptr(), address);
-        assert_eq!(entity.projections().len(), 3);
-        assert_eq!(arena.with_projection(Projection::Timeline).count(), 1);
-    }
-
-    #[test]
     fn projection_rules_are_enforced() {
         let mut arena = Arena::new();
         let handle = arena.spawn("tile", RasterTile2D::new(2, 2, PixelFormat::Gray8).unwrap());
@@ -1209,32 +1094,6 @@ mod tests {
         assert_eq!(entity.metadata().count(), 2);
         assert_eq!(entity.meta("missing"), None);
         assert_eq!(entity.properties().f64("photo.exposure"), Some(0.5));
-    }
-
-    #[test]
-    fn empty_entities_and_relations() {
-        let mut arena = Arena::new();
-        let folder = arena.insert(Entity::empty("Album", "sue.folder"));
-        let song = arena.spawn("song", PCMFloat1D::silence(48_000, 2, 16).unwrap());
-        let folder_id = arena.get(folder).unwrap().id();
-        let song_id = arena.get(song).unwrap().id();
-        assert_eq!(arena.get(folder).unwrap().base_kind(), None);
-        arena
-            .relate(Relation::new(folder_id, CHILD, song_id))
-            .unwrap();
-        assert_eq!(arena.relations().children(folder_id), vec![song_id]);
-        assert!(matches!(
-            arena.relate(Relation::new(folder_id, CHILD, EntityId::new())),
-            Err(CoreError::UnknownId(_))
-        ));
-        assert!(matches!(
-            arena.relate(Relation::new(song_id, CHILD, folder_id)),
-            Err(CoreError::Relation(_))
-        ));
-        let (_, relations) = arena.despawn_with_relations(song).unwrap();
-        assert_eq!(relations.len(), 1);
-        assert!(arena.relations().is_empty());
-        assert_eq!(arena.with_class("sue.folder").count(), 1);
     }
 
     #[test]

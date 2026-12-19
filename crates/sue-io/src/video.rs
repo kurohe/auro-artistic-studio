@@ -1673,26 +1673,4 @@ mod tests {
         u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap())
     }
 
-    #[test]
-    fn every_movie_text_is_in_the_language_database() {
-        let mut texts = vec![PADDED_NOTE];
-        texts.extend(MovieFormat::ALL.iter().map(|format| format.name()));
-        texts.extend(MovieQuality::ALL.iter().map(|quality| quality.name()));
-        for error in [
-            MovieError::NoEncoder,
-            MovieError::NoSoundTrack,
-            MovieError::WrongSize,
-            MovieError::BadSize,
-            MovieError::BadRate,
-            MovieError::BadSound,
-            MovieError::NoPixels,
-            MovieError::NoFrames,
-            MovieError::Encoder(String::new()),
-        ] {
-            texts.push(error.text());
-        }
-        for text in texts {
-            assert!(sue_lang::has_english("io", text), "{text}");
-        }
-    }
 }

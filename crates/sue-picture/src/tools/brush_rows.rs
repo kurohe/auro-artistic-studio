@@ -214,17 +214,6 @@ impl PresetRows {
         }
     }
 
-    /// The angle a tip read back from a preset these settings were laid
-    /// on ([`Self::apply`]) had before: the quarter turn of a vertical
-    /// thickness taken off `angle`.
-    #[must_use]
-    pub fn unturned(&self, angle: f32) -> f32 {
-        if self.vertical && self.thickness < 1.0 {
-            angle - 90.0
-        } else {
-            angle
-        }
-    }
 }
 
 /// Anti-overflow: the stroke stays inside the area the reference layer's
@@ -339,34 +328,6 @@ mod tests {
         .to_preset();
         preset.set(param::ANGLE, 10.0);
         preset
-    }
-
-    #[test]
-    fn every_row_reads_back_from_the_preset_it_was_laid_on() {
-        let rows = PresetRows {
-            blend: BlendMode::Multiply,
-            amount: 0.4,
-            stretch: 0.7,
-            blur: 0.25,
-            thickness: 0.3,
-            vertical: true,
-            density: 0.55,
-            gap: Gap::Fixed,
-            fixed_gap: 12.0,
-            tips: Vec::new(),
-        };
-        let mut preset = mixing();
-        rows.apply(&mut preset, 0.1);
-        assert_eq!(preset.blend, BlendMode::Multiply);
-        let mix = preset.mix.expect("still mixing");
-        assert_eq!((mix.load, mix.pull, mix.blur), (0.4, 0.7, 0.25));
-        assert_eq!(preset.value(param::ANGLE), Some(100.0), "turned a quarter");
-        assert_eq!(preset.spacing, Spacing::Fixed);
-        // Through the file's bytes, as a brush file keeps it.
-        let back = BrushPreset::from_bytes(&preset.to_bytes()).expect("reads");
-        let read = PresetRows::of_preset(&back);
-        assert_eq!(read, rows);
-        assert_eq!(read.unturned(100.0), 10.0);
     }
 
     #[test]

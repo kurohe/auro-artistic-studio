@@ -138,6 +138,8 @@ pub(super) struct HubState {
     /// and waits for the wheel to rest.
     wheel: f32,
     wheel_spent: bool,
+    /// Add-ons taken from the registry: Start ones first, then windows.
+    addons: Vec<Box<dyn crate::HubAddon>>,
 }
 
 impl Default for HubState {
@@ -162,6 +164,7 @@ impl Default for HubState {
             strip_focus: 0,
             wheel: 0.0,
             wheel_spent: false,
+            addons: Vec::new(),
         }
     }
 }
@@ -395,12 +398,6 @@ impl Shell {
     /// in those that are done).
     pub fn hub_working(&mut self) -> bool {
         self.hub.thumbs.poll()
-    }
-
-    /// `true` when the Files place holds a finished thumbnail of `path`
-    /// (asking starts one in the background if there is none).
-    pub fn hub_has_thumbnail(&mut self, path: &std::path::Path) -> bool {
-        self.hub.thumbs.get(path).is_some()
     }
 
     /// Opens the Transfers popup over the Hub.

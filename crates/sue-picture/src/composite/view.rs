@@ -100,13 +100,6 @@ impl FrameView {
         out
     }
 
-    /// The same with every layer in `ids` hidden as well (a tool's own
-    /// exclusions, as Fill and Auto Select take them).
-    #[must_use]
-    pub fn hiding(mut self, ids: impl IntoIterator<Item = EntityId>) -> Self {
-        self.hidden.extend(ids);
-        self
-    }
 }
 
 /// A hidden cel shown anyway: in a color, faintly.

@@ -246,6 +246,7 @@ impl Runtime {
     /// Never today; kept for start-up checks.
     pub fn new(engine: Engine) -> Result<Self, String> {
         let theme = Theme::from_rice(&engine.world.rice);
+        crate::addons::register_all();
         let shell = Shell::new(
             engine.config.clone(),
             theme,

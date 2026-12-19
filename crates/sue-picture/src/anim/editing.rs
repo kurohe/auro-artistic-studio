@@ -684,39 +684,6 @@ pub fn insert_frames(
     Some(edit)
 }
 
-/// `sequence` with `cels` shown in turn on track `track` from frame
-/// `start`, each for `every` frames (Assign multiple cels); what showed
-/// after the last is kept. The timeline grows to hold them; its new
-/// length is returned.
-#[must_use]
-pub fn assign_in_turn(
-    sequence: &Sequence,
-    track: usize,
-    start: u32,
-    cels: &[EntityId],
-    every: u32,
-    length: u32,
-    blank_source: EntityId,
-) -> (Sequence, u32) {
-    let every = every.max(1);
-    let end = start + every * cels.len() as u32;
-    let length = length.max(end);
-    let mut out = sequence.clone();
-    let rate = sequence.rate;
-    if let Some(old) = sequence.tracks.get(track).filter(|old| old.kind == CELS) {
-        let new = cels
-            .iter()
-            .enumerate()
-            .map(|(index, cel)| {
-                let at = start + every * index as u32;
-                (at, key_clip(Some(*cel), at, blank_source, rate))
-            })
-            .collect();
-        out.tracks[track] = rewrite(old, rate, length, [start, end], new, blank_source);
-    }
-    (out, length)
-}
-
 /// The kinds of track label, as Clip Studio Paint draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TrackLabel {
@@ -1300,38 +1267,6 @@ mod tests {
         assert_eq!(spans(&inserted, 1), vec![(0, 12)]);
         let back = shift_tracks(&inserted, 2, -2, 10, None);
         assert_eq!(back, sequence, "deleting what was inserted restores it");
-    }
-
-    #[test]
-    fn several_cels_are_assigned_in_turn() {
-        let (a, b, c, d) = (
-            EntityId::new(),
-            EntityId::new(),
-            EntityId::new(),
-            EntityId::new(),
-        );
-        let sequence = timeline_of(&[(0, Some(d))], 8);
-        let (out, length) = assign_in_turn(&sequence, 0, 1, &[a, b, c], 2, 8, EntityId::NIL);
-        assert_eq!(length, 8);
-        assert_eq!(
-            shown(&out, 0, 8),
-            vec![
-                Some(d),
-                Some(a),
-                Some(a),
-                Some(b),
-                Some(b),
-                Some(c),
-                Some(c),
-                Some(d)
-            ]
-        );
-        let (longer, length) = assign_in_turn(&sequence, 0, 4, &[a, b], 3, 8, EntityId::NIL);
-        assert_eq!(length, 10);
-        assert_eq!(
-            shown(&longer, 0, 10)[4..],
-            [Some(a), Some(a), Some(a), Some(b), Some(b), Some(b)]
-        );
     }
 
     #[test]

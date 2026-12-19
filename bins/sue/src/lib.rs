@@ -9,6 +9,7 @@ macro_rules! tr {
     ($($arg:tt)*) => { sue_lang::tr!("sue", $($arg)*) };
 }
 
+mod addons;
 mod applets;
 mod desktop;
 mod engine;
@@ -54,9 +55,10 @@ Usage: sue [--self-check | --snapshot <dir> | --version | --help]
   lang check [tag]  Check one language (or all) against English: missing,
                     stale and mismatched messages, ready to translate";
 
+/// Prints Sue's name, codename and motto, at the start of a self-check.
 fn banner() {
-    println!("Sue v{SUE_VERSION} \"{SUE_CODENAME}\", the Singular Unified Engine");
-    println!("\"{SUE_MOTTO}\"");
+    println!("Sue {SUE_VERSION} \"{SUE_CODENAME}\"");
+    println!("{SUE_MOTTO}");
     println!();
 }
 

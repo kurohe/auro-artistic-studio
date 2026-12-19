@@ -18,13 +18,6 @@ pub struct World {
 }
 
 impl World {
-    /// Writes the document (entities and relations) into `file`, keeping
-    /// every other chunk it already has, so chunks this build does not know
-    /// (an older build's canvas layout, say) survive untouched.
-    pub fn write_into(&self, file: &mut SueFile) {
-        file.set_arena(&self.arena);
-    }
-
     /// Replaces the document with the one in `file`; the rice is untouched.
     /// Old handles go stale (never reused for the new entities), so the
     /// caller must start a new undo history.
@@ -105,58 +98,6 @@ mod tests {
     use sue_core::txn::{InsertText, Rename};
     use sue_core::{Chunk, StringBuffer, UndoStack};
     use sue_rice::{RiceValue, SetRiceValue};
-
-    #[test]
-    fn projects_save_and_open_and_keep_chunks_this_build_does_not_know() {
-        let mut world = World::default();
-        let doc = world.arena.spawn("doc", StringBuffer::from("shared"));
-        let doc_id = world.arena.get(doc).unwrap().id();
-        let mut file = SueFile::new();
-        // An older build's canvas layout, and anything newer, stay as they
-        // are: opaque bytes this build carries along.
-        for tag in [*b"SCNE", *b"XTRA"] {
-            file.set(Chunk {
-                tag,
-                version: 1,
-                payload: vec![7, 1],
-            });
-        }
-        world.write_into(&mut file);
-        let bytes = file.to_bytes();
-
-        let mut other = World::default();
-        let scratch = other.arena.spawn("scratch", StringBuffer::new());
-        let reopened = SueFile::from_bytes(&bytes).unwrap();
-        other
-            .load_file(&reopened, &ComponentRegistry::new())
-            .unwrap();
-        assert_eq!(other.arena.len(), 1, "only the document");
-        assert!(!other.arena.contains(scratch));
-        let loaded = other.arena.handle_of(doc_id).unwrap();
-        assert_ne!(loaded, doc, "new handles never alias old ones");
-        assert_eq!(
-            other
-                .arena
-                .get(loaded)
-                .unwrap()
-                .string_buffer()
-                .unwrap()
-                .as_str(),
-            "shared"
-        );
-        // Saved again, the unknown chunks are still there, byte for byte.
-        let mut again = reopened;
-        other.write_into(&mut again);
-        let again = SueFile::from_bytes(&again.to_bytes()).unwrap();
-        for tag in [*b"SCNE", *b"XTRA"] {
-            assert_eq!(again.chunk(tag).unwrap().payload, [7, 1]);
-        }
-        // An empty project leaves nothing.
-        other
-            .load_file(&SueFile::new(), &ComponentRegistry::new())
-            .unwrap();
-        assert!(other.arena.is_empty());
-    }
 
     #[test]
     fn one_history_undoes_data_and_theme_edits_in_order() {

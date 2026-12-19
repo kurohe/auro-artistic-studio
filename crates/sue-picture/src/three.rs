@@ -1272,32 +1272,6 @@ pub fn set_placement(
     Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
 }
 
-/// The edit that sets 3D layer `layer` to `view` and its object to
-/// `place` and draws the layer again, as one step named `label` (a drag
-/// of Tool Property that moved both).
-#[must_use]
-pub fn set_view_placed(
-    arena: &Arena,
-    layer: EntityId,
-    view: &View3D,
-    place: &Placement,
-    label: &str,
-) -> Option<Edit> {
-    let model_id = model_of(arena, layer)?;
-    let model = arena.get_by_id(model_id).ok()?;
-    let raster = crate::doc::raster(arena, layer)?;
-    let buffers = render_model(model, view, [raster.width(), raster.height()], place)?;
-    let drawn = draw(&buffers, view)?;
-    let mut edit = Edit::new(label);
-    for set in view.edits(layer) {
-        edit = edit.then(set);
-    }
-    for set in place.edits(model_id) {
-        edit = edit.then(set);
-    }
-    Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
-}
-
 /// How a new 3D layer looks at a figure of `kind`: a little from the
 /// side and above, the light carried on the camera so the figure is lit
 /// from wherever it is seen, and a hand from its back, where its

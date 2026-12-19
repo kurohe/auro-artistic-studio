@@ -71,19 +71,6 @@ pub fn available() -> bool {
     cfg!(target_os = "windows")
 }
 
-/// `true` where pictures can be decoded on the graphics card.
-#[must_use]
-pub fn hardware_available() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        sue_windows::decode::hardware_present()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        false
-    }
-}
-
 /// What `path` holds.
 ///
 /// # Errors

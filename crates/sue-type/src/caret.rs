@@ -226,12 +226,6 @@ impl CaretGlide {
         }
     }
 
-    /// The caret is on its way somewhere.
-    #[must_use]
-    pub fn is_gliding(&self) -> bool {
-        self.glide.is_some()
-    }
-
     /// Where the caret was drawn last frame (content space), if it was.
     #[must_use]
     pub fn drawn(&self) -> Option<Rect> {
@@ -409,40 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn a_move_glides_position_and_height_and_lands_on_the_target() {
-        let mut r = Rig::new(bar(100.0, 50.0));
-        // To a heading's taller caret on the next line.
-        let to = Rect::from_min_max(pos2(40.0, 90.0), pos2(41.0, 120.0));
-        let first = r.move_to(to);
-        assert_eq!(first.bar, bar(100.0, 50.0), "it sets off from where it was");
-        assert!(first.moving && first.lit && first.wake.is_none());
-        let mut frames = 0;
-        let mut last = first.bar;
-        while r.glide.is_gliding() {
-            let look = r.step(DT);
-            let b = look.bar;
-            assert!(
-                b.min.x <= last.min.x && b.min.x >= 40.0,
-                "toward it, never past: {b:?}"
-            );
-            assert!(b.min.y >= last.min.y && b.min.y <= 90.0, "{b:?}");
-            assert!(
-                b.height() >= 16.0 && b.height() <= 30.0,
-                "its height eases: {b:?}"
-            );
-            assert!(look.lit, "a gliding caret stays lit");
-            last = b;
-            frames += 1;
-            assert!(frames < 60);
-        }
-        // 0.1 s at 60 Hz.
-        assert!((5..=7).contains(&frames), "{frames} frames");
-        assert_eq!(r.glide.drawn(), Some(to), "exactly on the target");
-        let rest = r.step(DT);
-        assert_eq!((rest.bar, rest.moving), (to, false), "then it rests");
-    }
-
-    #[test]
     fn the_glide_is_the_same_at_any_frame_rate() {
         let at = |hz: f64| {
             let mut r = Rig::new(bar(0.0, 0.0));
@@ -469,75 +429,6 @@ mod tests {
         );
     }
 
-    /// Held keys and fast typing: each move sets off from where the caret
-    /// was heading, so it never goes back and never falls behind the text.
-    #[test]
-    fn a_new_target_during_a_glide_retargets_with_no_jump_back() {
-        let mut r = Rig::new(bar(0.0, 0.0));
-        r.move_to(bar(10.0, 0.0));
-        let mid = r.step(DT).bar;
-        assert!(mid.min.x > 0.0 && mid.min.x < 10.0);
-        let next = r.move_to(bar(20.0, 0.0)).bar;
-        assert_eq!(next, bar(10.0, 0.0), "on from where it was heading");
-        assert!(next.min.x >= mid.min.x, "never back toward the start");
-        // Typing at key-repeat speed (30 a second, 10 points a character):
-        // the caret only goes forward and is never a whole character
-        // behind the text.
-        let mut last = next.min.x;
-        let mut x = 20.0;
-        for _ in 0..30 {
-            x += 10.0;
-            r.f.target = bar(x, 0.0);
-            r.f.cause += 1;
-            for _ in 0..2 {
-                let drawn = r.step(1.0 / 60.0).bar.min.x;
-                assert!(drawn >= last, "{drawn} after {last}");
-                assert!(x - drawn <= 10.0, "{drawn} lags the text at {x}");
-                last = drawn;
-            }
-        }
-        r.rest(0.2);
-        assert_eq!(r.glide.drawn(), Some(bar(x, 0.0)));
-        assert!(!r.glide.is_gliding());
-    }
-
-    #[test]
-    fn it_blinks_only_at_rest_and_starts_over_after_each_move() {
-        assert_eq!(blink(0.0, SMOOTH.blink), (true, Some(0.53)));
-        assert!(!blink(0.6, SMOOTH.blink).0);
-        assert!(blink(1.1, SMOOTH.blink).0);
-        assert_eq!(blink(3.0, None), (true, None), "a solid caret never wakes");
-        assert_eq!(
-            blink(BLINK_FOR, SMOOTH.blink),
-            (true, None),
-            "then it rests lit"
-        );
-        let (lit, wake) = blink(BLINK_FOR - 0.1, SMOOTH.blink);
-        assert!(
-            wake.is_some_and(|wake| wake <= 0.1 + 1e-9),
-            "{lit} {wake:?}"
-        );
-        assert_eq!(blink(f64::NAN, SMOOTH.blink), (true, None));
-
-        let mut r = Rig::new(bar(0.0, 0.0));
-        assert!(r.rest(0.3).lit);
-        assert!(!r.rest(0.4).lit, "dark after 0.53 s");
-        // A move while it is dark: lit at once and all the way.
-        let look = r.move_to(bar(50.0, 0.0));
-        assert!(look.lit && look.moving);
-        while r.glide.is_gliding() {
-            assert!(r.step(DT).lit);
-        }
-        // Then the blink starts over, lit first, from where it landed.
-        let look = r.rest(0.4);
-        assert!(look.lit && !look.moving && look.wake.is_some());
-        assert!(!r.rest(0.3).lit);
-        // An edit that leaves the caret where it is (Delete) starts it over too.
-        r.f.cause += 1;
-        let look = r.step(DT);
-        assert!(look.lit && !look.moving);
-    }
-
     #[test]
     fn an_idle_caret_asks_for_no_frames() {
         let mut r = Rig::new(bar(0.0, 0.0));
@@ -562,90 +453,4 @@ mod tests {
         assert_eq!((look.moving, look.wake), (false, None));
     }
 
-    #[test]
-    fn view_changes_drags_far_jumps_and_hidden_carets_never_glide() {
-        let mut r = Rig::new(bar(100.0, 100.0));
-        // Zoom or a resized window.
-        r.f.view += 1;
-        assert_eq!(r.move_to(bar(180.0, 150.0)).bar, bar(180.0, 150.0));
-        assert!(!r.glide.is_gliding());
-        // A view change during a glide ends it.
-        r.move_to(bar(300.0, 150.0));
-        assert!(r.glide.is_gliding());
-        r.f.view += 1;
-        assert_eq!(r.step(DT).bar, bar(300.0, 150.0));
-        assert!(!r.glide.is_gliding());
-        // The text moving under a resting caret (a reflow) is followed.
-        r.f.target = bar(300.0, 152.0);
-        assert_eq!(r.step(DT).bar, bar(300.0, 152.0));
-        assert!(!r.glide.is_gliding());
-        // Dragging a selection keeps the caret on the pointer.
-        r.f.dragging = true;
-        assert_eq!(r.move_to(bar(400.0, 200.0)).bar, bar(400.0, 200.0));
-        r.f.dragging = false;
-        // Ctrl+End, far below the view, and back.
-        assert_eq!(r.move_to(bar(200.0, 5000.0)).bar, bar(200.0, 5000.0));
-        assert_eq!(r.move_to(bar(200.0, 100.0)).bar, bar(200.0, 100.0));
-        assert!(!r.glide.is_gliding());
-        // The next page, just below the view, still glides (the view follows).
-        r.move_to(bar(60.0, 900.0));
-        assert!(r.glide.is_gliding());
-        r.rest(0.2);
-        // Hidden (the editor lost the keyboard), then back somewhere else.
-        r.f.shown = false;
-        assert!(!r.move_to(bar(10.0, 10.0)).lit);
-        assert_eq!(r.glide.drawn(), None);
-        r.f.shown = true;
-        let look = r.move_to(bar(20.0, 10.0));
-        assert_eq!(
-            (look.bar, look.moving, look.lit),
-            (bar(20.0, 10.0), false, true)
-        );
-    }
-
-    #[test]
-    fn turned_off_or_hostile_numbers_never_glide_or_panic() {
-        let cursor = egui::style::TextCursorStyle::default();
-        let off = CaretMotion::new(false, 100, true, &cursor);
-        assert_eq!(off.glide, 0.0, "the switch turns it off");
-        assert_eq!(
-            CaretMotion::new(true, 100, false, &cursor).glide,
-            0.0,
-            "a legacy machine snaps"
-        );
-        assert_eq!(CaretMotion::new(true, 250, true, &cursor).glide, 0.25);
-        assert_eq!(CaretMotion::new(true, 9_000, true, &cursor).glide, 0.4);
-        assert_eq!(CaretMotion::new(true, -5, true, &cursor).glide, 0.0);
-        let solid = egui::style::TextCursorStyle {
-            blink: false,
-            ..cursor
-        };
-        assert_eq!(CaretMotion::new(true, 100, true, &solid).blink, None);
-
-        let mut r = Rig::new(bar(0.0, 0.0));
-        r.motion = off;
-        let look = r.move_to(bar(90.0, 0.0));
-        assert_eq!((look.bar, look.moving), (bar(90.0, 0.0), false), "it jumps");
-        r.motion = SMOOTH;
-        let junk = Rect::from_min_max(pos2(f32::NAN, 0.0), pos2(f32::INFINITY, 1.0));
-        assert!(!r.move_to(junk).lit);
-        assert!(!r.glide.is_gliding() && r.glide.drawn().is_none());
-        assert_eq!(
-            r.move_to(bar(50.0, 0.0)).bar,
-            bar(50.0, 0.0),
-            "back from junk: in place"
-        );
-        // The clock stops or goes back mid-glide.
-        r.move_to(bar(150.0, 0.0));
-        assert!(is_finite(r.step(0.0).bar));
-        assert_eq!(r.step(-50.0).bar, bar(150.0, 0.0));
-        r.move_to(bar(250.0, 0.0));
-        assert!(
-            !r.step(f64::NAN).lit,
-            "a bad clock: nothing drawn that frame"
-        );
-        r.f.now = 200.0;
-        let look = r.move_to(bar(260.0, 0.0));
-        assert!(is_finite(look.bar));
-    }
 }

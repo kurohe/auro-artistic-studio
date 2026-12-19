@@ -188,15 +188,6 @@ impl Handle {
         Self { at, ..self }
     }
 
-    /// This node turned about its own axes by `turn` (degrees about x,
-    /// y and z, as joints are turned).
-    #[must_use]
-    pub fn turned_by(self, turn: [f32; 3]) -> Self {
-        Self {
-            turn: mul(&self.turn, &euler(turn)),
-            ..self
-        }
-    }
 }
 
 /// `pose` with the chain `chain` (top joint first, see [`limb_of`])

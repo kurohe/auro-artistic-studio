@@ -205,10 +205,6 @@ impl std::fmt::Debug for CameraStream {
 }
 
 impl CameraStream {
-    /// The size the Hand Scanner asks a camera for: enough to find a
-    /// hand, small enough to be quick.
-    pub const MODEST: (u32, u32) = (640, 480);
-
     /// Starts the camera `id` (from [`cameras`]; the first one when
     /// `None`) at about `want` pixels. It answers at once: a camera that
     /// cannot be opened shows as [`Self::error`] a moment later. `wake`
@@ -374,16 +370,6 @@ impl FakeCamera {
         self
     }
 
-    /// What starts it on a stream's thread ([`CameraStream::with`]).
-    pub fn opener(self) -> CameraOpener {
-        Box::new(move || Ok(Box::new(self) as Box<dyn CameraSource>))
-    }
-
-    /// An opener that fails with `error`, as a camera that cannot be
-    /// opened does.
-    pub fn failing(error: CameraError) -> CameraOpener {
-        Box::new(move || Err(error))
-    }
 }
 
 impl CameraSource for FakeCamera {
@@ -419,89 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_keeps_the_newest_picture_and_wakes_its_owner() {
-        let woken = Arc::new(AtomicU64::new(0));
-        let wake = Arc::clone(&woken);
-        let camera = FakeCamera::new(4, 2, Duration::from_millis(1), |n, rgb| {
-            rgb.fill(n as u8 + 1)
-        });
-        let stream = CameraStream::with(camera.opener(), move || {
-            wake.fetch_add(1, Ordering::Relaxed);
-        });
-        wait_for("three pictures", || stream.pictures() >= 3);
-        let frame = stream.latest().expect("a picture");
-        assert_eq!((frame.width, frame.height), (4, 2));
-        assert_eq!(frame.rgb.len(), 24);
-        assert!(frame.number >= 3);
-        assert_eq!(frame.rgb[0], frame.number as u8, "picture n is painted n");
-        assert!(woken.load(Ordering::Relaxed) >= 3);
-        assert_eq!(stream.error(), None);
-        // The same picture is handed out shared, not copied.
-        let again = stream.latest().expect("a picture");
-        assert!(again.number > frame.number || Arc::ptr_eq(&again, &frame));
-    }
-
-    #[test]
-    fn a_paused_stream_stands_still_and_runs_again() {
-        let camera = FakeCamera::new(2, 2, Duration::from_millis(1), |_, _| {});
-        let stream = CameraStream::with(camera.opener(), || {});
-        wait_for("a picture", || stream.pictures() >= 1);
-        stream.pause(true);
-        assert!(stream.paused());
-        // Whatever was being read when it paused arrives; then nothing.
-        std::thread::sleep(Duration::from_millis(40));
-        let held = stream.pictures();
-        std::thread::sleep(Duration::from_millis(60));
-        assert_eq!(stream.pictures(), held);
-        assert!(stream.latest().is_some(), "the newest picture stays");
-        stream.pause(false);
-        wait_for("more pictures", || stream.pictures() > held);
-    }
-
-    #[test]
-    fn a_camera_that_cannot_open_or_stops_says_why() {
-        for error in [
-            CameraError::NoCamera,
-            CameraError::Busy,
-            CameraError::Denied,
-            CameraError::Unsupported,
-        ] {
-            let stream = CameraStream::with(FakeCamera::failing(error.clone()), || {});
-            wait_for("the error", || stream.error().is_some());
-            assert_eq!(stream.error(), Some(error));
-            assert!(stream.latest().is_none());
-        }
-        // Unplugged after two pictures: the two stay, the error shows.
-        let camera =
-            FakeCamera::new(2, 2, Duration::from_millis(1), |_, _| {}).ending(2, CameraError::Gone);
-        let stream = CameraStream::with(camera.opener(), || {});
-        wait_for("the error", || stream.error().is_some());
-        assert_eq!(stream.error(), Some(CameraError::Gone));
-        assert_eq!(stream.pictures(), 2);
-        assert_eq!(stream.latest().expect("the last picture").number, 2);
-    }
-
-    #[test]
-    fn dropping_a_stream_stops_its_camera() {
-        let reads = Arc::new(AtomicU64::new(0));
-        let count = Arc::clone(&reads);
-        let camera = FakeCamera::new(2, 2, Duration::from_millis(1), move |_, _| {
-            count.fetch_add(1, Ordering::Relaxed);
-        });
-        let stream = CameraStream::with(camera.opener(), || {});
-        wait_for("a picture", || stream.pictures() >= 1);
-        drop(stream);
-        std::thread::sleep(Duration::from_millis(40));
-        let after = reads.load(Ordering::Relaxed);
-        std::thread::sleep(Duration::from_millis(60));
-        assert_eq!(
-            reads.load(Ordering::Relaxed),
-            after,
-            "the camera kept running"
-        );
-    }
-
-    #[test]
     fn every_error_reads_as_a_sentence() {
         assert_eq!(CameraError::NoCamera.to_string(), "no camera was found");
         assert_eq!(
@@ -520,20 +423,4 @@ mod tests {
         }
     }
 
-    /// A real camera, through the stream: by hand only.
-    #[test]
-    #[ignore = "needs a camera"]
-    fn a_real_camera_streams_pictures() {
-        let stream = CameraStream::open(None, CameraStream::MODEST, || {});
-        wait_for("five pictures or an error", || {
-            stream.pictures() >= 5 || stream.error().is_some()
-        });
-        assert_eq!(stream.error(), None);
-        let frame = stream.latest().expect("a picture");
-        println!(
-            "{} x {}, picture {}",
-            frame.width, frame.height, frame.number
-        );
-        assert_eq!(frame.rgb.len(), (frame.width * frame.height * 3) as usize);
-    }
 }

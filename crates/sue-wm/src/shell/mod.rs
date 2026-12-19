@@ -390,12 +390,6 @@ impl Shell {
         self.form_factor.chosen(&self.config.interface)
     }
 
-    /// The device's own form factor, as the system detected it.
-    #[must_use]
-    pub fn device_form_factor(&self) -> FormFactor {
-        self.form_factor
-    }
-
     /// Starts quitting: each studio's work not saved is asked about first
     /// (Save, Do Not Save, Cancel), then `app.quit.checked` is requested.
     pub fn begin_quit(&mut self) {
@@ -527,11 +521,6 @@ impl Shell {
     #[must_use]
     pub fn is_animating(&self) -> bool {
         self.animating
-    }
-
-    /// Insets for notches and system bars.
-    pub fn set_safe_area(&mut self, safe_area: SafeAreaInsets) {
-        self.safe_area = safe_area;
     }
 
     fn spring_mode(&self) -> SpringMode {

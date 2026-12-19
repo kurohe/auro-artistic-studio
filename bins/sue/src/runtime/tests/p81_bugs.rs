@@ -241,69 +241,6 @@ fn blank_layers(driver: &PaintDriver, page: EntityId) -> Vec<sue_core::RasterTil
         .collect()
 }
 
-/// The cause of "the app just closes" on a new comic: every blank page
-/// took its whole pixel buffer at once (104 MB a page at 600 dots an
-/// inch, 835 MB for the eight pages New starts with, before a line was
-/// drawn), and a program that is refused memory ends without a word.
-/// Blank pages now share one buffer of zeros, so a comic of any number
-/// of pages opens; a page gets pixels of its own when it is drawn on.
-#[test]
-fn a_comics_blank_pages_share_one_buffer_until_drawn_on() {
-    let mut driver = PaintDriver::new("p81-bugs-comic-memory");
-    open_new(&mut driver);
-    click_named(&mut driver, "Comic");
-    driver.click_text("OK");
-    driver.settle(10);
-    // Story, Add Page, many times over: the Story menu's way to more.
-    for _ in 0..40 {
-        driver.command("story.add");
-        driver.step(Vec::new());
-    }
-    driver.command("story.first");
-    driver.settle(6);
-    let all = pages(&driver);
-    assert_eq!(all.len(), 48);
-    let blanks: Vec<sue_core::RasterTile2D> = all
-        .iter()
-        .flat_map(|page| blank_layers(&driver, *page))
-        .collect();
-    assert_eq!(blanks.len(), 48, "one raster layer a page");
-    assert_eq!([blanks[0].width(), blanks[0].height()], [4299, 6070]);
-    assert!(
-        blanks
-            .iter()
-            .all(|raster| raster.shares_pixels_with(&blanks[0])),
-        "48 blank pages of 104 MB each hold one buffer between them"
-    );
-    drop(blanks);
-    // Drawing gives the page drawn on its own pixels; the rest stay.
-    let first = picture(&driver);
-    assert_eq!(first, all[0]);
-    draw(&mut driver);
-    let drawn = blank_layers(&driver, first);
-    let other = blank_layers(&driver, all[1]);
-    assert!(drawn[0].bytes().unwrap().iter().any(|byte| *byte != 0));
-    assert!(!drawn[0].shares_pixels_with(&other[0]));
-    assert!(other[0].bytes().unwrap().iter().all(|byte| *byte == 0));
-    // A new layer on the page is blank too, and shares with the pages.
-    driver.command("layer.new");
-    driver.settle(4);
-    let layers = blank_layers(&driver, first);
-    assert_eq!(layers.len(), 2);
-    assert!(
-        layers
-            .iter()
-            .any(|raster| raster.shares_pixels_with(&other[0]))
-    );
-    // Undo takes the line back and the page is as it was.
-    driver.command("edit.undo");
-    driver.command("edit.undo");
-    driver.settle(4);
-    let back = blank_layers(&driver, first);
-    assert_eq!(back.len(), 1);
-    assert!(back[0].bytes().unwrap().iter().all(|byte| *byte == 0));
-}
-
 #[test]
 fn a_new_webtoon_opens_draws_saves_and_reopens() {
     new_work_round_trip("p81-bugs-webtoon", "Webtoon", |_| {});

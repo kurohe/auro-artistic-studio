@@ -72,32 +72,6 @@ impl Finder {
         }
     }
 
-    /// What replaces match `range` of `text`: `with` itself, or for a
-    /// regular expression `with` with `$1` and `${name}` filled in from
-    /// what it caught.
-    #[must_use]
-    pub fn replacement(&self, text: &str, range: Range<usize>, with: &str) -> String {
-        let Some(regex) = &self.regex else {
-            return with.to_owned();
-        };
-        // The match again, anchored where it was found, for its groups.
-        let Some(caught) = regex
-            .captures_at(text, range.start)
-            .filter(|caught| caught.get(0).is_some_and(|whole| whole.range() == range))
-        else {
-            return with.to_owned();
-        };
-        let mut out = String::new();
-        caught.expand(with, &mut out);
-        out
-    }
-
-    /// `true` if `selected` is exactly one match (Replace replaces the
-    /// selection only then).
-    #[must_use]
-    pub fn is_match(&self, selected: &str) -> bool {
-        !selected.is_empty() && self.matches(selected).first() == Some(&(0..selected.len()))
-    }
 }
 
 /// Plain text matches, case folded unless asked not to.
@@ -150,44 +124,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn plain_text_matches_by_case_and_whole_words() {
-        let text = "The cat sat. Cats scatter; the CAT.";
-        let all = Finder::new(&query("cat", false, false, false)).unwrap();
-        assert_eq!(all.matches(text).len(), 4);
-        let words = Finder::new(&query("cat", false, true, false)).unwrap();
-        assert_eq!(words.matches(text), vec![4..7, 31..34]);
-        let case = Finder::new(&query("cat", true, true, false)).unwrap();
-        assert_eq!(case.matches(text), vec![4..7]);
-        assert!(case.is_match("cat"));
-        assert!(!case.is_match("cats"));
-        assert_eq!(case.replacement(text, 4..7, "dog"), "dog");
-    }
-
-    #[test]
-    fn regular_expressions_match_and_fill_in_their_groups() {
-        let text = "Smith, John\nDoe, Jane\n";
-        let names = Finder::new(&query(r"^(\w+), (\w+)$", true, false, true)).unwrap();
-        let found = names.matches(text);
-        assert_eq!(found, vec![0..11, 12..21]);
-        assert_eq!(
-            names.replacement(text, found[1].clone(), "$2 $1"),
-            "Jane Doe"
-        );
-        let named =
-            Finder::new(&query(r"(?P<last>\w+), (?P<first>\w+)", true, false, true)).unwrap();
-        assert_eq!(
-            named.replacement(text, 0..11, "${first} ${last}"),
-            "John Smith"
-        );
-        // Case and whole words apply to expressions too.
-        let digits = Finder::new(&query(r"\d+", false, true, true)).unwrap();
-        assert_eq!(digits.matches("a1 22 b333c"), vec![3..5]);
-        let folded = Finder::new(&query("jo.n", false, false, true)).unwrap();
-        assert_eq!(folded.matches(text), vec![7..11]);
-        assert!(Finder::new(&query("(unclosed", true, false, true)).is_err());
-        // An expression that can match nothing finds no empty matches.
-        let empty = Finder::new(&query("x*", true, false, true)).unwrap();
-        assert_eq!(empty.matches("axxb"), vec![1..3]);
-    }
 }

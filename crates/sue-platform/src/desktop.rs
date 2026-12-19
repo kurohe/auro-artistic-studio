@@ -588,12 +588,6 @@ impl DesktopHost {
         &mut self.painter
     }
 
-    /// The window's logical size and scale.
-    #[must_use]
-    pub fn window_info(&self) -> &SurfaceInfo {
-        &self.info
-    }
-
     /// How many windows this system gives Sue: where it is
     /// [`WindowSupport::One`], [`DesktopApp::windows`] opens nothing and
     /// the application draws them inside the main window.

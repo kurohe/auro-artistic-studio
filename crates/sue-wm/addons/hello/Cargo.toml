@@ -1,0 +1,21 @@
+# An example add-on. Build it with the same toolchain as Sue and copy the
+# library into ~/.config/sue/addons/:
+#
+#     cargo build --release
+#     cp target/release/libhello.so ~/.config/sue/addons/    # .dll / .dylib elsewhere
+#
+# Keep `egui` and `sue-wm` on the very versions your Sue was built with
+# (point `sue-wm` at your checkout of Sue, and reuse its Cargo.lock).
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sue-wm = { path = "../.." }
+egui = "*" # same version as sue-wm's
+
+[workspace]

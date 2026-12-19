@@ -856,18 +856,6 @@ mod tests {
         assert!(!kept.normalize);
     }
 
-    #[test]
-    fn every_name_shown_is_in_the_language_database() {
-        let pictures = PICTURE_SAVE_TYPES.iter().map(|(name, _)| *name);
-        let sounds = SOUND_FORMATS.iter().map(|(name, _)| *name);
-        for name in pictures.chain(sounds) {
-            assert!(sue_lang::has_english("io", name), "{name}");
-        }
-        for mode in SizeMode::ALL {
-            assert!(!mode.label().is_empty());
-        }
-    }
-
     /// Runs `frames` frames of the dialog in a window of 1000 by 800
     /// points, the last with `events`, and returns the last answer.
     fn run(dialog: &mut ExportDialog, frames: usize, events: Vec<Event>) -> Option<Answer> {

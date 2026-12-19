@@ -234,11 +234,21 @@ impl SuePaint {
         let (visible, step) = self.on_screen;
         // Composited tiles are kept for the canvas being worked on only
         // (undo, a layer shown again, an animation's next round), less
-        // of them where memory is short.
-        let kept = if cx.view.form_factor == sue_platform::FormFactor::Desktop {
-            TILE_MEMORY
-        } else {
-            TILE_MEMORY / 4
+        // of them where memory is short: on a phone or tablet, and on a
+        // profile for old or battery-saving machines.
+        let kept = {
+            let by_form = if cx.view.form_factor == sue_platform::FormFactor::Desktop {
+                TILE_MEMORY
+            } else {
+                TILE_MEMORY / 4
+            };
+            match cx.view.profile {
+                sue_rice::HardwareProfile::LegacyLowSpec => by_form / 4,
+                sue_rice::HardwareProfile::MobileBatterySaver => by_form / 2,
+                sue_rice::HardwareProfile::HighRefresh | sue_rice::HardwareProfile::Balanced => {
+                    by_form
+                }
+            }
         };
         let active = self.active;
         for (index, doc) in self.docs.iter_mut().enumerate() {

@@ -121,16 +121,6 @@ impl Shell {
             .retain(|id| transfers.get(*id).is_some_and(|found| !found.finished()));
     }
 
-    /// The notice of the noticed transfer `id` while it runs and shows
-    /// (scripted runs and tests).
-    #[must_use]
-    pub fn working_notice_rects(&self, id: u64) -> Option<crate::ui::ToastRects> {
-        self.working
-            .iter()
-            .find(|(transfer, _)| *transfer == id)
-            .and_then(|(_, toast)| self.toasts.rects(*toast))
-    }
-
     /// How many notices the stack holds, those leaving included.
     #[must_use]
     pub fn notices(&self) -> usize {
@@ -146,43 +136,11 @@ impl Shell {
         self.touch();
     }
 
-    /// How many notices were folded behind the newest in the last frame
-    /// (the stack shows a few and says how many more there are).
-    #[must_use]
-    pub fn notices_folded(&self) -> usize {
-        self.toasts.folded()
-    }
-
     /// Where the button that unfolds the notices ("2 more") or folds them
     /// again was drawn last, while there is one.
     #[must_use]
     pub fn notices_fold_rect(&self) -> Option<Rect> {
         self.toasts.fold_rect()
-    }
-
-    /// The band the notices took in the last frame: from the top of the
-    /// highest to the bottom of their room, across the room. `None` when
-    /// none showed.
-    #[must_use]
-    pub fn notices_area(&self) -> Option<Rect> {
-        self.toasts.area()
-    }
-
-    /// The layer the notices were drawn on in the last frame: under the
-    /// dialogs' while a modal dialog is open, over everything else
-    /// otherwise.
-    #[must_use]
-    pub fn notices_layer(&self) -> Option<egui::LayerId> {
-        self.toasts.layer()
-    }
-
-    /// Where the notice of the last saved file and its buttons were drawn
-    /// last, while it shows (scripted runs and tests).
-    #[must_use]
-    pub fn saved_notice_rects(&self) -> Option<crate::ui::ToastRects> {
-        self.revealed
-            .last()
-            .and_then(|(id, _)| self.toasts.rects(*id))
     }
 
     pub(super) fn status_ui(

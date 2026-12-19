@@ -304,45 +304,6 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// The values of the record in `cell`, its blobs left where they are.
-    fn lazy_record(&self, cell: Cell) -> Result<Vec<LazyValue>, String> {
-        let start = self.range(cell, 0, cell.size.min(9))?;
-        let (header_size, first) = varint(&start, 0).ok_or("a record is short")?;
-        let header_size = usize::try_from(header_size).map_err(|_| "a record is broken")?;
-        let header = self.range(cell, 0, header_size)?;
-        let mut at = first;
-        let mut body = header_size;
-        let mut values = Vec::new();
-        while at < header_size {
-            let (kind, used) = varint(&header, at).ok_or("a record header is short")?;
-            at += used;
-            let len = serial_len(kind)?;
-            if kind >= 12 && kind % 2 == 0 {
-                body.checked_add(len)
-                    .filter(|end| *end <= cell.size)
-                    .ok_or("a record is short")?;
-                values.push(LazyValue::Blob(BlobRef {
-                    cell,
-                    start: body,
-                    len,
-                }));
-            } else {
-                let raw = self
-                    .range(cell, body, len)
-                    .map_err(|_| "a record is short")?;
-                values.push(match self.value(kind, &raw) {
-                    Value::Null => LazyValue::Null,
-                    Value::Integer(value) => LazyValue::Integer(value),
-                    Value::Real(value) => LazyValue::Real(value),
-                    Value::Text(text) => LazyValue::Text(text),
-                    Value::Blob(_) => return Err("a record is broken".to_owned()),
-                });
-            }
-            body = body.saturating_add(len);
-        }
-        Ok(values)
-    }
-
     /// The value of serial type `kind` whose bytes are `raw` (as long as
     /// [`serial_len`] says).
     fn value(&self, kind: u64, raw: &[u8]) -> Value {
@@ -610,22 +571,6 @@ impl<'a> Database<'a> {
         self.reader.page_size
     }
 
-    /// How many whole pages the bytes hold.
-    #[must_use]
-    pub fn page_count(&self) -> usize {
-        self.reader.bytes.len() / self.reader.page_size
-    }
-
-    /// How text is stored: `UTF-8`, `UTF-16LE` or `UTF-16BE`.
-    #[must_use]
-    pub fn text_encoding(&self) -> &'static str {
-        match self.reader.utf16 {
-            None => "UTF-8",
-            Some(false) => "UTF-16LE",
-            Some(true) => "UTF-16BE",
-        }
-    }
-
     /// Every row of the schema, in the order the database lists them.
     #[must_use]
     pub fn schema(&self) -> &[SchemaEntry] {
@@ -674,53 +619,6 @@ impl<'a> Database<'a> {
         })
     }
 
-    /// How many rows the table `name` has, counted without reading one,
-    /// or `None` when there is no such table.
-    ///
-    /// # Errors
-    /// When a page of the table is broken.
-    pub fn row_count(&self, name: &str) -> Result<Option<usize>, String> {
-        let Some((_, root)) = self.root(name) else {
-            return Ok(None);
-        };
-        let mut count = 0;
-        self.reader.table_cells(root, &mut |_, _, _| {
-            count += 1;
-            Ok(())
-        })?;
-        Ok(Some(count))
-    }
-
-    /// The table `name` with its blobs left in the database, or `None`
-    /// when there is none. Numbers and text are read; of a blob only the
-    /// place and the length.
-    ///
-    /// # Errors
-    /// When a page of the table is broken.
-    pub fn lazy_table(&self, name: &str) -> Result<Option<LazyTable>, String> {
-        let Some((entry, root)) = self.root(name) else {
-            return Ok(None);
-        };
-        let (columns, key) = columns_of(&entry.sql);
-        let mut rows = Vec::new();
-        self.reader.table_cells(root, &mut |rowid, cell, _| {
-            let mut values = self.reader.lazy_record(cell)?;
-            values.resize(columns.len().max(values.len()), LazyValue::Null);
-            if let Some(key) = key
-                && values.get(key) == Some(&LazyValue::Null)
-            {
-                values[key] = LazyValue::Integer(rowid);
-            }
-            rows.push((rowid, values));
-            Ok(())
-        })?;
-        Ok(Some(LazyTable {
-            name: entry.name.clone(),
-            columns,
-            rows,
-        }))
-    }
-
     /// The bytes of `blob`.
     ///
     /// # Errors
@@ -729,17 +627,6 @@ impl<'a> Database<'a> {
         self.reader.range(blob.cell, blob.start, blob.len)
     }
 
-    /// `len` bytes of `blob` from its byte `start` (fewer when the blob
-    /// ends first), reading only the pages they lie on and stepping over
-    /// the ones before.
-    ///
-    /// # Errors
-    /// When the pages the blob lies on are broken.
-    pub fn blob_range(&self, blob: &BlobRef, start: usize, len: usize) -> Result<Vec<u8>, String> {
-        let start = start.min(blob.len);
-        let len = len.min(blob.len - start);
-        self.reader.range(blob.cell, blob.start + start, len)
-    }
 }
 
 /// The column names of a `CREATE TABLE` statement, and which one (if any)
@@ -1336,158 +1223,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_lazy_table_holds_what_the_whole_read_holds() {
-        let tables = vec![
-            table("Small", 3, 10),
-            table("Big", 40, 20_000),
-            table("Many", 5_000, 3),
-            table("None", 0, 0),
-        ];
-        let bytes = write(&tables);
-        let whole = read(&bytes).unwrap();
-        let database = Database::open(&bytes).unwrap();
-        assert_eq!(database.page_size(), PAGE);
-        assert_eq!(database.page_count() * PAGE, bytes.len());
-        assert_eq!(database.text_encoding(), "UTF-8");
-        let names: Vec<&str> = database
-            .schema()
-            .iter()
-            .map(|entry| entry.name.as_str())
-            .collect();
-        assert_eq!(names, ["Small", "Big", "Many", "None", "sqlite_sequence"]);
-        for (entry, table) in database.schema().iter().zip(&tables) {
-            assert_eq!((entry.kind.as_str(), &entry.sql), ("table", &table.sql));
-            assert_eq!(entry.table, table.name);
-        }
-        for table in &whole {
-            assert_eq!(
-                database.row_count(&table.name).unwrap(),
-                Some(table.rows.len()),
-                "{}",
-                table.name
-            );
-            assert_eq!(
-                database.table(&table.name).unwrap().as_ref(),
-                Some(table),
-                "{}",
-                table.name
-            );
-            let lazy = database.lazy_table(&table.name).unwrap().unwrap();
-            assert_eq!(lazy.columns, table.columns);
-            assert_eq!(lazy.column("mainid"), table.column("MainId"));
-            assert_eq!(lazy.rows.len(), table.rows.len());
-            for ((rowid, values), (lazy_id, lazy_values)) in table.rows.iter().zip(&lazy.rows) {
-                assert_eq!(rowid, lazy_id);
-                let read: Vec<Value> = lazy_values
-                    .iter()
-                    .map(|value| full(&database, value))
-                    .collect();
-                assert_eq!(&read, values, "{} row {rowid}", table.name);
-            }
-        }
-        assert_eq!(database.table("Missing").unwrap(), None);
-        assert_eq!(database.row_count("Missing").unwrap(), None);
-        assert!(database.lazy_table("Missing").unwrap().is_none());
-    }
-
-    #[test]
-    fn a_part_of_a_blob_is_read_without_the_rest() {
-        let bytes = write(&[table("Big", 3, 50_000)]);
-        let database = Database::open(&bytes).unwrap();
-        let lazy = database.lazy_table("Big").unwrap().unwrap();
-        let data = lazy.column("Data").unwrap();
-        let blob = lazy.rows[1].1[data].blob().unwrap();
-        assert_eq!((blob.len(), blob.is_empty()), (50_000, false));
-        assert_eq!(lazy.rows[1].1[1].int(), Some(2 * 1_000_003 - 70_000));
-        assert!(lazy.rows[1].1[2].text().unwrap().starts_with("row 2"));
-        let whole = database.blob(&blob).unwrap();
-        let expect: Vec<u8> = (0..50_000_usize).map(|i| (i * 7 + 2) as u8).collect();
-        assert_eq!(whole, expect);
-        // Parts inside the leaf page, across page edges, and at the end.
-        for (start, len) in [
-            (0, 16),
-            (100, 5_000),
-            (4_000, 200),
-            (12_345, 20_000),
-            (49_990, 10),
-            (49_990, 500),
-            (50_000, 4),
-            (70_000, 4),
-            (7, 0),
-        ] {
-            let from = start.min(expect.len());
-            let to = (start + len).min(expect.len());
-            assert_eq!(
-                database.blob_range(&blob, start, len).unwrap(),
-                &expect[from..to],
-                "{len} bytes from {start}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_lazy_read_does_not_look_inside_a_blob() {
-        let bytes = write(&[table("Big", 2, 30_000)]);
-        let database = Database::open(&bytes).unwrap();
-        let before = database.lazy_table("Big").unwrap().unwrap();
-        // Scribble over the data of every overflow page (past its "next
-        // page" number): the numbers and text around the blobs still read.
-        let mut scribbled = bytes.clone();
-        let pages = scribbled.len() / PAGE;
-        let mut touched = 0;
-        for page in 1..pages {
-            let start = page * PAGE;
-            // Leaf and interior pages start with 0x0d or 0x05.
-            // The last page of a chain also holds the values after the blob.
-            let last = scribbled[start..start + 4] == [0; 4];
-            if last || matches!(scribbled[start], 0x0d | 0x05) {
-                continue;
-            }
-            for byte in &mut scribbled[start + 4..start + PAGE] {
-                *byte = 0xee;
-            }
-            touched += 1;
-        }
-        assert!(touched >= 12, "{touched} overflow pages");
-        let database = Database::open(&scribbled).unwrap();
-        let after = database.lazy_table("Big").unwrap().unwrap();
-        let scale = after.column("Scale").unwrap();
-        let data = after.column("Data").unwrap();
-        for (old, new) in before.rows.iter().zip(&after.rows) {
-            assert_eq!(old.1[scale], new.1[scale]);
-            assert_eq!(new.1[data].blob().unwrap().len(), 30_000);
-        }
-        assert_eq!(after.rows[1].1[scale], LazyValue::Real(2.0 / 3.0));
-    }
-
-    #[test]
-    fn a_broken_overflow_chain_is_an_error_not_a_panic() {
-        let bytes = write(&[table("Big", 1, 30_000)]);
-        let database = Database::open(&bytes).unwrap();
-        let lazy = database.lazy_table("Big").unwrap().unwrap();
-        let blob = lazy.rows[0].1[lazy.column("Data").unwrap()].blob().unwrap();
-        // The same place in a database whose overflow pages end early, loop,
-        // or are cut off.
-        let overflow: Vec<usize> = (1..bytes.len() / PAGE)
-            .filter(|page| !matches!(bytes[page * PAGE], 0x0d | 0x05))
-            .collect();
-        let third = overflow[2] * PAGE;
-        let mut ended = bytes.clone();
-        ended[third..third + 4].copy_from_slice(&0_u32.to_be_bytes());
-        let mut looped = bytes.clone();
-        let first = u32::try_from(overflow[0] + 1).unwrap();
-        looped[third..third + 4].copy_from_slice(&first.to_be_bytes());
-        let cut = bytes[..third + PAGE].to_vec();
-        for broken in [&ended, &looped, &cut] {
-            let database = Database::open(broken).unwrap();
-            assert!(database.blob(&blob).is_err());
-            assert!(database.blob_range(&blob, 29_000, 10).is_err());
-            if broken.len() == bytes.len() {
-                assert_eq!(database.blob_range(&blob, 0, 10).unwrap().len(), 10);
-            }
-            assert!(read(broken).is_err());
-        }
-        assert!(Database::open(b"not a database").is_err());
-    }
 }

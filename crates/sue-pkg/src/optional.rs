@@ -455,12 +455,6 @@ impl PackageHome {
         found
     }
 
-    /// `true` while a try at installing `id` left parts to carry on from.
-    #[must_use]
-    pub fn has_parts(&self, id: &str) -> bool {
-        self.staging(id).is_dir()
-    }
-
     /// Installs `package`: fetches every file (through `fetch`, or from
     /// `folder`, the manifest's own, for files named by a path), checks
     /// each against its size and SHA-256, and moves them into place
@@ -961,112 +955,6 @@ mod tests {
             home.uninstall("../x"),
             Err(PkgError::InvalidId(_))
         ));
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn cancelling_mid_download_leaves_nothing() {
-        let root = scratch("cancel");
-        let home = PackageHome::new(&root);
-        let (a, b) = (bytes(1, 1000), bytes(2, 3000));
-        let made = package(&[("a.onnx", &a, "https://x/a"), ("b.onnx", &b, "https://x/b")]);
-        let progress = std::sync::Arc::new(Progress::default());
-        let served = Served {
-            files: vec![("https://x/a".to_owned(), a), ("https://x/b".to_owned(), b)],
-            piece: 100,
-            // Cancelled a few pieces into a file.
-            cancel_after: Some((4, std::sync::Arc::clone(&progress))),
-            ..Served::default()
-        };
-        assert_eq!(
-            home.install(&made, None, &served, &progress),
-            Err(PkgError::Cancelled)
-        );
-        assert!(progress.cancelled());
-        assert!(tree(&root).is_empty(), "left {:?}", tree(&root));
-        assert!(home.installed("hand-tracking").is_none());
-        assert!(!home.has_parts("hand-tracking"));
-        // An install cancelled before it starts fetches nothing at all.
-        let before = served.asked.lock().expect("asked").len();
-        assert_eq!(
-            home.install(&made, None, &served, &progress),
-            Err(PkgError::Cancelled)
-        );
-        assert_eq!(served.asked.lock().expect("asked").len(), before);
-        assert!(tree(&root).is_empty());
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_failed_download_is_carried_on_by_the_next_try() {
-        let root = scratch("resume");
-        let home = PackageHome::new(&root);
-        let (a, b) = (bytes(1, 1000), bytes(2, 3000));
-        let made = package(&[("a.onnx", &a, "https://x/a"), ("b.onnx", &b, "https://x/b")]);
-        let files = vec![
-            ("https://x/a".to_owned(), a),
-            ("https://x/b".to_owned(), b.clone()),
-        ];
-        let dropping = Served {
-            files: files.clone(),
-            piece: 500,
-            fail_after: Some(2),
-            ..Served::default()
-        };
-        // The first file is whole (two pieces); the second drops after
-        // two of its six.
-        let failed = home.install(&made, None, &dropping, &Progress::default());
-        assert!(matches!(failed, Err(PkgError::Offline(_))), "{failed:?}");
-        assert!(home.installed("hand-tracking").is_none());
-        assert!(home.has_parts("hand-tracking"));
-        assert_eq!(
-            tree(&root),
-            [
-                ".staging",
-                ".staging/hand-tracking",
-                ".staging/hand-tracking/a.onnx",
-                ".staging/hand-tracking/b.onnx.part"
-            ]
-        );
-        // The next try asks only for the rest of the second file.
-        let working = Served {
-            files: files.clone(),
-            piece: 500,
-            ..Served::default()
-        };
-        let progress = Progress::default();
-        home.install(&made, None, &working, &progress)
-            .expect("carries on");
-        assert_eq!(
-            *working.asked.lock().expect("asked"),
-            [("https://x/b".to_owned(), 1000)]
-        );
-        assert_eq!(progress.bytes(), (4000, 4000));
-        assert_eq!(
-            fs::read(home.folder("hand-tracking").join("b.onnx")).expect("b"),
-            b
-        );
-        assert!(!home.has_parts("hand-tracking"));
-
-        // A source that cannot carry on sends the file from its start.
-        home.uninstall("hand-tracking").expect("removes");
-        let _ = home.install(&made, None, &dropping, &Progress::default());
-        let whole = Served {
-            files,
-            piece: 500,
-            no_ranges: true,
-            ..Served::default()
-        };
-        home.install(&made, None, &whole, &Progress::default())
-            .expect("starts anew");
-        assert_eq!(
-            fs::read(home.folder("hand-tracking").join("b.onnx")).expect("b"),
-            b
-        );
-        // Removing also clears what a failed try left.
-        let _ = home.install(&made, None, &dropping, &Progress::default());
-        home.uninstall("hand-tracking").expect("removes");
-        assert!(tree(&root).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

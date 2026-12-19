@@ -196,15 +196,6 @@ impl Library {
     }
 }
 
-/// Adds a folder of Sue's own fonts to the scan (call before the first
-/// look at the library).
-pub fn add_font_dir(dir: PathBuf) {
-    let mut library = library();
-    if !library.extra_dirs.contains(&dir) {
-        library.extra_dirs.push(dir);
-    }
-}
-
 /// `true` once the installed fonts are known.
 #[must_use]
 pub fn ready() -> bool {

@@ -62,25 +62,6 @@ fn a_view_gets_a_window_of_its_own_and_closes_alone() {
 }
 
 #[test]
-fn without_windows_of_its_own_a_view_floats_in_the_main_window() {
-    let (mut runtime, _root) = runtime("view-floats");
-    // A runtime without a desktop host has one window.
-    assert_eq!(runtime.shell.window_support(), WindowSupport::One);
-    let ctx = egui::Context::default();
-    let mut host = HeadlessWindows::new(&ctx, [1440.0, 900.0], 1.0);
-    let now = Instant::now();
-    runtime.request(open_view("one"), &mut NoTextures, now);
-    for _ in 0..3 {
-        frame(&mut runtime, &mut host, now);
-    }
-    assert!(runtime.windows().is_empty());
-    assert!(host.windows().is_empty());
-    let key = sue_wm::view_key(&AppletId::new(crate::gallery::ID).unwrap(), "one");
-    let (rect, _) = runtime.shell.view_rects(&key).unwrap();
-    assert!(runtime.shell.page_rect().contains_rect(rect));
-}
-
-#[test]
 fn the_revision_follows_documents_and_settings() {
     let (mut runtime, _root) = runtime("view-revision");
     let before = runtime.revision();

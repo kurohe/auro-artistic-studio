@@ -839,31 +839,6 @@ pub fn namespaces() -> Vec<String> {
     names
 }
 
-/// Adds Fluent messages for `namespace` in language `tag` (a new language
-/// too): how plug-ins bring their own text, or a new language, at runtime.
-/// A message already there is replaced.
-///
-/// # Errors
-/// The parse errors, one line each; whatever parsed is added anyway.
-pub fn add_resource(tag: &str, namespace: &str, source: &str) -> Result<(), Vec<String>> {
-    let mut database = write();
-    let errors = database.language_mut(tag).add(namespace, source);
-    database.sort();
-    database.refresh_numbers();
-    GENERATION.fetch_add(1, Ordering::Relaxed);
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
-}
-
-/// Parse errors in the built-in files (none in a good build).
-#[must_use]
-pub fn built_in_errors() -> Vec<String> {
-    read().errors.clone()
-}
-
 /// Every character `tag`'s messages use beyond ASCII, so the interface can
 /// make sure its fonts cover them.
 #[must_use]

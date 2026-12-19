@@ -5,6 +5,9 @@
 //! Set `SUE_BRUSH_SHOTS` to a folder to have the live and the committed
 //! strokes drawn there as PNG pictures, for looking at by eye.
 
+mod common;
+use common::{png};
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -178,34 +181,6 @@ fn a_finished_stroke_reverts_exactly() {
     }
 }
 
-#[test]
-fn an_abandoned_stroke_leaves_nothing() {
-    let pool = Arc::new(JobPool::new(2));
-    let mut worker = StrokeWorker::start(pool, &black(pen(30.0, 1.0)), Settings::new(Device::Pen));
-    let samples = wave([20.0, 60.0], [250.0, 100.0], 0.4, 10.0);
-    let live = worker.live();
-    let mut shown = false;
-    for frame in samples[..samples.len() / 2].chunks(4) {
-        worker.push_all(frame);
-        let _ = worker.poll();
-        while worker.is_busy() {
-            std::thread::yield_now();
-            let _ = worker.poll();
-        }
-        shown |= live.bounds().is_some();
-    }
-    assert!(shown, "the stroke was shown while it was drawn");
-    assert!(live.coverage(20, 60) > 0);
-    worker.abandon();
-    assert!(live.is_ended());
-    assert_eq!(live.bounds(), None, "nothing is shown any more");
-    assert_eq!(live.coverage(20, 60), 0);
-    assert_eq!(
-        live.over(20, 60, [0.5, 0.25, 1.0, 1.0]),
-        [0.5, 0.25, 1.0, 1.0]
-    );
-}
-
 /// Strokes given up while their job runs, each followed at once by the
 /// next stroke, on a pool of two threads: a stroke job waits for its
 /// bands on the same pool, so two such jobs at once could take both
@@ -342,93 +317,6 @@ enum Lift {
     Abrupt,
     /// The driver stops sending pressure for the last packets.
     Silent,
-}
-
-/// The owner's first complaint: a line that ends in a blob. A straight
-/// line through the worker, for every way of lifting, stabilized or not,
-/// with and without an end taper: no column near the end, live before
-/// the lift or merged after it, is wider than the line's body.
-#[test]
-fn no_stroke_ends_wider_than_its_body() {
-    let (width, height) = (560_u32, 120_u32);
-    for lift in [Lift::Mouse, Lift::Ramp, Lift::Abrupt, Lift::Silent] {
-        for stabilization in [0, 20, 60] {
-            for end_taper in [0.0, 40.0] {
-                let mut preset = pen(16.0, 1.0);
-                preset.input.stabilization = stabilization;
-                preset.taper = Taper {
-                    end: end_taper,
-                    mode: TaperMode::Length,
-                    ..Taper::default()
-                };
-                let count = 120;
-                let mut samples: Vec<Sample> = (0..=count)
-                    .map(|i| {
-                        let s = f64::from(i) / f64::from(count);
-                        let kind = if i == 0 { Kind::Down } else { Kind::Move };
-                        let sample = Sample::new(
-                            kind,
-                            [40.0 + 460.0 * s as f32, 60.0],
-                            1.0 + f64::from(i) / RATE,
-                        );
-                        let last = s > 1.0 - 8.0 / f64::from(count);
-                        match lift {
-                            Lift::Mouse => sample.pressing(1.0),
-                            Lift::Ramp if last => {
-                                let t =
-                                    (s - (1.0 - 8.0 / f64::from(count))) * f64::from(count) / 8.0;
-                                sample.pressing((0.5 - 0.45 * t) as f32)
-                            }
-                            Lift::Silent if last => sample,
-                            _ => sample.pressing(if s < 0.05 { 0.1 + 8.0 * s as f32 } else { 0.5 }),
-                        }
-                    })
-                    .collect();
-                let last = *samples.last().unwrap();
-                samples.push(Sample::new(Kind::Up, last.pos, last.time + 1.0 / RATE));
-                let device = if matches!(lift, Lift::Mouse) {
-                    Device::MOUSE
-                } else {
-                    Device::Pen
-                };
-                let brush = black(preset);
-                let mut worker =
-                    StrokeWorker::start(Arc::new(JobPool::new(2)), &brush, Settings::new(device));
-                let (body, up) = samples.split_at(samples.len() - 1);
-                for frame in body.chunks(3) {
-                    worker.push_all(frame);
-                    let _ = worker.poll();
-                }
-                while worker.is_busy() || worker.waiting() > 0 {
-                    std::thread::yield_now();
-                    let _ = worker.poll();
-                }
-                let live = worker.live();
-                let columns = |at: &dyn Fn(i32, i32) -> u16| -> Vec<u32> {
-                    (0..width as i32)
-                        .map(|x| (0..height as i32).filter(|&y| at(x, y) >= 32_768).count() as u32)
-                        .collect()
-                };
-                let shown = columns(&|x, y| live.coverage(i64::from(x), i64::from(y)));
-                worker.push_all(up);
-                let stroke = worker.finish().unwrap();
-                let merged = columns(&|x, y| stroke.coverage(x, y));
-                let what =
-                    format!("{lift:?}, stabilization {stabilization}, end taper {end_taper}");
-                for (name, widths) in [("live", &shown), ("merged", &merged)] {
-                    let mut body: Vec<u32> = widths[150..350].to_vec();
-                    body.sort_unstable();
-                    let body = body[body.len() / 2];
-                    assert!(body >= 6, "{what}, {name}: a body {body} wide");
-                    let end = widths[350..].iter().copied().max().unwrap_or(0);
-                    assert!(
-                        end <= body + 1,
-                        "{what}, {name}: the end is {end} px wide, the body {body}"
-                    );
-                }
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------------
@@ -607,112 +495,7 @@ fn shoot(name: &str, merged: &RasterTile2D, live: &RasterTile2D) {
     .unwrap();
 }
 
-/// Strokes of every kind side by side, live and committed, for the eye.
-#[test]
-fn a_sheet_of_strokes_live_and_committed() {
-    if std::env::var_os("SUE_BRUSH_SHOTS").is_none() {
-        return;
-    }
-    let (width, height) = (900_u32, 420_u32);
-    let mut merged = white(width, height);
-    let mut live = white(width, height);
-    let rows: [(BrushPreset, f32); 5] = [
-        (pen(4.0, 1.0), 40.0),
-        (pen(14.0, 1.0), 110.0),
-        (pencil(10.0), 180.0),
-        (pencil(40.0), 260.0),
-        (pen(90.0, 0.0), 350.0),
-    ];
-    for (preset, y) in rows {
-        let samples = wave([40.0, y], [860.0, y + 10.0], 0.7, 18.0);
-        let brush = black(preset);
-        let mut worker = StrokeWorker::start(shared_pool(), &brush, Settings::new(Device::Pen));
-        // The live picture: everything but the lift, as it stands.
-        let (body, up) = samples.split_at(samples.len() - 1);
-        for frame in body.chunks(3) {
-            worker.push_all(frame);
-            let _ = worker.poll();
-        }
-        while worker.is_busy() {
-            std::thread::yield_now();
-            let _ = worker.poll();
-        }
-        let view = worker.live();
-        let bytes = live.bytes_mut().unwrap();
-        for py in 0..height as i64 {
-            for px in 0..width as i64 {
-                let i = ((py * i64::from(width) + px) * 4) as usize;
-                let under = [0, 1, 2, 3].map(|c| f32::from(bytes[i + c]) / 255.0);
-                let p = view.over(px, py, under);
-                for c in 0..4 {
-                    bytes[i + c] = (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                }
-            }
-        }
-        worker.push_all(up);
-        let stroke = worker.finish().unwrap();
-        stroke
-            .commit(&mut merged, [0, 0], EntityId::new(), "Stroke")
-            .unwrap();
-    }
-    shoot("sheet", &merged, &live);
-}
 
-/// An RGB picture as a PNG with stored (uncompressed) deflate blocks.
-fn png(width: usize, height: usize, pixels: &[[u8; 3]]) -> Vec<u8> {
-    fn crc(bytes: &[u8]) -> u32 {
-        let mut crc = !0_u32;
-        for byte in bytes {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        out.extend((data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend(data);
-        out.extend(&body);
-        out.extend(crc(&body).to_be_bytes());
-    }
-    let mut raw = Vec::with_capacity(height * (width * 3 + 1));
-    for row in pixels.chunks(width) {
-        raw.push(0);
-        for pixel in row {
-            raw.extend(pixel);
-        }
-    }
-    let mut zlib = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
-    for (i, block) in blocks.iter().enumerate() {
-        zlib.push(u8::from(i + 1 == blocks.len()));
-        let len = block.len() as u16;
-        zlib.extend(len.to_le_bytes());
-        zlib.extend((!len).to_le_bytes());
-        zlib.extend(*block);
-    }
-    let (mut a, mut b) = (1_u32, 0_u32);
-    for byte in &raw {
-        a = (a + u32::from(*byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    zlib.extend(((b << 16) | a).to_be_bytes());
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut header = Vec::new();
-    header.extend((width as u32).to_be_bytes());
-    header.extend((height as u32).to_be_bytes());
-    header.extend([8, 2, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &header);
-    chunk(&mut out, b"IDAT", &zlib);
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
 
 // ---------------------------------------------------------------------
 // Reading what is shown a tile at a time

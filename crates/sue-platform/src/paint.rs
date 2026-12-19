@@ -209,19 +209,39 @@ impl Mips {
 
     /// The commands that fill every level of `texture` below the base one.
     ///
-    /// The whole chain is blitted again on every upload, so a stroke on a
-    /// huge canvas pays for levels it is not showing. Blitting only the
-    /// levels a change reaches is the upgrade if that ever measures.
+    /// With `dirty` (`[x0, y0, x1, y1]` of the base level, what an upload
+    /// changed) each level is redrawn only where that change reaches, kept
+    /// as it was elsewhere: a stroke on a huge canvas costs what it
+    /// painted, not the whole chain. Without it every level is redrawn.
     fn blit(
         &self,
         device: &wgpu::Device,
         texture: &wgpu::Texture,
         levels: u32,
+        size: [u32; 2],
+        dirty: Option<[u32; 4]>,
     ) -> wgpu::CommandBuffer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("sue-mips"),
         });
         for level in 1..levels {
+            // The pixels of this level that read what changed, two more all
+            // round for the filter's reach and the rounding of odd sizes.
+            let scissor = match dirty {
+                None => None,
+                Some([x0, y0, x1, y1]) => {
+                    let width = (size[0] >> level).max(1);
+                    let height = (size[1] >> level).max(1);
+                    let left = (x0 >> level).saturating_sub(2);
+                    let top = (y0 >> level).saturating_sub(2);
+                    let right = (x1.div_ceil(1 << level) + 2).min(width);
+                    let bottom = (y1.div_ceil(1 << level) + 2).min(height);
+                    if left >= right || top >= bottom {
+                        continue;
+                    }
+                    Some([left, top, right - left, bottom - top])
+                }
+            };
             let view = |label: &'static str, level: u32| {
                 texture.create_view(&wgpu::TextureViewDescriptor {
                     label: Some(label),
@@ -254,7 +274,12 @@ impl Mips {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        // A clear would wipe the whole level, scissor or not.
+                        load: if scissor.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -263,6 +288,9 @@ impl Mips {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if let Some([x, y, width, height]) = scissor {
+                pass.set_scissor_rect(x, y, width, height);
+            }
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
@@ -599,11 +627,16 @@ impl TextureUpload for EguiPainter {
             return self.texture(key, version, size, channels, pixels, nearest);
         };
         let image = self.images.get_mut(&key)?;
+        let mut reached: Option<[u32; 4]> = None;
         for [x0, y0, x1, y1] in rects {
             let (x1, y1) = (x1.min(width), y1.min(height));
             if x0 >= x1 || y0 >= y1 {
                 continue;
             }
+            reached = Some(match reached {
+                None => [x0, y0, x1, y1],
+                Some([a, b, c, d]) => [a.min(x0), b.min(y0), c.max(x1), d.max(y1)],
+            });
             let offset = (y0 as usize * width as usize + x0 as usize) * 4;
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -625,12 +658,17 @@ impl TextureUpload for EguiPainter {
                 },
             );
         }
-        // A stroke changes the base level, so the chain below it is stale.
-        self.queue.submit(Some(self.mips.blit(
-            &self.device,
-            &image.texture,
-            image.levels,
-        )));
+        // A stroke changes the base level, so the chain below it is stale
+        // where the stroke reached.
+        if let Some(reached) = reached {
+            self.queue.submit(Some(self.mips.blit(
+                &self.device,
+                &image.texture,
+                image.levels,
+                size,
+                Some(reached),
+            )));
+        }
         image.version = version;
         image.used = true;
         Some(image.id)
@@ -741,6 +779,8 @@ impl TextureUpload for EguiPainter {
             &self.device,
             &image.texture,
             image.levels,
+            upload_size,
+            None,
         )));
         image.version = version;
         image.used = true;

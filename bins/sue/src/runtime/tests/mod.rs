@@ -480,3 +480,18 @@ pub(crate) fn text_in(
         .map(|(_, rect)| *rect)
         .min_by(|a, b| a.left().total_cmp(&b.left()))
 }
+
+pub(crate) fn picture(paint: &PaintDriver) -> sue_core::EntityId {
+    paint
+        .runtime
+        .applets
+        .get(&AppletId::new(sue_paint::ID).unwrap())
+        .and_then(|applet| applet.focus())
+        .expect("a canvas is open")
+}
+
+pub(crate) fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
+    let mut out = sue_core::codec::Writer::new();
+    paint.runtime.engine.world.arena.encode(&mut out);
+    out.into_bytes()
+}

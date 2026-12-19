@@ -12,7 +12,7 @@ use std::time::Duration;
 use egui::epaint::Shadow;
 use egui::style::{Selection, TextCursorStyle, WidgetVisuals, Widgets};
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
-use sue_rice::{HardwareProfile, Rgba, RiceSchema, ThemePreset};
+use sue_rice::{Rgba, RiceSchema, ThemePreset};
 
 use crate::ui::{Motion, Pace, Radius, Space, TextRole};
 
@@ -134,21 +134,6 @@ impl Theme {
         theme
     }
 
-    /// This theme with the colors kept in `section` of `rice` (keys as in
-    /// [`COLOR_KEYS`]); colors the section lacks stay.
-    #[must_use]
-    pub fn with_colors_from(&self, rice: &RiceSchema, section: &str) -> Self {
-        let mut theme = self.clone();
-        for key in COLOR_KEYS {
-            if let Some(rgba) = rice.get_color(&format!("{section}.{key}"))
-                && let Some(slot) = theme.color_mut(key)
-            {
-                *slot = color(rgba);
-            }
-        }
-        theme
-    }
-
     /// The theme a studio wears: `<section>.theme` names a preset, the Sue
     /// theme (this one, so it follows every change to Sue's colors), or its
     /// own colors in `<section>_colors`. A studio with no such setting
@@ -201,15 +186,6 @@ impl Theme {
             mono_size: number("typography.mono_size", 12.0),
             motion: Motion::from_rice(rice),
         }
-    }
-
-    /// This theme on hardware of `profile`: a profile that forbids spring
-    /// physics makes every transition instant, as
-    /// `motion.instant_transitions` does.
-    #[must_use]
-    pub fn with_profile(mut self, profile: HardwareProfile) -> Self {
-        self.motion = self.motion.for_profile(profile);
-        self
     }
 
     /// `true` when the page is light (dark text on it), as in Paper.
@@ -523,15 +499,6 @@ mod tests {
     }
 
     #[test]
-    fn studios_follow_sues_theme() {
-        let mut rice = RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
-        crate::register_rice(&mut rice).unwrap();
-        let presets = sue_rice::builtin_presets();
-        let sue = Theme::from_rice(&rice);
-        assert_eq!(sue.for_studio(&rice, "sue_paint", &presets), sue);
-    }
-
-    #[test]
     fn the_default_theme_is_pure_monochrome() {
         let mut rice = RiceSchema::new();
         crate::register_rice(&mut rice).unwrap();
@@ -593,71 +560,6 @@ mod tests {
         let sharp = Theme::from_rice(&rice).visuals(None);
         assert_eq!(sharp.widgets.inactive.corner_radius, CornerRadius::ZERO);
         assert_eq!(sharp.window_corner_radius, CornerRadius::ZERO);
-    }
-
-    #[test]
-    fn applying_the_theme_binds_the_motion_settings() {
-        let ctx = egui::Context::default();
-        let mut rice = RiceSchema::new();
-        crate::register_rice(&mut rice).unwrap();
-        let theme = Theme::from_rice(&rice);
-        theme.apply(&ctx, None, None);
-        // egui's own animations (the toggle switches use them) take the
-        // base pace, not egui's own time.
-        assert_eq!(ctx.global_style().animation_time, 0.16);
-        assert_eq!(Motion::of(&ctx), theme.motion);
-        // The spacing and the text styles are what they were before the
-        // tokens.
-        let style = ctx.global_style();
-        assert_eq!(style.spacing.item_spacing, egui::vec2(6.0, 4.0));
-        assert_eq!(style.spacing.button_padding, egui::vec2(8.0, 4.0));
-        assert_eq!(style.spacing.window_margin, egui::Margin::same(8));
-        assert_eq!(style.spacing.menu_margin, egui::Margin::same(6));
-        assert_eq!(style.text_styles[&TextStyle::Small].size, 11.0);
-        assert_eq!(style.text_styles[&TextStyle::Body].size, 13.0);
-        assert_eq!(style.text_styles[&TextStyle::Heading].size, 18.0);
-        // A padding whose share is not whole: the margin rounds down, as
-        // it did.
-        let odd = Theme {
-            padding: 10.0,
-            ..theme.clone()
-        };
-        odd.apply(&ctx, None, Some(&theme));
-        assert_eq!(
-            ctx.global_style().spacing.menu_margin,
-            egui::Margin::same(7)
-        );
-        theme.apply(&ctx, None, Some(&odd));
-        // Faster animations are shorter, and instant ones take no time:
-        // a toggle switch then lands in the frame it was clicked.
-        rice.set("motion.animation_speed", sue_rice::RiceValue::Float(2.0))
-            .unwrap();
-        let fast = Theme::from_rice(&rice);
-        assert_ne!(fast, theme, "a motion setting changes the theme");
-        fast.apply(&ctx, None, Some(&theme));
-        assert_eq!(ctx.global_style().animation_time, 0.08);
-        rice.set(
-            "motion.instant_transitions",
-            sue_rice::RiceValue::Bool(true),
-        )
-        .unwrap();
-        let instant = Theme::from_rice(&rice);
-        instant.apply(&ctx, None, Some(&fast));
-        assert_eq!(ctx.global_style().animation_time, 0.0);
-        assert!(Motion::of(&ctx).instant);
-        let id = egui::Id::unique("toggle");
-        let mut seen = Vec::new();
-        for on in [false, true, true, false] {
-            let mut done = ctx.run_ui(egui::RawInput::default(), |ui| {
-                seen.push(ui.ctx().animate_bool_responsive(id, on));
-            });
-            done.textures_delta.clear();
-        }
-        assert_eq!(seen, [0.0, 1.0, 1.0, 0.0]);
-        // So does a hardware profile without spring physics.
-        let legacy = theme.clone().with_profile(HardwareProfile::LegacyLowSpec);
-        assert!(legacy.motion.instant);
-        assert!(!theme.with_profile(HardwareProfile::Balanced).motion.instant);
     }
 
     #[test]

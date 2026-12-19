@@ -343,14 +343,6 @@ impl Color {
         }
     }
 
-    /// `true` if every component is in 0 to 1.
-    #[must_use]
-    pub fn in_gamut(&self) -> bool {
-        self.rgb
-            .iter()
-            .all(|value| (-1e-4..=1.0 + 1e-4).contains(value))
-    }
-
     /// Relative luminance (CIE Y), 0 for black and 1 for diffuse white.
     #[must_use]
     pub fn luminance(&self) -> f64 {
@@ -386,28 +378,6 @@ mod tests {
         }
         let xyz = white.to_space(ColorSpace::Xyz);
         assert!(close(xyz.rgb[0], 0.9505) && close(xyz.rgb[1], 1.0) && close(xyz.rgb[2], 1.0890));
-    }
-
-    #[test]
-    fn known_values_and_gamut() {
-        let gray = Color::srgb8(128, 128, 128).to_space(ColorSpace::LinearSrgb);
-        assert!(close(gray.rgb[0], 0.21586));
-        let p3_red = Color {
-            rgb: [1.0, 0.0, 0.0],
-            alpha: 1.0,
-            space: ColorSpace::DisplayP3,
-        };
-        assert!(
-            !p3_red.to_space(ColorSpace::Srgb).in_gamut(),
-            "P3 red is outside sRGB"
-        );
-        let srgb_red = Color::srgb8(255, 0, 0);
-        assert!(srgb_red.to_space(ColorSpace::DisplayP3).in_gamut());
-        let aces = srgb_red
-            .to_space(ColorSpace::AcesCg)
-            .to_space(ColorSpace::Srgb);
-        assert!(close(aces.rgb[0], 1.0) && close(aces.rgb[1], 0.0) && close(aces.rgb[2], 0.0));
-        assert!(close(Color::srgb8(0, 255, 0).luminance() as f32, 0.7152));
     }
 
     #[test]

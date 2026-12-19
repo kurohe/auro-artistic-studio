@@ -825,16 +825,6 @@ impl<P: DockPanel> DockLayout<P> {
         }
     }
 
-    /// The palette being dragged and how far the pointer went since the
-    /// drag began: what a floating palette's window moves by while its
-    /// header is dragged.
-    pub fn panel_drag(&self) -> Option<(P, Vec2)> {
-        match self.drag {
-            Some(Drag::Panel { panel, from, at }) => Some((panel, at - from)),
-            _ => None,
-        }
-    }
-
     /// Makes column `index` on `side` `width` wide, within what its
     /// palettes allow (as dragging its edge does).
     pub fn set_column_width(&mut self, side: Side, index: usize, width: f32) {
@@ -862,14 +852,6 @@ impl<P: DockPanel> DockLayout<P> {
         }
     }
 
-    /// Puts `panel` in a window of its own at `rect` (relative to the main
-    /// window, which it may lie outside of).
-    pub fn pop_out(&mut self, panel: P, rect: Rect) {
-        // Nothing floats: a palette popped out is docked.
-        let _ = rect;
-        self.dock(panel, Side::Right);
-    }
-
     /// Where the layout goes back to: `saved` (a default people chose)
     /// unless the layout already is it, then `model`, the layout of the
     /// style in use ([`DockPanel::style_layout`]). `true` when it went to
@@ -892,15 +874,6 @@ impl<P: DockPanel> DockLayout<P> {
     #[must_use]
     pub fn dragging(&self) -> bool {
         self.drag.is_some()
-    }
-
-    /// The palette being dragged.
-    #[must_use]
-    pub fn dragged_panel(&self) -> Option<P> {
-        match self.drag {
-            Some(Drag::Panel { panel, .. }) => Some(panel),
-            _ => None,
-        }
     }
 
     /// Where `panel` is docked: its holder and its group's place there.
@@ -938,15 +911,6 @@ impl<P: DockPanel> DockLayout<P> {
         self.find(panel).is_some()
             || self.floating.iter().any(|(found, _)| *found == panel)
             || self.windows.iter().any(|(found, _)| *found == panel)
-    }
-
-    /// The side `panel` is docked on, if it is in a column.
-    #[must_use]
-    pub fn side_of(&self, panel: P) -> Option<Side> {
-        match self.find(panel) {
-            Some((Holder::Column(side, _), _)) => Some(side),
-            _ => None,
-        }
     }
 
     /// Takes `panel` out of wherever it is (closed for good too, so it can
@@ -1026,26 +990,6 @@ impl<P: DockPanel> DockLayout<P> {
     pub fn iconize(&mut self, panel: P) {
         self.remove(panel);
         self.iconized.push(panel);
-    }
-
-    /// Collapses `panel` and the other tabs of its group into one icon
-    /// group in the strip, in tab order (a lone palette, or one that is
-    /// not docked, becomes an icon of its own).
-    pub fn iconize_group(&mut self, panel: P) {
-        let tabs = match self.find(panel) {
-            Some((holder, index)) => self
-                .groups_mut(holder)
-                .and_then(|groups| groups.get(index))
-                .map_or_else(|| vec![panel], |group| group.tabs.clone()),
-            None => vec![panel],
-        };
-        for (at, tab) in tabs.iter().enumerate() {
-            self.iconize(*tab);
-            if at > 0 {
-                self.icon_joined.push(*tab);
-            }
-        }
-        self.tidy_icons();
     }
 
     /// Keeps [`Self::icon_joined`] in strip order, so equal layouts
@@ -1200,13 +1144,6 @@ impl<P: DockPanel> DockLayout<P> {
             Target::Float(at) => self.float(panel, at),
             Target::Join { .. } | Target::Beside { .. } => {}
         }
-    }
-
-    /// Puts every palette the layout lacks where the default layout has
-    /// it (a layout saved before the palette existed); see
-    /// [`Self::fill_missing_from`].
-    pub fn fill_missing(&mut self) {
-        self.fill_missing_from(&P::default_layout());
     }
 
     /// Puts every palette the layout lacks where `model` (the layout of
@@ -3129,18 +3066,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reset_gives_the_default_and_missing_palettes_come_back() {
-        let mut dock = DockLayout::<Pane>::default();
-        dock.iconize(Pane::Brush);
-        dock.remove(Pane::Timeline);
-        dock.fill_missing();
-        assert_eq!(dock.find(Pane::Timeline), Some((Holder::Bottom, 0)));
-        assert_ne!(dock, DockLayout::default());
-        dock = DockLayout::default();
-        assert_eq!(dock, Pane::default_layout());
-    }
-
-    #[test]
     fn a_narrow_window_collapses_the_widest_columns_but_never_the_anchored() {
         let dock = DockLayout::<Pane>::default();
         let narrow = Rect::from_min_size(Pos2::ZERO, vec2(700.0, 700.0));
@@ -3205,87 +3130,6 @@ mod tests {
     }
 
     #[test]
-    fn new_columns_pop_outs_and_narrow_columns_resize() {
-        let mut dock = DockLayout::<Pane>::default();
-        // New Column on the Right: the innermost right column.
-        dock.put(
-            Pane::Color,
-            Target::Column {
-                side: Side::Right,
-                beside: None,
-            },
-        );
-        assert_eq!(
-            dock.find(Pane::Color),
-            Some((Holder::Column(Side::Right, 1), 0))
-        );
-        // A tool strip's column widens into a palette of several columns
-        // and narrows no further than the strip.
-        dock.set_column_width(Side::Left, 0, 120.0);
-        assert_eq!(dock.left[0].width, 120.0);
-        dock.set_column_width(Side::Left, 0, 10.0);
-        assert_eq!(dock.left[0].width, 46.0);
-        dock.set_column_width(Side::Right, 0, 9000.0);
-        assert_eq!(dock.right[0].width, 560.0);
-        let laid = dock.layout(body(), &all, 0.0);
-        assert!(
-            laid.edges
-                .iter()
-                .any(|(side, index, _)| *side == Side::Left && *index == 0)
-        );
-        // Popped out into a window of its own: open, not docked.
-        let rect = Rect::from_min_size(pos2(-200.0, 50.0), vec2(300.0, 400.0));
-        dock.pop_out(Pane::Layers, rect);
-        assert!(dock.is_open(Pane::Layers));
-        assert_eq!(dock.find(Pane::Layers), None);
-        assert_eq!(dock.windows, [(Pane::Layers, rect)]);
-        // Iconized is somewhere but not open.
-        assert!(dock.has(Pane::History) && !dock.is_open(Pane::History));
-        // Docked again, it leaves its window.
-        dock.dock(Pane::Layers, Side::Left);
-        assert!(dock.windows.is_empty());
-        let back = DockLayout::<Pane>::from_lines(&dock.to_lines()).unwrap();
-        assert_eq!(back, dock);
-    }
-
-    #[test]
-    fn optional_palettes_tear_off_and_stay_away_until_then() {
-        let mut dock = DockLayout::<Pane>::default();
-        assert!(!dock.has(Pane::Slider));
-        dock.fill_missing();
-        assert!(!dock.has(Pane::Slider), "not put back by itself");
-        // Torn off a tab: dragged from where the pointer pressed.
-        dock.begin_drag(Pane::Slider, pos2(400.0, 300.0));
-        assert_eq!(dock.dragged_panel(), Some(Pane::Slider));
-        dock.drag = None;
-        dock.put(
-            Pane::Slider,
-            Target::Beside {
-                anchor: Pane::Nav,
-                after: true,
-            },
-        );
-        assert_eq!(
-            dock.find(Pane::Slider),
-            Some((Holder::Column(Side::Right, 0), 1))
-        );
-        dock.pop_out(
-            Pane::Slider,
-            Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 200.0)),
-        );
-        let lines = dock.to_lines();
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.starts_with("window 10 10 200 200 slider"))
-        );
-        let back = DockLayout::<Pane>::from_lines(&lines).unwrap();
-        assert_eq!(back, dock);
-        dock.remove(Pane::Slider);
-        assert!(!dock.has(Pane::Slider));
-    }
-
-    #[test]
     fn layouts_kept_before_the_top_row_open_with_the_bar_on_top() {
         // Lines as the dock wrote them before it had a top row.
         let old: Vec<String> = [
@@ -3338,104 +3182,6 @@ mod tests {
         }
         assert_eq!(Pane::style_layout("wide"), wide());
         assert!(STYLES.iter().all(|style| !style.label.is_empty()));
-    }
-
-    #[test]
-    fn a_second_style_resets_to_its_own_layout() {
-        let model = Pane::style_layout("wide");
-        let mut dock = DockLayout::<Pane>::default();
-        dock.float(Pane::Layers, pos2(500.0, 200.0));
-        dock.menu = Some(Pane::Nav);
-        assert!(!dock.reset(None, &model));
-        assert_eq!(dock, wide());
-        assert!(!dock.has(Pane::History) && dock.is_closed(Pane::History));
-        // A saved default first, then the style's own again.
-        let mut saved = wide();
-        saved.put(Pane::Nav, Target::Top);
-        assert!(dock.reset(Some(&saved), &model));
-        assert_eq!(dock, saved);
-        assert!(!dock.reset(Some(&saved), &model));
-        assert_eq!(dock, wide());
-        // The style's layout lays out as it says: no columns at the left,
-        // the timeline an icon under the work area.
-        let laid = dock.layout(body(), &all, 0.0);
-        assert!(laid.columns.iter().all(|(side, _, _)| *side == Side::Right));
-        assert_eq!(laid.center.left(), 0.0);
-        assert!(laid.bottom.is_none());
-        let strip = laid.bottom_strip.unwrap();
-        assert_eq!(strip.groups, [vec![Pane::Timeline]]);
-        assert_eq!(strip.rect.height(), STRIP);
-        assert_eq!(laid.center.bottom(), strip.rect.top());
-        assert_eq!(strip.rect.bottom(), 900.0);
-        // Palettes a layout lacks go where the style has them.
-        let mut lacking = wide();
-        lacking.remove(Pane::Nav);
-        lacking.fill_missing_from(&model);
-        assert_eq!(lacking.side_of(Pane::Nav), Some(Side::Right));
-        assert!(!lacking.has(Pane::History), "closed in the style");
-        let read =
-            DockLayout::<Pane>::from_lines_with(&["column right 300 1:nav".to_owned()], &model)
-                .unwrap();
-        assert_eq!(read.side_of(Pane::Brush), Some(Side::Right));
-        assert!(!read.has(Pane::History));
-    }
-
-    #[test]
-    fn an_emptied_layout_stays_empty_after_save_and_load() {
-        let mut dock = DockLayout::<Pane>::default();
-        for &pane in Pane::all() {
-            dock.close(pane);
-        }
-        assert!(Pane::all().iter().all(|pane| !dock.has(*pane)));
-        dock.fill_missing();
-        assert!(Pane::all().iter().all(|pane| !dock.has(*pane)));
-        let lines = dock.to_lines();
-        assert!(lines.contains(&"close history".to_owned()));
-        let back = DockLayout::<Pane>::from_lines(&lines).expect("an empty layout is a layout");
-        assert_eq!(back, dock);
-        assert!(Pane::all().iter().all(|pane| !back.has(*pane)));
-        let laid = back.layout(body(), &all, 0.0);
-        assert!(laid.groups.is_empty() && laid.icons.is_empty());
-        assert_eq!(laid.center, body(), "the work area has the window");
-    }
-
-    #[test]
-    fn a_closed_palette_stays_closed_until_it_is_placed_again() {
-        let mut dock = Pane::default_layout();
-        dock.menu = Some(Pane::Layers);
-        dock.close(Pane::Layers);
-        assert_eq!(dock.menu, None, "its menu closes with it");
-        dock.close(Pane::History);
-        dock.close(Pane::History);
-        assert_eq!(dock.closed, [Pane::Layers, Pane::History]);
-        dock.fill_missing();
-        assert!(!dock.has(Pane::Layers) && !dock.has(Pane::History));
-        let back = DockLayout::<Pane>::from_lines(&dock.to_lines()).unwrap();
-        assert_eq!(back, dock);
-        // Placed again (from the Window menu, say), it is no longer
-        // closed; nor after a drop.
-        dock.dock(Pane::Layers, Side::Right);
-        assert!(!dock.is_closed(Pane::Layers));
-        dock.put(Pane::History, Target::Bottom);
-        assert!(!dock.is_closed(Pane::History));
-        assert!(dock.closed.is_empty());
-        // A palette a file both places and closes is placed.
-        let read = DockLayout::<Pane>::from_lines(
-            &["column left 46 1:tools", "close tools"].map(String::from),
-        )
-        .unwrap();
-        assert!(read.has(Pane::Tools) && !read.is_closed(Pane::Tools));
-        // Older lines without close lines refill as before.
-        let old = DockLayout::<Pane>::from_lines(&["column left 46 1:tools".to_owned()]).unwrap();
-        assert!(old.has(Pane::History) && old.has(Pane::Layers));
-        // Refilling a closed side puts the palette there and keeps the
-        // side closed.
-        let read = DockLayout::<Pane>::from_lines(
-            &["column left 46 1:tools", "hide left"].map(String::from),
-        )
-        .unwrap();
-        assert_eq!(read.side_of(Pane::Brush), Some(Side::Left));
-        assert!(read.hidden[Side::Left.index()], "the side stays closed");
     }
 
     #[test]
@@ -3533,77 +3279,4 @@ mod tests {
         assert_eq!(back, dock);
     }
 
-    #[test]
-    fn collapsed_icons_group_as_their_tabs_did() {
-        let mut dock = DockLayout::<Pane>::default();
-        dock.put(
-            Pane::Color,
-            Target::Join {
-                anchor: Pane::Brush,
-                before: false,
-            },
-        );
-        dock.iconize_group(Pane::Color);
-        assert_eq!(
-            dock.icon_groups(),
-            [vec![Pane::History], vec![Pane::Brush, Pane::Color]]
-        );
-        assert_eq!(dock.find(Pane::Brush), None);
-        // Dropping one icon on another joins its group.
-        dock.join_icon(Pane::History, Pane::Color);
-        assert_eq!(
-            dock.icon_groups(),
-            [vec![Pane::Brush, Pane::Color, Pane::History]]
-        );
-        dock.join_icon(Pane::Nav, Pane::Tools);
-        assert!(
-            dock.is_open(Pane::Nav),
-            "Tools is not an icon: nothing moves"
-        );
-        // The strip shows the groups; the flat list stays as it was.
-        let laid = dock.layout(body(), &all, 0.0);
-        assert_eq!(
-            laid.icon_groups,
-            [vec![Pane::Brush, Pane::Color, Pane::History]]
-        );
-        assert_eq!(laid.icons, [Pane::Brush, Pane::Color, Pane::History]);
-        let laid = dock.layout(body(), &|pane| pane != Pane::Color, 0.0);
-        assert_eq!(laid.icon_groups, [vec![Pane::Brush, Pane::History]]);
-        // Groups survive save and load, and an older reader sees icons.
-        let lines = dock.to_lines();
-        assert!(lines.contains(&"icon-join color".to_owned()));
-        let back = DockLayout::<Pane>::from_lines(&lines).unwrap();
-        assert_eq!(back, dock);
-        // Taking the group's first icon out leaves the rest together.
-        dock.dock(Pane::Brush, Side::Left);
-        assert_eq!(dock.icon_groups(), [vec![Pane::Color, Pane::History]]);
-        dock.remove(Pane::History);
-        assert_eq!(dock.icon_groups(), [vec![Pane::Color]]);
-        dock.iconize(Pane::History);
-        assert_eq!(
-            dock.icon_groups(),
-            [vec![Pane::Color], vec![Pane::History]],
-            "a plain collapse is an icon of its own"
-        );
-        // A folded side's groups stay together in its strip.
-        let mut dock = DockLayout::<Pane>::default();
-        dock.put(
-            Pane::Layers,
-            Target::Join {
-                anchor: Pane::Nav,
-                before: false,
-            },
-        );
-        dock.folded = [true, true];
-        let laid = dock.layout(body(), &all, 0.0);
-        assert_eq!(
-            laid.left_icon_groups,
-            [vec![Pane::Brush], vec![Pane::Color]]
-        );
-        assert_eq!(
-            laid.icon_groups,
-            [vec![Pane::History], vec![Pane::Nav, Pane::Layers]]
-        );
-        assert_eq!(laid.left_icons, [Pane::Brush, Pane::Color]);
-    }
 }

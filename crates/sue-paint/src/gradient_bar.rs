@@ -419,7 +419,7 @@ fn label_room(theme: &Theme) -> f32 {
 }
 
 /// A slider for `value` with its name before it and in its tooltip.
-fn number(
+pub(crate) fn number(
     ui: &mut Ui,
     salt: &str,
     label: &str,
@@ -447,7 +447,7 @@ fn number(
 }
 
 /// A color swatch that opens the color wheel, with its name beside it.
-fn color(ui: &mut Ui, salt: &str, label: &str, rgb: &mut [u8; 3], theme: &Theme) -> bool {
+pub(crate) fn color(ui: &mut Ui, salt: &str, label: &str, rgb: &mut [u8; 3], theme: &Theme) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         let mut rgba = [rgb[0], rgb[1], rgb[2], 255];

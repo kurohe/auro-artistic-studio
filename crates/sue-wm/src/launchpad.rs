@@ -55,14 +55,6 @@ impl Launchpad {
         Ok(id)
     }
 
-    /// Removes an applet. Returns `false` if it was not installed.
-    pub fn unregister(&mut self, id: &AppletId) -> bool {
-        let before = self.registrations.len();
-        self.registrations
-            .retain(|registration| &registration.manifest.id != id);
-        before != self.registrations.len()
-    }
-
     /// The manifest of `id`.
     #[must_use]
     pub fn manifest(&self, id: &AppletId) -> Option<&AppletManifest> {
@@ -219,26 +211,6 @@ mod tests {
         fn accepts(&self, entity: &Entity) -> bool {
             entity.name() == "shared" || entity.name() == self.0
         }
-    }
-
-    #[test]
-    fn applets_register_once_and_come_back_sorted() {
-        let mut launchpad = Launchpad::new();
-        launchpad
-            .register(|| Box::new(Probe("paint", AppletRole::Studio, 20)))
-            .unwrap();
-        launchpad
-            .register(|| Box::new(Probe("writer", AppletRole::Studio, 10)))
-            .unwrap();
-        assert!(matches!(
-            launchpad.register(|| Box::new(Probe("paint", AppletRole::Tool, 1))),
-            Err(WmError::DuplicateApplet(_))
-        ));
-        let applets = launchpad.instantiate();
-        let order: Vec<&str> = applets.manifests().map(|m| m.id.as_str()).collect();
-        assert_eq!(order, ["writer", "paint"]);
-        assert!(launchpad.unregister(&AppletId::new("paint").unwrap()));
-        assert_eq!(launchpad.len(), 1);
     }
 
     #[test]

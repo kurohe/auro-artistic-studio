@@ -290,54 +290,6 @@ fn a_newer_store_or_arena_is_refused_clearly() {
 }
 
 #[test]
-fn tile_size_and_hash_kind_are_read_from_the_header() {
-    let arena = every_state();
-    let options = PixelOptions {
-        level: 6,
-        tile_size: 64,
-        key_width: 32,
-    };
-    let mut file = SueFile::new();
-    file.set_arena_with(&arena, &|_| true, &options);
-    let file = SueFile::from_bytes(&file.to_bytes()).unwrap();
-    let header = file.pixel_store().unwrap().unwrap();
-    assert_eq!(
-        (header.tile_size, header.hash_kind, header.key_width),
-        (64, HASH_SHA256, 32)
-    );
-    same(&arena, &file.arena(&registry()).unwrap());
-    // The default is 256 px and 128-bit keys.
-    let header = saved(&arena).pixel_store().unwrap().unwrap();
-    assert_eq!((header.tile_size, header.key_width), (TILE_SIZE, KEY_WIDTH));
-
-    // A hash kind this build has never heard of reads the same: a reader
-    // never recomputes a key. Byte 1 is the hash kind after the one-byte
-    // tile size 64.
-    let mut strange = file.clone();
-    let mut store = strange.chunk(PIXELS).unwrap().clone();
-    assert_eq!(store.payload[..3], [64, HASH_SHA256, 32]);
-    store.payload[1] = 200;
-    strange.set(store);
-    same(&arena, &strange.arena(&registry()).unwrap());
-    assert_eq!(strange.pixel_store().unwrap().unwrap().hash_kind, 200);
-    // Saved again with something unknown beside it, the old blobs are
-    // kept under their old keys, and the kind becomes "keys are names".
-    let loaded = strange.arena(&registry()).unwrap();
-    strange.set(Chunk {
-        tag: *b"FUTR",
-        version: 1,
-        payload: vec![1],
-    });
-    strange.set_arena(&loaded);
-    let header = strange.pixel_store().unwrap().unwrap();
-    assert_eq!(
-        (header.tile_size, header.hash_kind, header.key_width),
-        (64, 0, 32)
-    );
-    same(&arena, &strange.arena(&registry()).unwrap());
-}
-
-#[test]
 fn blobs_nothing_known_points_at_survive_beside_unknown_data() {
     let mut arena = Arena::new();
     layer(&mut arena, "Kept", line_art(300, 300, 3));

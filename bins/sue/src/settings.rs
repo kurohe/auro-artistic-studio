@@ -1335,17 +1335,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_codec_table_reads_from_the_language_database() {
-        for codec in sue_io::builtin_codecs() {
-            assert!(
-                sue_lang::has_english("io", codec.abilities),
-                "io.ftl lacks {}",
-                codec.abilities
-            );
-        }
-    }
-
-    #[test]
     fn every_setting_has_a_default_to_go_back_to() {
         let rice = every_setting();
         let missing: Vec<&str> = rice

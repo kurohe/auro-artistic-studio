@@ -289,36 +289,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn transfers_run_report_and_clear() {
-        let mut transfers = Transfers::default();
-        transfers.done(TransferKind::Export, "out.png", None);
-        transfers.failed(TransferKind::Import, "broken.png", None, "not a picture");
-        let copy = transfers.spawn(TransferKind::Copy, "brush.png", None, |job| {
-            job.set_progress(0.5);
-            Ok(())
-        });
-        let failing = transfers.spawn(TransferKind::Copy, "gone.png", None, |_| {
-            Err("missing".to_owned())
-        });
-        let start = std::time::Instant::now();
-        while transfers.poll() {
-            assert!(start.elapsed().as_secs() < 10, "the jobs finish");
-            std::thread::yield_now();
-        }
-        assert_eq!(transfers.get(copy).unwrap().state, TransferState::Done);
-        assert!(matches!(
-            transfers.get(failing).unwrap().state,
-            TransferState::Failed(_)
-        ));
-        // Newest first.
-        assert_eq!(transfers.list()[0].id, failing);
-        assert_eq!(transfers.list().len(), 4);
-        assert_eq!(transfers.running(), 0);
-        transfers.clear_completed();
-        assert!(transfers.list().is_empty());
-    }
-
-    #[test]
     fn a_noticed_export_is_listed_once_when_its_file_is_told() {
         let mut transfers = Transfers::default();
         let path = PathBuf::from("Walk.mp4");

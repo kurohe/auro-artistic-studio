@@ -154,11 +154,6 @@ impl Geometry {
         &self.points
     }
 
-    /// Point positions, mutably (the count is fixed).
-    pub fn points_mut(&mut self) -> &mut [[f64; 3]] {
-        &mut self.points
-    }
-
     /// The primitives.
     #[must_use]
     pub fn prims(&self) -> &[Prim] {
@@ -497,22 +492,6 @@ impl Transform {
         ]
     }
 
-    /// `self` after `inner` (a child's transform inside its parent's).
-    /// Exact for uniform scale; non-uniform parent scale with rotated
-    /// children needs the full matrix ([`Self::matrix`]).
-    #[must_use]
-    pub fn then_inner(&self, inner: &Self) -> Self {
-        Self {
-            translation: self.apply(inner.translation),
-            rotation: quat_mul(self.rotation, inner.rotation),
-            scale: [
-                self.scale[0] * inner.scale[0],
-                self.scale[1] * inner.scale[1],
-                self.scale[2] * inner.scale[2],
-            ],
-        }
-    }
-
     /// The column-major 4x4 matrix (as GPUs and glTF expect).
     #[must_use]
     pub fn matrix(&self) -> [[f64; 4]; 4] {
@@ -562,106 +541,4 @@ mod tests {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
     }
 
-    #[test]
-    fn geometry_holds_faces_curves_and_attributes() {
-        let mut cube_face = Geometry::new();
-        let corners = [
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0, 0.0],
-            [0.0, 1.0, 0.0],
-        ];
-        let points: Vec<u32> = corners.iter().map(|p| cube_face.add_point(*p)).collect();
-        cube_face.add_prim(PrimKind::Polygon, &points).unwrap();
-        cube_face
-            .add_prim(PrimKind::Polyline, &points[..2])
-            .unwrap();
-        assert!(cube_face.add_prim(PrimKind::Polygon, &points[..2]).is_err());
-        assert!(
-            cube_face
-                .add_prim(PrimKind::Bezier { closed: false }, &points[..3])
-                .is_err()
-        );
-        cube_face
-            .add_prim(PrimKind::Bezier { closed: false }, &points)
-            .unwrap();
-        cube_face
-            .set_attribute(
-                Domain::Point,
-                "N",
-                AttributeData::Float {
-                    width: 3,
-                    values: [0.0, 0.0, 1.0].repeat(4),
-                },
-            )
-            .unwrap();
-        cube_face
-            .set_attribute(
-                Domain::Primitive,
-                "layer",
-                AttributeData::Text(vec!["A-WALL".into(); 3]),
-            )
-            .unwrap();
-        cube_face
-            .set_attribute(
-                Domain::Detail,
-                "part",
-                AttributeData::Int {
-                    width: 1,
-                    values: vec![7],
-                },
-            )
-            .unwrap();
-        assert!(
-            cube_face
-                .set_attribute(
-                    Domain::Point,
-                    "bad",
-                    AttributeData::Int {
-                        width: 1,
-                        values: vec![1]
-                    }
-                )
-                .is_err()
-        );
-        assert_eq!(cube_face.bounds(), Some(([0.0; 3], [1.0, 1.0, 0.0])));
-        let mesh = cube_face.to_mesh();
-        assert_eq!(mesh.triangle_count(), 2);
-
-        let mut out = Writer::new();
-        ComponentType::encode(&cube_face, &mut out);
-        let bytes = out.into_bytes();
-        assert_eq!(
-            Geometry::decode(1, &mut Reader::new(&bytes)).unwrap(),
-            cube_face
-        );
-    }
-
-    #[test]
-    fn transforms_compose() {
-        let quarter = Transform::rotate([0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2);
-        assert!(close(quarter.apply([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0]));
-        let parent = Transform::translate(10.0, 0.0, 0.0).then_inner(&quarter);
-        let child = Transform::translate(1.0, 0.0, 0.0);
-        let world = parent.then_inner(&child);
-        assert!(close(world.apply([0.0; 3]), [10.0, 1.0, 0.0]));
-        assert!(close(
-            world.apply([0.0; 3]),
-            parent.apply(child.apply([0.0; 3]))
-        ));
-        let m = Transform::planar(5.0, 2.0, 0.0, 2.0).matrix();
-        assert_eq!(m[0][0], 2.0);
-        assert_eq!(m[3], [5.0, 2.0, 0.0, 1.0]);
-        let mut geometry = Geometry::new();
-        geometry.add_point([1.0, 0.0, 0.0]);
-        geometry.transform(&quarter);
-        assert!(close(geometry.points()[0], [0.0, 1.0, 0.0]));
-        let mut out = Writer::new();
-        ComponentType::encode(&world, &mut out);
-        let bytes = out.into_bytes();
-        assert_eq!(
-            Transform::decode(1, &mut Reader::new(&bytes)).unwrap(),
-            world
-        );
-    }
 }

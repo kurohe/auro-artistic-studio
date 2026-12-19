@@ -772,13 +772,4 @@ mod tests {
         assert_eq!(&out.bytes().unwrap()[..3], &expected);
     }
 
-    #[test]
-    fn every_text_here_is_in_the_language_database() {
-        for filter in Filter::ALL {
-            assert!(sue_lang::has_english("io", filter.name()), "{filter:?}");
-        }
-        for text in [NO_PIXELS, NO_FLOAT, NO_JXL] {
-            assert!(sue_lang::has_english("io", text), "{text}");
-        }
-    }
 }

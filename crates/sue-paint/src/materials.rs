@@ -783,10 +783,6 @@ pub fn placed(tile: &RasterTile2D, size: [u32; 2], at: Option<[f32; 2]>) -> Opti
 
 /// The class of a material entity in a [`Library`].
 pub const CLASS: &str = "sue_paint.material";
-/// A material's kind id (text).
-pub const KIND_KEY: &str = "sue_paint.material.kind";
-/// What tells a material apart ([`Material::key`], text).
-pub const SOURCE_KEY: &str = "sue_paint.material.source";
 /// `true` for a favorite.
 pub const FAVORITE_KEY: &str = "sue_paint.material.favorite";
 /// When it was last used, in seconds since 1970.
@@ -950,22 +946,6 @@ mod model_import_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         dir
-    }
-
-    #[test]
-    fn a_skinned_gltf_is_kept_as_one_model_material_and_found_again() {
-        let root = scratch("kept");
-        let from = root.join("Post.gltf");
-        std::fs::write(&from, crate::model3d::sample::post_gltf()).expect("writes the model");
-        let kept = register_model(&root, &from).expect("kept");
-        assert_eq!(kept, root.join("models").join("Post.glb"));
-        // The same model again is kept once, not twice.
-        assert_eq!(register_model(&root, &from).expect("again"), kept);
-        let found = scan_models(Some(&root));
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].name, "Post");
-        assert_eq!(found[0].placement, Placement::Model);
-        assert!(model_of(&found[0]).is_some(), "the kept model reads back");
     }
 
     #[test]

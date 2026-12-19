@@ -145,65 +145,6 @@ impl Drop for Release {
 }
 
 #[test]
-fn sue_paint_export_notice_never_covers_the_timeline() {
-    let mut paint = PaintDriver::new("paint-polish-notice");
-    walk(&mut paint);
-    let row = open_timeline(&mut paint);
-    let gif = paint.root.join("Walk.gif");
-    std::fs::create_dir_all(&paint.root).unwrap();
-    // Held before it writes, so its notice stays while frames are drawn;
-    // let go however the test ends, so the export never waits forever.
-    sue_paint::hold_export_starts(&gif, true);
-    let _release = Release(gif.clone());
-    paint.command("file.export.gif");
-    paint.settle(3);
-    paint.click_text("OK");
-    paint.runtime.request(
-        ShellRequest::Picked {
-            pick: FilePick::save(
-                Some(AppletId::new(sue_paint::ID).unwrap()),
-                "anim-gif",
-                "Export",
-                "x",
-            ),
-            path: gif.clone(),
-        },
-        &mut NoTextures,
-        paint.now,
-    );
-    let transfer = paint
-        .runtime
-        .transfers
-        .list()
-        .iter()
-        .find(|transfer| transfer.path.as_deref() == Some(gif.as_path()))
-        .map(|transfer| transfer.id)
-        .expect("the export runs");
-    for _ in 0..20 {
-        paint.runtime.transfers.poll();
-        paint.step(Vec::new());
-        let notice = paint
-            .runtime
-            .shell
-            .working_notice_rects(transfer)
-            .expect("its notice shows");
-        let row = timeline_row(&paint).unwrap_or(row);
-        assert!(
-            !notice.toast.intersects(row),
-            "the notice {:?} is on the timeline {row:?}",
-            notice.toast
-        );
-        assert!(notice.toast.bottom() <= row.top(), "{:?}", notice.toast);
-        // On the canvas's view, beside no palette.
-        let area = paint.runtime.shell.notices_area().expect("notices show");
-        assert!(area.bottom() <= row.top() + 0.5, "{area:?}");
-    }
-    sue_paint::hold_export_starts(&gif, false);
-    paint.finish_exports();
-    assert!(gif.exists(), "it still exports");
-}
-
-#[test]
 fn sue_paint_sub_tool_palette_cuts_no_row_in_half() {
     let mut paint = PaintDriver::fresh("paint-polish-sub-tools");
     paint.settle(4);

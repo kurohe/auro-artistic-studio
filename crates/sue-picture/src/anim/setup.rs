@@ -14,7 +14,7 @@ use sue_core::txn::{SetExtension, SetProperty, SpawnEntity};
 use sue_core::{Arena, Entity, EntityId, Rate, Relation, Time, Value};
 use sue_model::{Clip, Sequence, Track};
 
-use super::{CELS, Edit, LENGTH, MIX_RATE, TRACK_FOLDER, length, timeline};
+use super::{Edit, LENGTH, MIX_RATE, TRACK_FOLDER, length, timeline};
 use crate::composite::FrameView;
 
 /// The kind of track that shows a layer or folder over the clips it has:
@@ -547,17 +547,6 @@ pub struct OutputFrame {
 }
 
 impl OutputFrame {
-    /// An output frame of `size` filling the canvas.
-    #[must_use]
-    pub fn filling(size: [u32; 2]) -> Self {
-        Self {
-            size,
-            blank: [0; 4],
-            title_safe: false,
-            overflow: None,
-        }
-    }
-
     /// The size of the canvas it needs: the overflow frame's, or the
     /// output frame with its blank space.
     #[must_use]
@@ -703,13 +692,6 @@ pub fn frame_view(
     Some(super::cels::whole_folders(arena, picture, view))
 }
 
-/// The edit that names `picture`'s timeline `name` (Change settings, the
-/// timeline name alone).
-#[must_use]
-pub fn rename_timeline(picture: EntityId, name: &str) -> Edit {
-    Edit::new(tr!("change-settings")).then(SetProperty::new(picture, NAME, name.to_owned()))
-}
-
 /// The edit that gives every layer and folder of `picture` that has no
 /// track yet one with a clip over the whole timeline (what New timeline
 /// does, for a timeline made before). `None` when each has one.
@@ -744,10 +726,4 @@ pub fn give_every_layer_a_track(arena: &Arena, picture: EntityId) -> Option<Edit
 #[must_use]
 pub fn is_camera_track(track: &Track) -> bool {
     track.kind == CAMERA
-}
-
-/// `true` if `track` is an animation folder's.
-#[must_use]
-pub fn is_cel_track(track: &Track) -> bool {
-    track.kind == CELS
 }

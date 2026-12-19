@@ -7,23 +7,9 @@
 use super::*;
 use egui::pos2;
 
-/// The whole arena as bytes: entities, ids, components, properties and
-/// relations, so two states compare exactly.
-pub(super) fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    let mut out = sue_core::codec::Writer::new();
-    paint.runtime.engine.world.arena.encode(&mut out);
-    out.into_bytes()
-}
 
-/// The picture of the canvas Sue Paint has open.
-pub(super) fn picture(paint: &PaintDriver) -> sue_core::EntityId {
-    paint
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .and_then(|applet| applet.focus())
-        .expect("a canvas is open")
-}
+
+
 
 /// One frame with `events`, as [`PaintDriver::step`], that also returns
 /// every control the frame named for assistive technology, with where it

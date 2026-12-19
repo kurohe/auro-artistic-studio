@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use sue_core::txn::{Batch, DespawnEntity, Relate, Rename, SetExtension, SpawnEntity, Unrelate};
+use sue_core::txn::{Batch, DespawnEntity, SpawnEntity};
 use sue_core::{Arena, CHILD, Entity, EntityId, REF, Relation, SueFile};
 use sue_model::brush::ContentHash;
 use sue_model::{BrushPreset, Encoded, class};
@@ -268,107 +268,6 @@ fn add_pictures(
     ids
 }
 
-/// Adds `preset` at the end of `set`, with the pictures it names (those
-/// the library lacks are added). Returns the transaction and the new
-/// brush's id.
-#[must_use]
-pub fn add_brush(
-    arena: &Arena,
-    set: EntityId,
-    preset: BrushPreset,
-    pictures: &[TipPicture],
-) -> Option<(Batch<Arena>, EntityId)> {
-    let root = root(arena)?;
-    arena.get_by_id(set).ok()?;
-    let mut batch = Batch::new(EDIT_BRUSHES);
-    let ids = add_pictures(arena, root, pictures, &mut batch);
-    let named = super::sut::named_pictures(&preset);
-    let brush = brush_entity(EntityId::new(), preset);
-    let id = brush.id();
-    let order = arena.relations().next_order(set, CHILD);
-    let mut spawn =
-        SpawnEntity::new(brush).with_relation(Relation::new(set, CHILD, id).ordered(order));
-    for hash in named {
-        if let Some(picture) = ids.get(&hash).copied().or_else(|| picture_id(arena, &hash)) {
-            spawn = spawn.with_relation(Relation::new(id, REF, picture));
-        }
-    }
-    batch.push(Box::new(spawn));
-    Some((batch, id))
-}
-
-/// Changes brush `id` to `preset` (its name too).
-#[must_use]
-pub fn edit_brush(arena: &Arena, id: EntityId, preset: BrushPreset) -> Option<Batch<Arena>> {
-    let entity = arena.get_by_id(id).ok()?;
-    let mut batch = Batch::new(EDIT_BRUSHES);
-    if entity.name() != preset.name {
-        batch.push(Box::new(Rename::new(id, preset.name.clone())));
-    }
-    batch.push(Box::new(SetExtension::set(id, preset)));
-    Some(batch)
-}
-
-/// Renames brush `id`.
-#[must_use]
-pub fn rename_brush(arena: &Arena, id: EntityId, name: &str) -> Option<Batch<Arena>> {
-    let mut preset = preset(arena, id)?.clone();
-    preset.name = name.to_owned();
-    edit_brush(arena, id, preset)
-}
-
-/// Copies brush `id` right after itself, named `name`. Returns the
-/// transaction and the copy's id.
-#[must_use]
-pub fn duplicate_brush(
-    arena: &Arena,
-    id: EntityId,
-    name: &str,
-) -> Option<(Batch<Arena>, EntityId)> {
-    let mut copy = preset(arena, id)?.clone();
-    copy.name = name.to_owned();
-    // A copy is a person's own brush: it has no built-in id.
-    copy.id.clear();
-    let set = arena.relations().parent(id, CHILD)?;
-    let at = arena.relations().get(set, CHILD, id)?.order;
-    let siblings = arena.relations().children(set);
-    let next = siblings
-        .iter()
-        .position(|sibling| *sibling == id)
-        .and_then(|index| siblings.get(index + 1))
-        .and_then(|after| arena.relations().get(set, CHILD, *after))
-        .map(|relation| relation.order);
-    let order = sue_core::OrderKey::between(Some(&at), next.as_ref());
-    let brush = brush_entity(EntityId::new(), copy);
-    let new = brush.id();
-    let mut spawn =
-        SpawnEntity::new(brush).with_relation(Relation::new(set, CHILD, new).ordered(order));
-    for picture in arena.relations().targets(id, REF) {
-        spawn = spawn.with_relation(Relation::new(new, REF, picture));
-    }
-    Some((Batch::new(EDIT_BRUSHES).then(spawn), new))
-}
-
-/// Moves brush `id` to the end of `set`.
-#[must_use]
-pub fn move_brush(arena: &Arena, id: EntityId, set: EntityId) -> Option<Batch<Arena>> {
-    let from = arena.relations().parent(id, CHILD)?;
-    arena.get_by_id(set).ok()?;
-    let order = arena.relations().next_order(set, CHILD);
-    Some(
-        Batch::new(EDIT_BRUSHES)
-            .then(Unrelate::new(from, CHILD, id))
-            .then(Relate::new(Relation::new(set, CHILD, id).ordered(order))),
-    )
-}
-
-/// Deletes brush `id`. Its pictures stay for the brushes that share them.
-#[must_use]
-pub fn delete_brush(arena: &Arena, id: EntityId) -> Option<Batch<Arena>> {
-    preset(arena, id)?;
-    Some(Batch::new(EDIT_BRUSHES).then(DespawnEntity::new(id)))
-}
-
 /// Deletes `set` and its brushes.
 #[must_use]
 pub fn delete_set(arena: &Arena, set: EntityId) -> Option<Batch<Arena>> {
@@ -383,51 +282,7 @@ pub fn delete_set(arena: &Arena, set: EntityId) -> Option<Batch<Arena>> {
 
 // ----- Sharing ----------------------------------------------------------------
 
-/// A library of its own holding `sets` (each with its brushes) and the
-/// pictures they use, as a `.sue` file.
-fn share(arena: &Arena, sets: &[(EntityId, Vec<EntityId>)]) -> Option<Vec<u8>> {
-    let source = root(arena)?;
-    let mut out = Arena::new();
-    let top = arena.get_by_id(source).ok()?.clone();
-    out.insert_keep_id(top).ok()?;
-    for (set, brushes) in sets {
-        out.insert_keep_id(arena.get_by_id(*set).ok()?.clone())
-            .ok()?;
-        let order = out.relations().next_order(source, CHILD);
-        out.relate(Relation::new(source, CHILD, *set).ordered(order))
-            .ok()?;
-        for brush in brushes {
-            out.insert_keep_id(arena.get_by_id(*brush).ok()?.clone())
-                .ok()?;
-            let order = out.relations().next_order(*set, CHILD);
-            out.relate(Relation::new(*set, CHILD, *brush).ordered(order))
-                .ok()?;
-            for picture in arena.relations().targets(*brush, REF) {
-                if out.get_by_id(picture).is_err() {
-                    out.insert_keep_id(arena.get_by_id(picture).ok()?.clone())
-                        .ok()?;
-                    out.relate(Relation::new(source, CHILD, picture)).ok()?;
-                }
-                out.relate(Relation::new(*brush, REF, picture)).ok()?;
-            }
-        }
-    }
-    Some(to_file(&out))
-}
 
-/// `set` and its brushes as a file a person can share.
-#[must_use]
-pub fn share_set(arena: &Arena, set: EntityId) -> Option<Vec<u8>> {
-    share(arena, &[(set, brushes(arena, set))])
-}
-
-/// Brush `id` alone, in a set named as its own, as a file a person can
-/// share.
-#[must_use]
-pub fn share_brush(arena: &Arena, id: EntityId) -> Option<Vec<u8>> {
-    let set = arena.relations().parent(id, CHILD)?;
-    share(arena, &[(set, vec![id])])
-}
 
 /// Installs the sets of a shared brush file (`bytes`) at the end of the
 /// library: new sets, new brushes, and the pictures the library lacks,
@@ -493,10 +348,4 @@ pub fn install(arena: &Arena, bytes: &[u8]) -> Result<(Batch<Arena>, Vec<EntityI
         return Err(NOT_BRUSHES.to_owned());
     }
     Ok((batch, new_sets))
-}
-
-/// The pictures of `preset`'s brush entity, as the `.sut` exporter wants
-/// them: the encoded file of each hash.
-pub fn pictures_of(arena: &Arena) -> impl Fn(&ContentHash) -> Option<Vec<u8>> + '_ {
-    move |hash| picture(arena, hash)
 }
