@@ -1,7 +1,7 @@
 //! Each frame: the language, the layout for the device, the body, and
 //! keeping the canvases in step with the arena.
 
-use egui::{Rect, Ui};
+use egui::Ui;
 use sue_core::txn::{Batch, SetProperty};
 use sue_core::{Arena, EntityId};
 use sue_model::picture::{self, LayerKind};
@@ -174,7 +174,12 @@ impl SuePaint {
             .refresh(&mut self.menus, cx.rice(), KEYS_SECTION, shortcut_table());
     }
 
-    pub(super) fn frame(&mut self, ui: &mut Ui, cx: &mut AppletContext<'_>) {
+    /// The studio's work each frame, wherever it is shown: settles a lifted
+    /// stroke, follows the language and the arena, keeps tiles, exports and
+    /// animation going, and reads the keys. `in_hub` is `true` when the Hub
+    /// hosts the studio's windows (no page of its own is showing): the studio
+    /// then counts as present and ready, whole, with nothing sliding.
+    pub(crate) fn upkeep(&mut self, ui: &mut Ui, cx: &mut AppletContext<'_>, in_hub: bool) {
         // A lifted stroke its worker is still laying lands before
         // anything is pressed or typed, so whatever that starts finds
         // the picture and the history in order.
@@ -200,8 +205,12 @@ impl SuePaint {
             .get_str(crate::dialogs::PEN_PRESSURE)
             .and_then(|text| text.parse().ok())
             .unwrap_or_default();
-        let present = cx.view.page.as_ref().map(AppletId::as_str) == Some(ID);
-        let reveal = cx.view.reveal.clamp(0.0, 1.0);
+        let present = in_hub || cx.view.page.as_ref().map(AppletId::as_str) == Some(ID);
+        let reveal = if in_hub {
+            1.0
+        } else {
+            cx.view.reveal.clamp(0.0, 1.0)
+        };
         self.hide = 1.0 - reveal;
         // The view's ground and picture turn opaque within the first third
         // of the way in.
@@ -283,54 +292,12 @@ impl SuePaint {
         if self.ready {
             self.keys(&ctx, cx);
         }
-        let theme = cx.theme.clone();
-        let full = ui.max_rect();
-        self.interface = cx
-            .rice()
-            .get_str("display.interface")
-            .unwrap_or("auto")
-            .to_owned();
-        let form = cx.view.form_factor;
-        if self.laid_for != Some(form) {
-            self.lay_out_for(form);
-        }
-        // Simple Mode, unless Studio Mode was chosen.
-        self.bare = form != sue_platform::FormFactor::Desktop && !crate::simple::studio_mode(cx);
-        if form != sue_platform::FormFactor::Desktop {
-            if self.bare {
-                self.simple_frame(ui, full, cx, &theme);
-            } else {
-                // Studio Mode on phones and tablets.
-                self.studio_frame(ui, full, cx, &theme);
-            }
-            // New on a touch screen: the New canvas page over it all.
-            self.new_canvas_ui(ui, full, cx, &theme);
-            if self.ready {
-                self.dialog_ui(&ctx, cx, &theme);
-                self.files_ui(&ctx, cx, &theme);
-            }
-            return;
-        }
-        // The New canvas page is a touch screen's; the desktop has the
-        // New dialog.
-        self.new_canvas.category = None;
-
-        // The menus are in Sue's top bar (`bar_ui`); the command bar is a
-        // palette, in the dock's top row until people move it. While the
-        // studio comes in or goes out, every palette slides in from or out
-        // to its edge of the window.
-        self.body(ui, full, cx, &theme);
-        if self.ready {
-            self.dialog_ui(&ctx, cx, &theme);
-            self.files_ui(&ctx, cx, &theme);
-        }
-        self.screen_pick_frame(&ctx, cx);
     }
 
     /// Puts the palettes where `form`'s layout wants them, once, when the
     /// studio first shows in it or the interface changes: every form factor
     /// uses the same vertically scrolling rows, with no floating palettes.
-    pub(super) fn lay_out_for(&mut self, form: sue_platform::FormFactor) {
+    pub(crate) fn lay_out_for(&mut self, form: sue_platform::FormFactor) {
         self.laid_for = Some(form);
         self.sheet = None;
         match form {
@@ -347,29 +314,6 @@ impl SuePaint {
                 }
             }
             sue_platform::FormFactor::Mobile => {}
-        }
-    }
-
-    /// Lays out the palette rows, with the canvas as a tile of one of
-    /// them, in one vertical
-    /// scrolling workspace, and keeps the layout for the next run.
-    pub(super) fn body(
-        &mut self,
-        ui: &mut Ui,
-        body: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &sue_wm::Theme,
-    ) {
-        let center = self.dock_ui(ui, body, cx, theme);
-        let original_clip = ui.clip_rect();
-        ui.set_clip_rect(body);
-        if center.is_positive() {
-            self.canvas_area(ui, center, cx, theme);
-        }
-        ui.set_clip_rect(original_clip);
-        if self.ready {
-            self.keep_layout(ui.ctx(), cx);
-            self.tool_palettes_frame(ui.ctx(), cx, theme);
         }
     }
 }

@@ -28,7 +28,7 @@ use sue_platform::time::Instant;
 use super::{Shell, ShellIo, split};
 use crate::files::{Browse, ProjectKey, ProjectsState, Thumbs};
 use crate::icons::Icon;
-use crate::ui::{Density, FocusScope, Roving, Space};
+use crate::ui::{Density, FocusScope, Roving};
 use crate::{AppletId, MenuBar, ShellRequest, Theme};
 
 /// Narrower than this many points, the Hub lays out as on a phone: a tab
@@ -264,18 +264,8 @@ impl Shell {
         let narrow = area.width() < NARROW;
         let places = Self::hub_places(io);
         let current = self.hub_current(&places);
-        // With a strip of places the page behind the tiles is the void,
-        // as it is behind the views' tiles; a Hub of Home alone is one
-        // surface.
-        root.painter().rect_filled(
-            area,
-            0.0,
-            if places.len() > 1 {
-                theme.void
-            } else {
-                theme.surface(0)
-            },
-        );
+        // Nothing is filled behind the tiles or the board: the wallpaper
+        // shows through every gap, as in a studio's workspace.
         let mut ui = root.new_child(
             UiBuilder::new()
                 .max_rect(area)
@@ -335,7 +325,6 @@ impl Shell {
                     io,
                     theme,
                     view,
-                    narrow,
                     narrow || touch,
                     &mut acts,
                 );
@@ -418,11 +407,5 @@ impl Shell {
     pub(super) fn hub_transfers(&mut self) {
         self.hub.transfers = true;
         self.touch();
-    }
-
-    /// The margin around the Hub's places: roomy on a wide screen, tight
-    /// on a narrow one.
-    fn hub_margin(narrow: bool, theme: &Theme) -> f32 {
-        theme.space(if narrow { Space::S6 } else { Space::S9 })
     }
 }

@@ -26,7 +26,9 @@ pub(super) const RECORDABLE: [&str; 0] = [];
 /// view of the canvas, Canvas in Its Own Window moves the canvas out of
 /// the column, and each interface choice changes the setting
 /// `display.interface`, which lays the whole studio out anew.
-pub(super) const LEAVES_CANVAS: [&str; 6] = [
+pub(super) const LEAVES_CANVAS: [&str; 8] = [
+    "window.hub_welcome",
+    "window.hub_jump_back_in",
     "window.new",
     "window.float",
     "window.interface.auto",
@@ -147,10 +149,9 @@ fn canvas_state(paint: &SuePaint, _: &Facts<'_>, call: Call<'_>) -> ItemState {
     }
 }
 
-/// New Window: a second view of the current canvas, at its own place
-/// in the tabs, shown at once; the canvases stay in tabs or tiled as
-/// they were.
-fn new_window(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
+/// New Window: a second view of the current canvas, in a window of its
+/// own on the Hub; the canvases stay in tabs or tiled as they were.
+fn new_window(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(doc) = paint.doc() {
         let mut view = Doc::new(doc.picture);
         view.view = doc.view;
@@ -159,6 +160,7 @@ fn new_window(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
         view.track = doc.track;
         paint.docs.insert(paint.active + 1, view);
         paint.active += 1;
+        paint.float_canvas(paint.active, cx);
     }
 }
 
@@ -348,6 +350,36 @@ fn hide_all_state(_: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
     ItemState::on()
 }
 
+/// The rice key that keeps where the Hub's panels are, and whether they
+/// show (the shell's `display.hub_layout`).
+const HUB_LAYOUT_KEY: &str = "display.hub_layout";
+
+/// The Hub panel a Window item of the Hub shows or hides.
+fn hub_panel_of(name: &str) -> &'static str {
+    if name == "window.hub_welcome" {
+        "hub-welcome"
+    } else {
+        "hub-jump-back-in"
+    }
+}
+
+/// Window, Welcome and Jump Back In: shows the Hub's panel, or hides it
+/// while it shows. The shell owns the Hub, so it is asked to.
+fn hub_panel(_: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
+    cx.request(sue_wm::ShellRequest::Command(format!(
+        "hub-panel:{}",
+        hub_panel_of(call.name)
+    )));
+}
+
+/// The Hub panel's item is checked while the panel shows: the saved Hub
+/// layout does not list it as closed.
+fn hub_panel_state(_: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
+    let closed = format!("close {}", hub_panel_of(call.name));
+    let layout = facts.rice.get_str(HUB_LAYOUT_KEY).unwrap_or("");
+    flag(!layout.lines().any(|line| line.trim() == closed))
+}
+
 /// Hide Menu Bar.
 fn hide_menus(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
     paint.menus_hidden = !paint.menus_hidden;
@@ -482,6 +514,20 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         doc_open,
     )
     .keys("Shift+Tab"),
+    c(
+        "window.hub_welcome",
+        "hub-welcome-panel",
+        "home",
+        hub_panel,
+        hub_panel_state,
+    ),
+    c(
+        "window.hub_jump_back_in",
+        "hub-jump-back-in-panel",
+        "recent",
+        hub_panel,
+        hub_panel_state,
+    ),
     c(
         "window.command_bar",
         "command-bar",

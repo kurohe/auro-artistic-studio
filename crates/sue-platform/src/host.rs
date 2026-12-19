@@ -197,12 +197,8 @@ impl HeadlessHost {
     /// If the platform directories cannot be resolved from the environment.
     pub fn detect() -> Result<Self, PlatformError> {
         let os = OsFamily::current();
-        // Headless hosts have no screen to measure; mobile defaults to a phone.
-        let form_factor = if os.is_mobile() {
-            FormFactor::Mobile
-        } else {
-            FormFactor::Desktop
-        };
+        // Every device, phones and tablets included, gets the desktop layout.
+        let form_factor = FormFactor::Desktop;
         let paths = PlatformPaths::detect()?;
         Ok(Self::new(
             os,

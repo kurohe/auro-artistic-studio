@@ -5,7 +5,7 @@
 //! keyboard is on it.
 
 use egui::{
-    Align2, Color32, CornerRadius, Rect, Response, Sense, Ui, Vec2, pos2, vec2,
+    Color32, CornerRadius, Rect, Response, Sense, Ui, Vec2, pos2, vec2,
 };
 
 use crate::Theme;
@@ -158,70 +158,4 @@ pub(super) fn places(
         rects.push((id.clone(), response));
     }
     (clicked, rects)
-}
-
-/// A section's heading across `width`, with an optional quiet link at its
-/// right. Returns the link's response.
-pub(super) fn heading(
-    ui: &mut Ui,
-    width: f32,
-    text: &str,
-    link: Option<(&str, Icon)>,
-    theme: &Theme,
-) -> Option<Response> {
-    let density = Density::of(ui);
-    let height = density.min_hit();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.painter().text(
-        rect.left_center(),
-        Align2::LEFT_CENTER,
-        text,
-        theme.text_font(TextRole::Title),
-        theme.text,
-    );
-    let (label, icon) = link?;
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        theme.text_font(TextRole::Body),
-        theme.text_muted(),
-    );
-    let pad = theme.space(Space::S4);
-    let icon_side = density.icon();
-    let link_width = galley.size().x + pad * 2.0 + icon_side + theme.space(Space::S2);
-    let link = Rect::from_min_max(pos2(rect.right() - link_width, rect.top()), rect.max);
-    let response = ui.interact(
-        link,
-        ui.scope_id().with(("sue-hub-link", text)),
-        Sense::click(),
-    );
-    let (t, down) = lit(ui, &response);
-    let fill = if down {
-        theme.fill_pressed()
-    } else {
-        blend(Color32::TRANSPARENT, theme.fill_hover(), t)
-    };
-    if fill != Color32::TRANSPARENT {
-        ui.painter()
-            .rect_filled(link, theme.radius(Radius::Md), fill);
-    }
-    let ink = blend(theme.text_muted(), theme.text, t);
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), theme.text_font(TextRole::Body), ink);
-    ui.painter().galley(
-        pos2(link.left() + pad, link.center().y - galley.size().y / 2.0),
-        galley,
-        ink,
-    );
-    icons::paint(
-        ui.painter(),
-        Rect::from_center_size(
-            pos2(link.right() - pad - icon_side / 2.0, link.center().y),
-            Vec2::splat(icon_side),
-        ),
-        icon,
-        ink,
-    );
-    focus_ring(ui, &response, theme.radius(Radius::Md), theme);
-    Some(response)
 }

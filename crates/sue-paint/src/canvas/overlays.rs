@@ -1,6 +1,7 @@
 //! What is drawn over the picture: selections, shape previews, the
 //! brush outline, grids and rulers.
 
+use sue_wm::ui::DotPaint;
 use egui::{Color32, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2};
 
 use super::marks;
@@ -412,7 +413,7 @@ impl SuePaint {
                 Shape::closed_line(outline, stroke)
             });
             for end in [lines.a, lines.b] {
-                painter.circle_filled(screen(end), marks::knob(theme), theme.border_active);
+                painter.dot_filled(screen(end), marks::knob(theme), theme.border_active);
             }
         }
         if doc.show_rulers {
@@ -447,11 +448,7 @@ impl SuePaint {
             let line: Vec<Pos2> = path.points.iter().map(|point| screen(*point)).collect();
             painter.add(Shape::line(line, Stroke::new(marks::firm(theme), violet)));
             for point in &self.curve_points {
-                painter.circle_stroke(
-                    screen(*point),
-                    marks::knob(theme),
-                    Stroke::new(marks::firm(theme), violet),
-                );
+                painter.dot_stroke(screen(*point), marks::knob(theme), Stroke::new(marks::firm(theme), violet));
             }
         }
         if let Some(Gesture::RulerPen { points }) = &self.gesture {
@@ -621,19 +618,15 @@ impl SuePaint {
                         },
                     ),
                 );
-                painter.circle_filled(
-                    a,
-                    if lit {
+                painter.dot_filled(a, if lit {
                         marks::ring_small(theme)
                     } else {
                         marks::knob_small(theme)
-                    },
-                    if lit {
+                    }, if lit {
                         Color32::from_rgb(255, 170, 40)
                     } else {
                         Color32::from_rgb(80, 160, 255)
-                    },
-                );
+                    });
             }
             // The rotation manipulator: a ring for each of the picked
             // joint's own axes, to turn it about that axis alone.
@@ -722,17 +715,13 @@ impl SuePaint {
                     }
                 }
                 "dot" => {
-                    painter.circle_filled(
-                        pointer,
-                        marks::speck_big(theme),
-                        Color32::from_black_alpha(160),
-                    );
-                    painter.circle_filled(pointer, marks::speck_mid(theme), Color32::WHITE);
+                    painter.dot_filled(pointer, marks::speck_big(theme), Color32::from_black_alpha(160));
+                    painter.dot_filled(pointer, marks::speck_mid(theme), Color32::WHITE);
                 }
                 _ => {
-                    painter.circle_stroke(pointer, radius, dark);
-                    painter.circle_stroke(pointer, radius, light);
-                    painter.circle_filled(pointer, marks::speck(theme), Color32::WHITE);
+                    painter.dot_stroke(pointer, radius, dark);
+                    painter.dot_stroke(pointer, radius, light);
+                    painter.dot_filled(pointer, marks::speck(theme), Color32::WHITE);
                 }
             }
         }
@@ -813,11 +802,7 @@ fn ruler_overlay(
                     }
                 }
                 crate::rulers::OmniInstance::Circle { center, radius } => {
-                    painter.circle_stroke(
-                        screen(center),
-                        radius * zoom,
-                        Stroke::new(marks::hair(theme), linear),
-                    );
+                    painter.dot_stroke(screen(center), radius * zoom, Stroke::new(marks::hair(theme), linear));
                 }
             }
         }
@@ -825,7 +810,7 @@ fn ruler_overlay(
             if let Some([a, b]) = quad.predicted_horizon() {
                 through(a, b, Stroke::new(marks::firm(theme), special));
                 for point in quad.vanishing_points().into_iter().flatten() {
-                    painter.circle_filled(screen(point), marks::speck_mid(theme), special);
+                    painter.dot_filled(screen(point), marks::speck_mid(theme), special);
                 }
             }
         }
@@ -848,8 +833,8 @@ fn ruler_overlay(
             );
         }
         for (_, _, at) in omni.intersections() {
-            painter.circle_stroke(screen(at), marks::ring_small(theme), Stroke::new(marks::firm(theme), special));
-            painter.circle_filled(screen(at), marks::speck_mid(theme), special);
+            painter.dot_stroke(screen(at), marks::ring_small(theme), Stroke::new(marks::firm(theme), special));
+            painter.dot_filled(screen(at), marks::speck_mid(theme), special);
         }
     }
     for path in &rulers.paths {

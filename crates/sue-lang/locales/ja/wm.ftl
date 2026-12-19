@@ -23,9 +23,6 @@ language-system = システム ({ $language })
 language-follow-sue = Sue に合わせる ({ $language })
 could-not-change-language = 言語を変更できませんでした: { $error }
 layout-automatic = 自動 ({ $layout })
-layout-desktop = デスクトップ
-layout-tablet = タブレット
-layout-phone = スマートフォン
 layout-phone-shaped = スマートフォンの形
 
 ## ハブとピン
@@ -195,3 +192,4 @@ cancel = キャンセル
 dialog-close = 閉じる
 toast-dismiss = 閉じる
 notices = 通知
+sue-contact = お問い合わせ

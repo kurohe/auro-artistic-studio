@@ -25,6 +25,7 @@
 //!
 //! [`sheet`] draws all of them, in every state, for review.
 
+use crate::ui::DotPaint;
 use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextWrapping};
@@ -239,7 +240,7 @@ fn paint_alert(painter: &Painter, rect: Rect, ink: Color32) {
     let pen = icons::weight(side);
     let center = rect.center();
     let radius = side * 0.44 - pen / 2.0;
-    painter.circle_stroke(center, radius, Stroke::new(pen, ink));
+    painter.dot_stroke(center, radius, Stroke::new(pen, ink));
     painter.line_segment(
         [
             pos2(center.x, center.y - radius * 0.52),
@@ -247,7 +248,7 @@ fn paint_alert(painter: &Painter, rect: Rect, ink: Color32) {
         ],
         Stroke::new(pen, ink),
     );
-    painter.circle_filled(pos2(center.x, center.y + radius * 0.5), pen * 0.62, ink);
+    painter.dot_filled(pos2(center.x, center.y + radius * 0.5), pen * 0.62, ink);
 }
 
 /// What a button is for, which decides how much it stands out.

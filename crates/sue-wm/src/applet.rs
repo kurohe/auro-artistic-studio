@@ -329,11 +329,10 @@ pub enum ShellRequest {
     /// Change the labels of the work Sue remembers (favorites, Work and
     /// the labels people add).
     Labels(crate::LabelEdit),
-    /// Show one of an applet's views ([`SueApplet::view_ui`]) in a
-    /// window of its own, which can be moved to another screen. Where
-    /// the system gives Sue one window (phones, tablets, the browser) it
-    /// floats inside it. Asking again for a view that is open brings its
-    /// window to the front.
+    /// Show one of an applet's views ([`SueApplet::view_ui`]) as a panel
+    /// of the Hub's Home, which comes up to show it (the Hub holds eight;
+    /// past that the first one is closed). Asking again for a view that
+    /// is open changes its title.
     OpenView {
         /// The applet that draws it.
         applet: AppletId,
@@ -1002,10 +1001,9 @@ pub trait SueApplet: Send {
         None
     }
 
-    /// Draws the view `view` it opened in a window of its own with
-    /// [`ShellRequest::OpenView`]: `ui` covers the window's inside, below
-    /// its title bar. Runs in that window's own frames (only those, where
-    /// the system gives Sue many windows).
+    /// Draws the view `view` it opened with [`ShellRequest::OpenView`]:
+    /// `ui` covers the inside of its panel on the Hub, below the panel's
+    /// tab.
     fn view_ui(&mut self, view: &str, ui: &mut Ui, cx: &mut AppletContext<'_>) {
         let _ = (view, ui, cx);
     }

@@ -11,6 +11,7 @@
 //! others. Each studio keeps its own state and decides what the pieces
 //! do.
 
+use crate::ui::DotPaint;
 use egui::{
     Align2, Color32, CornerRadius, Id, Order, Painter, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, TextureId, Ui, UiBuilder, Vec2, pos2, vec2,
@@ -398,11 +399,7 @@ pub fn toggle(ui: &mut Ui, rect: Rect, on: bool, id: Id, theme: &Theme) -> bool 
     painter.rect_filled(rect, radius, if on { theme.text } else { theme.hover });
     painter.rect_stroke(rect, radius, theme.hairline(), StrokeKind::Inside);
     let x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), t);
-    painter.circle_filled(
-        pos2(x, rect.center().y),
-        radius * 0.72,
-        if on { theme.void } else { theme.muted },
-    );
+    painter.dot_filled(pos2(x, rect.center().y), radius * 0.72, if on { theme.void } else { theme.muted });
     response.clicked()
 }
 

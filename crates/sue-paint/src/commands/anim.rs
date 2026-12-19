@@ -1,4 +1,4 @@
-//! The Animation menu's commands, and those of the timeline, the cels
+//! The Storyboard menu's animation commands, and those of the timeline, the cels
 //! and the light table palettes: one registry entry each, with its own
 //! run and its own state.
 //!
@@ -1243,7 +1243,7 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         "chevron-right",
         cel_step,
     ),
-    // In the command palette until the Animation menu's Edit Track
+    // In the command palette until the Storyboard menu's Edit Track
     // lists them (P3-2).
     c(
         "anim.cel.rename_timeline",

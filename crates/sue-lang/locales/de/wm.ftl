@@ -23,9 +23,6 @@ language-system = System ({ $language })
 language-follow-sue = Sue folgen ({ $language })
 could-not-change-language = Sprache konnte nicht geändert werden: { $error }
 layout-automatic = Automatisch ({ $layout })
-layout-desktop = Desktop
-layout-tablet = Tablet
-layout-phone = Telefon
 layout-phone-shaped = Telefonformat
 
 ## Hub
@@ -203,3 +200,4 @@ cancel = Abbrechen
 dialog-close = Schließen
 toast-dismiss = Ausblenden
 notices = Hinweise
+sue-contact = Kontakt

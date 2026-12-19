@@ -59,20 +59,9 @@ pub const INTERFACE_KEY: &str = "display.interface";
 /// phone-wide column.
 pub const PHONE_FRAME_KEY: &str = "display.phone_frame";
 
-/// The rice key of the picture behind the windows: a path, empty for none.
-pub const WALLPAPER_KEY: &str = "display.wallpaper";
 
 /// How wide the phone-shaped column is, in points (a common phone's).
 const PHONE_FRAME_WIDTH: f32 = 412.0;
-
-/// A layout as the Sue menu names it.
-fn layout_name(form_factor: FormFactor) -> String {
-    match form_factor {
-        FormFactor::Desktop => tr!("layout-desktop"),
-        FormFactor::Tablet => tr!("layout-tablet"),
-        FormFactor::Mobile => tr!("layout-phone"),
-    }
-}
 
 /// A hardware profile as people read it, e.g. `Legacy Low Spec`, in the
 /// language in use (as Settings names the choice).
@@ -249,20 +238,12 @@ pub struct Shell {
     /// Noticed transfers whose notice the person closed: the work goes
     /// on in the Transfers list, and no notice comes back for it.
     hidden: Vec<u64>,
-    /// The applets' views in windows of their own (or floating), the
-    /// front one last.
-    views: Vec<window::View>,
-    /// The view the strip rests on (an index into `views`).
-    focus: usize,
-    /// Where the strip is, in tiles: it springs to wherever the wheel, the
-    /// bar or the keys put it, anywhere between the tiles.
-    strip: SpringDamper,
-    /// Where the Hub's strip of places is, in places (0 is Home): the
-    /// same spring as [`Self::strip`], along the page instead of down it.
+    /// The applets' views, one place each on the Hub's Home (a panel of its
+    /// board, by the place's number).
+    views: [Option<window::View>; window::MAX_VIEWS],
+    /// Where the Hub's strip of places is, in places (0 is Home), along the
+    /// page.
     hub_strip: SpringDamper,
-    /// The wallpaper: the path it was read from, its size and RGBA pixels
-    /// (`None`: no picture), and a version for the texture.
-    wallpaper: window::Wallpaper,
 }
 
 impl std::fmt::Debug for Shell {
@@ -338,11 +319,8 @@ impl Shell {
             revealed: Vec::new(),
             working: Vec::new(),
             hidden: Vec::new(),
-            views: Vec::new(),
-            focus: 0,
-            strip: spring(0.0),
+            views: Default::default(),
             hub_strip: spring(0.0),
-            wallpaper: window::Wallpaper::default(),
             config,
             theme,
             applied_theme: None,
@@ -811,6 +789,11 @@ impl Shell {
     ) -> Option<ShellRequest> {
         let _language = sue_lang::scope(&crate::sue_language(&io.world.rice));
         match request {
+            // Window, Welcome / Jump Back In: shows or hides a Hub panel.
+            ShellRequest::Command(name) if name.starts_with("hub-panel:") => {
+                self.toggle_hub_panel(&name["hub-panel:".len()..], &mut io.world.rice);
+                return None;
+            }
             ShellRequest::OpenSettings(page) => {
                 let id = io
                     .applets
@@ -903,7 +886,18 @@ impl Shell {
                 applet,
                 view,
                 title,
-            } => self.open_view(applet, &view, &title),
+            } => {
+                // All the places taken: the first view goes, back to where its
+                // applet keeps it, and its place is the new view's.
+                let open = window::view_key(&applet, &view);
+                if self.views.iter().flatten().all(|held| held.key() != open)
+                    && let Some(first) = self.views.iter().flatten().next().map(window::View::key)
+                    && self.views.iter().all(Option::is_some)
+                {
+                    self.close_view(&first, io, now);
+                }
+                self.open_view(applet, &view, &title);
+            }
             ShellRequest::CloseView { applet, view } => {
                 self.close_view(&window::view_key(&applet, &view), io, now);
             }
@@ -1057,13 +1051,11 @@ impl Shell {
             io.requests.push(ShellRequest::OpenFile(path));
         }
         self.global_keys(&ctx, io, now);
-        self.strip_keys(&ctx);
 
         // Springs.
         let mut moving = false;
         moving |= self.reveal.step(motion_dt);
         moving |= self.window_appear.step(motion_dt);
-        moving |= self.strip.step(motion_dt);
         moving |= self.hub_strip.step(motion_dt);
         if let Some(palette) = self.palette.as_mut() {
             moving |= palette.step(motion_dt);
@@ -1117,11 +1109,10 @@ impl Shell {
         // past it (a bouncy spring) does not uncover the Hub again, which
         // flickered.
         let settled = self.shown.is_some() && self.reveal.target() >= 1.0 && self.reveal.reached();
-        // The picture behind the tiles, in the gaps and the padding.
+        // The picture behind the main interface, in the padding.
         self.wallpaper_ui(root, layout.page, io, &theme);
-        // The main interface is the strip's first tile: the Hub, or the page
-        // over it, in the room the strip gives it.
-        let main = self.strip_tile(layout.page, &theme, 0);
+        // The main interface: the Hub, or the page over it.
+        let main = window::main_tile(layout.page, &theme);
         // The Hub, unless a page covers it whole.
         if !settled {
             self.hub_ui(root, main, io, &theme, now, dt);
@@ -1137,7 +1128,6 @@ impl Shell {
                 shell.page_layer(root, id, main, !settled, io, page_theme, now, dt);
             });
         }
-        self.main_tile_cover(&ctx, layout.page, main);
         let bar_theme = page.as_ref().map_or(&theme, |(_, theme)| theme).clone();
         self.with_theme(&ctx, &bar_theme, |shell| {
             shell.bar_ui(
@@ -1154,8 +1144,6 @@ impl Shell {
         if layout.status.height() >= 1.0 {
             self.status_ui(root, layout.status, io, &theme);
         }
-        self.views_ui(&ctx, layout.page, io, &theme, now, dt);
-        self.strip_wheel_ui(&ctx, layout.page, &theme);
         // On a narrow Hub the places are a tab bar along the bottom of the
         // page: notices sit above it, so they never cover a place.
         let mut room = layout.page;
@@ -1260,7 +1248,6 @@ impl Shell {
             let t = self.reveal();
             page_ui.set_opacity(t * t * (3.0 - 2.0 * t));
         }
-        page_ui.painter().rect_filled(area, 0.0, theme.void);
         let _language = sue_lang::scope(&crate::applet_language(&io.world.rice, id));
         let (applets, mut cx) = split(io, theme, view);
         match applets.get_mut(id) {

@@ -8,6 +8,7 @@
 //! one alike, and a mark being dragged or picked is lit in the theme's
 //! focus color. Their sizes come from the spacing scale.
 
+use sue_wm::ui::DotPaint;
 use egui::{Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use sue_wm::Theme;
 use sue_wm::ui::Space;
@@ -91,8 +92,8 @@ pub(crate) fn arm(theme: &Theme) -> f32 {
 
 /// The ring round a picked pin, `radius` out from it.
 pub(crate) fn ring(painter: &Painter, at: Pos2, radius: f32, theme: &Theme) {
-    painter.circle_stroke(at, radius, Stroke::new(thick(theme), theme.panel));
-    painter.circle_stroke(at, radius, Stroke::new(thin(theme), theme.text));
+    painter.dot_stroke(at, radius, Stroke::new(thick(theme), theme.panel));
+    painter.dot_stroke(at, radius, Stroke::new(thin(theme), theme.text));
 }
 
 /// The width of the dark edge under a guide line.
@@ -199,8 +200,8 @@ pub(crate) fn handle(painter: &Painter, at: Pos2, held: bool, theme: &Theme) {
 pub(crate) fn dot(painter: &Painter, at: Pos2, held: bool, theme: &Theme) {
     let radius = theme.space(Space::S2) + theme.space(Space::S1);
     let fill = if held { theme.focus() } else { theme.text };
-    painter.circle_filled(at, radius, fill);
-    painter.circle_stroke(at, radius, Stroke::new(thin(theme), theme.panel));
+    painter.dot_filled(at, radius, fill);
+    painter.dot_stroke(at, radius, Stroke::new(thin(theme), theme.panel));
 }
 
 /// The rotation centre at `at`: a ring with a cross, lit while `held`.
@@ -212,7 +213,7 @@ pub(crate) fn pivot(painter: &Painter, at: Pos2, held: bool, theme: &Theme) {
         Stroke::new(thick(theme), theme.panel),
         Stroke::new(thin(theme), ink),
     ] {
-        painter.circle_stroke(at, radius, stroke);
+        painter.dot_stroke(at, radius, stroke);
         painter.line_segment([at - arm, at + arm], stroke);
         painter.line_segment([at - arm.yx(), at + arm.yx()], stroke);
     }

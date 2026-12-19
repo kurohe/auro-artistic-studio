@@ -23,9 +23,6 @@ language-system = Sistema ({ $language })
 language-follow-sue = Seguir a Sue ({ $language })
 could-not-change-language = No se pudo cambiar el idioma: { $error }
 layout-automatic = Automática ({ $layout })
-layout-desktop = Escritorio
-layout-tablet = Tableta
-layout-phone = Teléfono
 layout-phone-shaped = Con forma de teléfono
 
 ## El Hub y la chincheta
@@ -207,3 +204,4 @@ cancel = Cancelar
 dialog-close = Cerrar
 toast-dismiss = Descartar
 notices = Avisos
+sue-contact = Contacto

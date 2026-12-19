@@ -115,7 +115,6 @@ image = { version = "0.25", default-features = false, features = ["bmp", "gif", 
 
 # Tiled screentones and patterns are SVG files (sue-paint/assets/tones).
 # Only the parser and the rasterizer: no text, fonts, embedded pictures.
-resvg = { version = "0.50", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

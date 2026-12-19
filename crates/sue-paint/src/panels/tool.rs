@@ -9,6 +9,7 @@
 //! (`tools.suetools`, `docs/tool-layout-format.md`), so it comes back
 //! next time and can be exported, shared and imported.
 
+use sue_wm::ui::DotPaint;
 use egui::{Color32, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use sue_wm::icons::Icon as WmIcon;
 use sue_wm::ui::{Density, Radius, Space};
@@ -485,16 +486,12 @@ impl SuePaint {
             );
             let [r, g, b] = rgb;
             ui.painter()
-                .circle_filled(at, radius, Color32::from_rgb(r, g, b));
-            ui.painter().circle_stroke(
-                at,
-                radius,
-                if chosen {
+                .dot_filled(at, radius, Color32::from_rgb(r, g, b));
+            ui.painter().dot_stroke(at, radius, if chosen {
                     theme.selected_stroke()
                 } else {
                     Stroke::new(theme.hairline().width, theme.border)
-                },
-            );
+                });
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, tip)
             });

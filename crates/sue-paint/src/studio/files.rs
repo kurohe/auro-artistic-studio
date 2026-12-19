@@ -216,7 +216,7 @@ impl SuePaint {
 
     /// The export settings dialog and Batch Convert Pictures, over the
     /// studio, for one frame.
-    pub(super) fn files_ui(
+    pub(crate) fn files_ui(
         &mut self,
         ctx: &egui::Context,
         cx: &mut AppletContext<'_>,
@@ -1070,7 +1070,7 @@ impl SuePaint {
 
     /// Reads the recent pictures from the work Sue remembers (shared with
     /// the Hub and every studio) whenever it changed, into Open Recent.
-    pub(super) fn load_recent(&mut self, cx: &AppletContext<'_>) {
+    pub(crate) fn load_recent(&mut self, cx: &AppletContext<'_>) {
         let revision = cx.work.revision();
         if self.recent_seen == Some(revision) {
             return;

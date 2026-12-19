@@ -1,6 +1,6 @@
 //! Materials, as in Clip Studio Paint's Material palette: tones, patterns,
 //! pictures and brush tips ready to put on the canvas. Sue Paint brings
-//! screentones and patterns of its own, drawn at any size; pictures
+//! its own screen gradations, drawn at any size; pictures
 //! registered with Edit, Register Material are PNG files in the materials
 //! location (`materials/`), and brush tips made from pictures sit beside
 //! them (`tips/`), so every project has them.
@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, Value};
+use sue_io::{JxlPipeline, NativeJxlPipeline, ProgressiveTarget};
 use sue_wm::icons::Icon;
 
 /// How a material goes onto a canvas.
@@ -36,7 +37,7 @@ pub type Scan = fn(Option<&Path>) -> Vec<Material>;
 #[derive(Clone, Debug)]
 pub struct MaterialKind {
     /// Its id, under the registering feature's namespace, e.g.
-    /// `sue_paint.tone`.
+    /// `sue_paint.pattern`.
     pub id: String,
     /// What people read, kept in English (`localize` shows it).
     pub name: String,
@@ -55,19 +56,12 @@ pub struct MaterialKinds {
 }
 
 impl MaterialKinds {
-    /// Sue Paint's own kinds: tones, patterns, pictures, brush tips,
-    /// effect lines, balloons, templates, and 3D models.
+    /// Sue Paint's own kinds: patterns (the dot and line gradations),
+    /// pictures, brush tips, effect lines, balloons, templates, and 3D models.
     #[must_use]
     pub fn builtin() -> Self {
         let mut kinds = Self::default();
-        let own: [(&str, &str, Icon, Placement, Scan); 8] = [
-            (
-                TONE,
-                "Tones",
-                Icon::MaterialTone,
-                Placement::Cover,
-                scan_tones,
-            ),
+        let own: [(&str, &str, Icon, Placement, Scan); 7] = [
             (
                 PATTERN,
                 "Patterns",
@@ -156,8 +150,6 @@ impl MaterialKinds {
     }
 }
 
-/// Sue Paint's screentones.
-pub const TONE: &str = "sue_paint.tone";
 /// Sue Paint's patterns.
 pub const PATTERN: &str = "sue_paint.pattern";
 /// Pictures registered as materials.
@@ -241,10 +233,6 @@ fn scan_own(kind: &str, placement: Placement) -> Vec<Material> {
             source: Source::Builtin(index),
         })
         .collect()
-}
-
-fn scan_tones(_: Option<&Path>) -> Vec<Material> {
-    scan_own(TONE, Placement::Cover)
 }
 
 fn scan_patterns(_: Option<&Path>) -> Vec<Material> {
@@ -485,41 +473,40 @@ fn scan_pngs(dir: Option<PathBuf>, kind: &str) -> Vec<Material> {
         .collect()
 }
 
-/// `ink` (0 to 1 a pixel) in `color` on clear, `size`.
-fn draw(size: [u32; 2], color: [u8; 3], ink: fn(f32, f32) -> f32) -> RasterTile2D {
-    let mut pixels = Vec::with_capacity((size[0] * size[1] * 4) as usize);
-    for y in 0..size[1] {
-        for x in 0..size[0] {
-            let alpha = (ink(x as f32 + 0.5, y as f32 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+/// A gradation kept as a JPEG XL strip (see [`Art::Gradation`]), drawn
+/// over a `size` picture around its centre, so the pattern keeps its place
+/// as the canvas grows: `color` in place of the picture's black.
+fn draw_gradation(
+    jxl: &[u8],
+    levels: usize,
+    period: [f32; 2],
+    size: [u32; 2],
+    color: [u8; 3],
+) -> Option<RasterTile2D> {
+    let decoded = NativeJxlPipeline.decode(jxl, ProgressiveTarget::Full).ok()?;
+    let tile = decoded.tile;
+    let bytes = tile.bytes()?;
+    let (sw, total) = (tile.width().max(1) as usize, tile.height().max(1) as usize);
+    let levels = levels.max(1);
+    let sh = (total / levels).max(1);
+    let (px, py) = (period[0].max(f32::EPSILON), period[1].max(f32::EPSILON));
+    let (w, h) = (size[0].max(1), size[1].max(1));
+    let (wf, hf) = (w as f32, h as f32);
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        // The gradient runs from the top (t = 1) to the bottom (t = 0); the
+        // level is the step nearest to t.
+        let t = (1.0 - (y as f32 + 0.5) / hf).clamp(0.0, 1.0);
+        let level = ((t * (levels - 1) as f32).round() as usize).min(levels - 1);
+        // The tile's phase is the canvas's centre, as it always was.
+        let v = (y as f32 + 0.5 - hf / 2.0).rem_euclid(py);
+        let sy = level * sh + ((v / py * sh as f32) as usize).min(sh - 1);
+        for x in 0..w {
+            let u = (x as f32 + 0.5 - wf / 2.0).rem_euclid(px);
+            let sx = ((u / px * sw as f32) as usize).min(sw - 1);
+            let alpha = bytes.get((sy * sw + sx) * 4 + 3).copied().unwrap_or(0);
             pixels.extend_from_slice(&[color[0], color[1], color[2], alpha]);
         }
-    }
-    RasterTile2D::from_bytes(size[0], size[1], PixelFormat::Rgba8, pixels)
-        .unwrap_or_else(|_| RasterTile2D::new(1, 1, PixelFormat::Rgba8).expect("one pixel"))
-}
-
-/// A tile written as an SVG, repeated over a `size` picture: black in the
-/// file, `color` here, the file's coverage as the ink.
-fn draw_svg(svg: &str, size: [u32; 2], color: [u8; 3]) -> Option<RasterTile2D> {
-    let (w, h) = (size[0].max(1), size[1].max(1));
-    let options = resvg::usvg::Options::default();
-    let tile = resvg::usvg::Tree::from_str(svg, &options).ok()?;
-    let (tw, th) = (tile.size().width(), tile.size().height());
-    // The file's own shapes, repeated by an SVG pattern the size of its tile.
-    let inner = svg.get(svg.find('>')? + 1..svg.rfind("</svg>")?)?;
-    let wrapped = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><pattern id="t" patternUnits="userSpaceOnUse" width="{tw}" height="{th}">{inner}</pattern></defs><rect width="{w}" height="{h}" fill="url(#t)"/></svg>"#
-    );
-    let tree = resvg::usvg::Tree::from_str(&wrapped, &options).ok()?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::identity(),
-        &mut pixmap.as_mut(),
-    );
-    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
-    for pixel in pixmap.data().chunks_exact(4) {
-        pixels.extend_from_slice(&[color[0], color[1], color[2], pixel[3]]);
     }
     RasterTile2D::from_bytes(w, h, PixelFormat::Rgba8, pixels).ok()
 }
@@ -612,8 +599,9 @@ pub fn frames_of(material: &Material) -> Option<usize> {
 pub fn picture(material: &Material, size: [u32; 2], color: [u8; 3]) -> Option<RasterTile2D> {
     match &material.source {
         Source::Builtin(index) => match OWN.get(*index)?.2 {
-            Art::Tiled(ink) => Some(draw(size, color, ink)),
-            Art::Svg(svg) => draw_svg(svg, size, color),
+            Art::Gradation { jxl, levels, period } => {
+                draw_gradation(jxl, levels, period, size, color)
+            }
             // Effect lines take the canvas's shape; balloons keep theirs.
             Art::Framed { ink, .. } if material.placement == Placement::Cover => {
                 Some(draw_framed(size, color, ink))

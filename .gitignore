@@ -13,4 +13,5 @@ Thumbs.db
 /bins/sue-android/.gradle/
 *.orig
 *.rej
+*.tar
 *.bak

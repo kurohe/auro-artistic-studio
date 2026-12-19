@@ -4,7 +4,7 @@ use sue_platform::FormFactor;
 use sue_platform::time::Instant;
 use sue_rice::{RiceValue, SetRiceValue};
 
-use super::{INTERFACE_KEY, PHONE_FRAME_KEY, Shell, ShellIo, layout_name, templates};
+use super::{INTERFACE_KEY, PHONE_FRAME_KEY, Shell, ShellIo, templates};
 use crate::{AppletRole, FilePick, MenuItem, RiceEdit, ShellRequest, WmConfig, sue_menu};
 
 /// An item of the Sue menu that runs `request`.
@@ -28,6 +28,9 @@ fn submenu_title(name: &str) -> String {
         other => other.to_owned(),
     }
 }
+
+/// Where to write to the people who make Sue.
+const CONTACT_URL: &str = "https://github.com/MagiGun/sue/issues/new/choose";
 
 impl Shell {
     /// Sets Sue's language (a tag, or [`sue_lang::SYSTEM`]) as an undoable
@@ -258,46 +261,7 @@ impl Shell {
                 .filter(|(_, list)| !list.is_empty())
                 .map(|(name, list)| MenuItem::sub(submenu_title(&name), list)),
         );
-        // Interface: the device's own, or the desktop, tablet or phone
-        // layout for the whole app. Phones and tablets switch only between
-        // their two.
-        let interface = self.config.interface.as_str();
-        let chosen = |value: &str| match value {
-            "desktop" | "tablet" | "phone" => interface == value,
-            _ => !matches!(interface, "desktop" | "tablet" | "phone"),
-        };
-        let mut layouts = vec![sue_item(
-            run,
-            tr!("layout-automatic", layout = layout_name(self.form_factor)),
-            ShellRequest::Interface("auto".to_owned()),
-            chosen("auto"),
-        )];
-        let touch = self.form_factor.is_touch();
-        for (value, form) in [
-            ("desktop", FormFactor::Desktop),
-            ("tablet", FormFactor::Tablet),
-            ("phone", FormFactor::Mobile),
-        ] {
-            if touch && form == FormFactor::Desktop {
-                continue;
-            }
-            layouts.push(sue_item(
-                run,
-                layout_name(form),
-                ShellRequest::Interface(value.to_owned()),
-                chosen(value),
-            ));
-        }
-        if !touch && self.form_factor() == FormFactor::Mobile {
-            layouts.push(MenuItem::Separator);
-            layouts.push(sue_item(
-                run,
-                tr!("layout-phone-shaped"),
-                ShellRequest::PhoneFrame(!self.config.phone_frame),
-                self.config.phone_frame,
-            ));
-        }
-        items.push(MenuItem::sub(tr!("interface-menu"), layouts));
+        // No Interface menu: every device gets the desktop layout.
         items.push(MenuItem::Separator);
         items.push(
             sue_item(
@@ -323,6 +287,12 @@ impl Shell {
             )
             .key(key(&[&keymap.open_settings])),
         );
+        items.push(sue_item(
+            run,
+            tr!("sue-contact"),
+            ShellRequest::Command(format!("open-url:{CONTACT_URL}")),
+            false,
+        ));
         // Phones and tablets leave Sue the way they leave any app.
         if self.form_factor() == FormFactor::Desktop {
             items.push(

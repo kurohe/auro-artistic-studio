@@ -87,14 +87,10 @@ impl FormFactor {
 
     /// Classifies a device from its OS and the smallest side of its screen.
     #[must_use]
-    pub fn classify(os: OsFamily, smallest_side_dp: f32) -> Self {
-        if !os.is_mobile() {
-            Self::Desktop
-        } else if smallest_side_dp >= Self::TABLET_MIN_SMALLEST_SIDE_DP {
-            Self::Tablet
-        } else {
-            Self::Mobile
-        }
+    ///
+    /// Every device gets the desktop layout, phones and tablets included.
+    pub fn classify(_os: OsFamily, _smallest_side_dp: f32) -> Self {
+        Self::Desktop
     }
 
     /// The layout for a page in a browser.
@@ -107,16 +103,10 @@ impl FormFactor {
     /// (Request Desktop Site), which shows in a user agent `mobile_agent`
     /// is `false` for.
     #[must_use]
-    pub fn for_browser(touch: bool, mobile_agent: bool, smallest_side_dp: f32) -> Self {
-        if !touch {
-            Self::Desktop
-        } else if smallest_side_dp >= Self::TABLET_MIN_SMALLEST_SIDE_DP {
-            Self::Tablet
-        } else if mobile_agent {
-            Self::Mobile
-        } else {
-            Self::Desktop
-        }
+    ///
+    /// Always the desktop layout, whatever the browser or screen.
+    pub fn for_browser(_touch: bool, _mobile_agent: bool, _smallest_side_dp: f32) -> Self {
+        Self::Desktop
     }
 
     /// `true` when a browser's user agent says it is on a phone or tablet
@@ -133,13 +123,10 @@ impl FormFactor {
     /// `desktop`, `tablet` or `phone`, or this device's own for `auto`
     /// and anything else.
     #[must_use]
-    pub fn chosen(self, interface: &str) -> Self {
-        match interface {
-            "desktop" => Self::Desktop,
-            "tablet" => Self::Tablet,
-            "phone" => Self::Mobile,
-            _ => self,
-        }
+    ///
+    /// The phone and tablet layouts are gone: this is always the desktop.
+    pub fn chosen(self, _interface: &str) -> Self {
+        Self::Desktop
     }
 
     /// `true` for the touch layouts (tablets and phones).
@@ -303,58 +290,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn people_can_choose_another_layout_than_their_devices() {
-        assert_eq!(FormFactor::Mobile.chosen("desktop"), FormFactor::Desktop);
-        assert_eq!(FormFactor::Desktop.chosen("phone"), FormFactor::Mobile);
-        assert_eq!(FormFactor::Tablet.chosen("auto"), FormFactor::Tablet);
-        assert_eq!(FormFactor::Mobile.chosen("nonsense"), FormFactor::Mobile);
-        assert!(FormFactor::Tablet.is_touch() && !FormFactor::Desktop.is_touch());
-    }
-
-    #[test]
-    fn a_browser_shows_the_desktop_site_when_asked() {
-        let phone = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36                      (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
-        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)                       AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0                       Mobile/15E148 Safari/604.1";
-        // Request Desktop Site: Chrome on Android says Linux, Safari on
-        // an iPhone or iPad says Mac.
-        let android_desktop = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36                                (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
-        let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)                    AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
-        assert!(FormFactor::mobile_agent(phone) && FormFactor::mobile_agent(iphone));
-        assert!(!FormFactor::mobile_agent(android_desktop) && !FormFactor::mobile_agent(mac));
-
-        let layout = |agent: &str, touch: bool, side: f32| {
-            FormFactor::for_browser(touch, FormFactor::mobile_agent(agent), side)
-        };
-        assert_eq!(layout(phone, true, 412.0), FormFactor::Mobile);
-        assert_eq!(layout(iphone, true, 390.0), FormFactor::Mobile);
-        assert_eq!(layout(android_desktop, true, 412.0), FormFactor::Desktop);
-        assert_eq!(layout(mac, true, 390.0), FormFactor::Desktop);
-        // A tablet stays a tablet: an iPad's Safari always says Mac.
-        assert_eq!(layout(mac, true, 820.0), FormFactor::Tablet);
-        assert_eq!(layout(android_desktop, true, 800.0), FormFactor::Tablet);
-        // A computer, touch screen or not, with a mouse.
-        assert_eq!(layout(mac, false, 900.0), FormFactor::Desktop);
-        assert_eq!(layout(phone, false, 412.0), FormFactor::Desktop);
-    }
-
-    #[test]
-    fn classifies_form_factors() {
-        assert_eq!(
-            FormFactor::classify(OsFamily::Windows, 300.0),
-            FormFactor::Desktop
-        );
-        assert_eq!(
-            FormFactor::classify(OsFamily::Android, 411.0),
-            FormFactor::Mobile
-        );
-        assert_eq!(
-            FormFactor::classify(OsFamily::Ios, 820.0),
-            FormFactor::Tablet
-        );
-        assert_eq!(
-            FormFactor::classify(OsFamily::Android, 600.0),
-            FormFactor::Tablet
-        );
+    fn every_device_gets_the_desktop_layout() {
+        for interface in ["auto", "desktop", "tablet", "phone", "nonsense"] {
+            for form in [FormFactor::Desktop, FormFactor::Tablet, FormFactor::Mobile] {
+                assert_eq!(form.chosen(interface), FormFactor::Desktop);
+            }
+        }
+        for os in [OsFamily::Windows, OsFamily::Android, OsFamily::Ios] {
+            for side in [300.0, 411.0, 600.0, 820.0] {
+                assert_eq!(FormFactor::classify(os, side), FormFactor::Desktop);
+            }
+        }
+        for touch in [false, true] {
+            for agent in [false, true] {
+                for side in [390.0, 820.0] {
+                    assert_eq!(
+                        FormFactor::for_browser(touch, agent, side),
+                        FormFactor::Desktop
+                    );
+                }
+            }
+        }
+        let phone = "Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36";
+        assert!(FormFactor::mobile_agent(phone));
     }
 
     #[test]

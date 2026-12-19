@@ -10,8 +10,6 @@
 /// How one of Sue Paint's own materials is made.
 #[derive(Clone, Copy)]
 pub(crate) enum Art {
-    /// How much ink a pixel at `(x, y)` has, repeated over any size.
-    Tiled(fn(f32, f32) -> f32),
     /// Drawn whole into a box `aspect` times as wide as it is high (a
     /// material that covers the canvas takes the canvas's shape). The
     /// function answers the ink and the white paper at `(x, y)`, where
@@ -21,9 +19,19 @@ pub(crate) enum Art {
         aspect: f32,
         ink: fn(f32, f32, f32, f32) -> [f32; 2],
     },
-    /// A tile written as an SVG file, repeated over any size. The file is
-    /// drawn in black; its alpha is the ink.
-    Svg(&'static str),
+    /// A gradation kept as a JPEG XL strip of its ink (the alpha; the
+    /// picture is black): `levels` tiles stacked from the top, the first
+    /// with the most ink at the top of the canvas and the last with none at
+    /// the bottom. `period` is one tile's size in pixels; the tile is
+    /// supersampled, so a size that is not whole still repeats exactly.
+    Gradation {
+        /// The JPEG XL file.
+        jxl: &'static [u8],
+        /// How many tiles the strip stacks.
+        levels: usize,
+        /// One tile's width and height, in pixels.
+        period: [f32; 2],
+    },
     /// A frame border layer of this layout of [`crate::manga::LAYOUTS`].
     Frames(usize),
 }
@@ -32,71 +40,32 @@ pub(crate) enum Art {
 /// it), its kind's id and how it is made.
 pub(crate) type Own = (&'static str, &'static str, Art);
 
-use super::{BALLOON, EFFECT, PATTERN, TEMPLATE, TONE};
+use super::{BALLOON, EFFECT, PATTERN, TEMPLATE};
 
 /// Every one of Sue Paint's own materials. A name is saved data (the
 /// library keeps favorites by it), so it is never changed.
 pub(crate) static OWN: &[Own] = &[
-    // Screentones and patterns. The ones with a tile are SVG files in
-    // assets/tones/; the ones made of per-pixel randomness or a canvas-wide
-    // gradient stay formulas, because a tile cannot say them.
-    ("Dot 10%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-10.svg"))),
-    ("Dot 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-20.svg"))),
-    ("Dot 30%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-30.svg"))),
-    ("Dot 50%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-50.svg"))),
-    ("Lines 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-20.svg"))),
-    ("Sand", TONE, Art::Tiled(|x, y| step(noise(x, y), 0.82))),
-    ("Dot 5%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-05.svg"))),
-    ("Dot 40%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-40.svg"))),
-    ("Dot 60%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-60.svg"))),
-    ("Dot 70%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-70.svg"))),
-    ("Fine dot 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-fine-20.svg"))),
-    ("Coarse dot 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-dot-coarse-20.svg"))),
-    ("Lines 10%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-10.svg"))),
-    ("Lines 40%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-40.svg"))),
-    ("Diagonal lines 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-diagonal-20.svg"))),
-    ("Upright lines 20%", TONE, Art::Svg(include_str!("../../assets/tones/tone-lines-upright-20.svg"))),
-    ("Noise 30%", TONE, Art::Tiled(|x, y| step(noise(x, y), 0.7))),
+    // Patterns: the two screen gradations, kept as JPEG XL strips of their
+    // ink in assets/patterns/ (each step of the gradient is one tile).
+    // Effect lines: they cover the canvas.
     (
         "Dot gradation",
-        TONE,
-        Art::Framed {
-            aspect: 1.0,
-            ink: |x, y, aspect, px| {
-                let _ = (aspect, px);
-                // Full at the top, empty at the bottom.
-                let share = ((1.0 - y) / 2.0).clamp(0.0, 1.0) * 0.85;
-                [dots(x / px, y / px, share, 8.0), 0.0]
-            },
+        PATTERN,
+        Art::Gradation {
+            jxl: include_bytes!("../../assets/patterns/dot-gradation.jxl"),
+            levels: 64,
+            period: [8.0 * std::f32::consts::SQRT_2; 2],
         },
     ),
     (
         "Line gradation",
-        TONE,
-        Art::Framed {
-            aspect: 1.0,
-            ink: |_, y, _, px| {
-                let width = ((1.0 - y) / 2.0).clamp(0.0, 1.0) * 5.0;
-                [bar(y / px, 6.0, width), 0.0]
-            },
+        PATTERN,
+        Art::Gradation {
+            jxl: include_bytes!("../../assets/patterns/line-gradation.jxl"),
+            levels: 64,
+            period: [1.0, 6.0],
         },
     ),
-    ("Crosshatch", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-crosshatch.svg"))),
-    ("Grid", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-grid.svg"))),
-    ("Checker", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-checker.svg"))),
-    ("Bricks", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-bricks.svg"))),
-    ("Stripes", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-stripes.svg"))),
-    ("Speckles", PATTERN, Art::Tiled(|x, y| noise(x, y) * 0.6)),
-    ("Fine crosshatch", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-fine-crosshatch.svg"))),
-    ("Waves", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-waves.svg"))),
-    ("Scales", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-scales.svg"))),
-    ("Herringbone", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-herringbone.svg"))),
-    ("Diamonds", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-diamonds.svg"))),
-    ("Polka dots", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-polka-dots.svg"))),
-    ("Wood grain", PATTERN, Art::Tiled(wood)),
-    ("Tiles", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-tiles.svg"))),
-    ("Basket weave", PATTERN, Art::Svg(include_str!("../../assets/tones/pattern-basket-weave.svg"))),
-    // Effect lines: they cover the canvas.
     (
         "Focus lines",
         EFFECT,
@@ -206,35 +175,6 @@ pub(crate) static OWN: &[Own] = &[
 
 // Ink a pixel.
 
-/// 1 at or past `edge`, else 0.
-fn step(value: f32, edge: f32) -> f32 {
-    if value > edge { 1.0 } else { 0.0 }
-}
-
-/// A line `width` pixels thick every `period` pixels along `t`, its edges
-/// smoothed over a pixel.
-fn bar(t: f32, period: f32, width: f32) -> f32 {
-    let at = t.rem_euclid(period);
-    let away = at.min(period - at);
-    (width / 2.0 - away + 0.5).clamp(0.0, 1.0)
-}
-
-/// Halftone dots on a 45 degree grid of `cell` pixel cells covering
-/// `share`.
-fn dots(x: f32, y: f32, share: f32, cell: f32) -> f32 {
-    let (s, c) = std::f32::consts::FRAC_PI_4.sin_cos();
-    let (u, v) = ((x * c + y * s) / cell, (-x * s + y * c) / cell);
-    let (du, dv) = (u - u.round(), v - v.round());
-    let away = du.hypot(dv) * cell;
-    let radius = cell * (share / std::f32::consts::PI).sqrt();
-    (radius - away + 0.5).clamp(0.0, 1.0)
-}
-
-/// A pixel's own random value, 0 to 1, the same every time.
-fn noise(x: f32, y: f32) -> f32 {
-    hash2(x as i64 as u32, y as i64 as u32)
-}
-
 /// A random value 0 to 1 for the pair `(a, b)`.
 fn hash2(a: u32, b: u32) -> f32 {
     let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B);
@@ -247,15 +187,6 @@ fn hash2(a: u32, b: u32) -> f32 {
 /// A random value 0 to 1 for `n`.
 fn hash1(n: i64) -> f32 {
     hash2(n as u32, (n >> 32) as u32 ^ 0x5bd1_e995)
-}
-
-/// Wavy rings round a far centre, like the grain of a plank.
-fn wood(x: f32, y: f32) -> f32 {
-    let wobble = (y / 37.0).sin() * 6.0 + (y / 11.0).sin() * 1.5;
-    let ring = (x + wobble + (y * 0.02).sin() * 20.0) / 9.0;
-    let at = ring - ring.floor();
-    let width = 0.12 + 0.1 * hash1(ring.floor() as i64);
-    if at < width { 1.0 } else { 0.0 }
 }
 
 // Drawn whole: shapes by their signed distance (inside below zero).
@@ -483,9 +414,9 @@ mod tests {
         let count = names.len();
         names.dedup();
         assert_eq!(names.len(), count, "no two share a name");
-        for kind in [TONE, PATTERN, EFFECT, BALLOON, TEMPLATE] {
+        for kind in [PATTERN, EFFECT, BALLOON, TEMPLATE] {
             assert!(
-                OWN.iter().filter(|(_, of, _)| *of == kind).count() >= 5,
+                OWN.iter().filter(|(_, of, _)| *of == kind).count() >= 1,
                 "{kind} has a library"
             );
         }

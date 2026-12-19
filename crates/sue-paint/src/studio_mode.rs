@@ -16,6 +16,7 @@
 //! with Fingers off, a finger moves the view and only the pen draws;
 //! two fingers pan, pinch and turn the view as the settings allow.
 
+use sue_wm::ui::DotPaint;
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, TouchPhase, Ui, Vec2, pos2, vec2};
 use sue_rice::{RiceDeclaration, RiceParameter, RiceSchema, RiceValue, SetRiceValue};
 use sue_wm::icons::Icon;
@@ -309,62 +310,14 @@ impl SuePaint {
         let ring = side / 2.0 - theme.space(Space::S1);
         let [r, g, b] = self.main;
         let painter = ui.painter();
-        painter.circle_filled(
-            rect.center(),
-            ring - theme.space(Space::S1),
-            Color32::from_rgb(r, g, b),
-        );
-        painter.circle_stroke(rect.center(), ring, theme.hairline_active());
+        painter.dot_filled(rect.center(), ring - theme.space(Space::S1), Color32::from_rgb(r, g, b));
+        painter.dot_stroke(rect.center(), ring, theme.hairline_active());
         ui::focus_ring(ui, &response, side / 2.0, theme);
         let name = tr!("color-2");
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name));
         if ui::tooltip(response, &Tip::new(&name), theme).clicked() {
             self.toggle_sheet(Sheet::Color);
-        }
-    }
-
-    /// Studio Mode's row in Sue's top bar: the picture's name and the
-    /// fullscreen toggle.
-    pub(crate) fn studio_bar(
-        &mut self,
-        ui: &mut Ui,
-        bar: Rect,
-        cx: &AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        let side = Density::Touch.icon_button().min(bar.height());
-        let name = self
-            .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .map(|entity| entity.name().to_owned())
-            .unwrap_or_default();
-        ui.painter().with_clip_rect(bar).text(
-            pos2(bar.left() + theme.space(Space::S5), bar.center().y),
-            Align2::LEFT_CENTER,
-            name,
-            theme.text_font(TextRole::Body),
-            theme.text,
-        );
-        let hint = if self.touch.fullscreen {
-            tr!("studio-leave-fullscreen")
-        } else {
-            tr!("studio-fullscreen")
-        };
-        let at = Rect::from_min_size(
-            pos2(
-                bar.right() - side - theme.space(Space::S1),
-                bar.center().y - side / 2.0,
-            ),
-            Vec2::splat(side),
-        );
-        if ui::icon_button("sue-paint-fullscreen", Icon::Fullscreen, &hint)
-            .selected(self.touch.fullscreen)
-            .show_at(ui, at, theme)
-            .clicked()
-        {
-            self.touch.fullscreen = !self.touch.fullscreen;
-            self.sheet = None;
         }
     }
 

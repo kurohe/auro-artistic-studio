@@ -1,9 +1,8 @@
 //! Canvases in windows of their own, and pictures dropped on the canvas.
 //!
 //! A canvas tab dragged out of the tab strip (or Window, Canvas, Canvas
-//! in Its Own Window) opens in a window of its own, which the system lets
-//! people move to any screen; where the system gives Sue one window it
-//! floats over the page instead (`ShellRequest::OpenView`). The canvas
+//! in Its Own Window, or New Window) opens in a window of its own: a
+//! panel of the Hub's Home (`ShellRequest::OpenView`). The canvas
 //! stays one of Sue Paint's open canvases: saved, closed and listed in
 //! the Window menu as before, with its own view. A press in its window
 //! makes it the current canvas, so the palettes work on it; a press in

@@ -1,4 +1,4 @@
-//! The Story menu's commands: a work's pages.
+//! The Storyboard menu's story commands: a work's pages.
 //!
 //! Each command is an entry of [`COMMANDS`] with its own `run` and
 //! `state`. Clip Studio Paint ships no default key for any of them, so
@@ -654,7 +654,7 @@ mod tests {
     fn auto_actions_record_what_changes_the_pages() {
         // What `extras::recordable` said for "story.", but for the
         // commands that read or write files, which it kept out only under
-        // "file.": the Story menu's file commands are left out the same
+        // "file.": the Storyboard menu's file commands are left out the same
         // way now. No Story command leaves the canvas.
         let unrecorded: Vec<&str> = super::COMMANDS
             .iter()

@@ -5,6 +5,7 @@
 //! Every control is one of Sue's own (`sue_wm::ui`): it shows a focus
 //! ring when the keys reach it, and a tooltip with its name.
 
+use sue_wm::ui::DotPaint;
 use egui::{Rect, Sense, Ui, pos2, vec2};
 use sue_core::{EntityId, RasterTile2D};
 use sue_wm::icons::Icon;
@@ -1266,7 +1267,7 @@ fn center_pad(ui: &mut Ui, center: &mut [f32; 2], params: &mut Params<'_>, theme
         let halo = egui::Stroke::new(ink.width + theme.selected_stroke().width, theme.panel);
         let ink = egui::Stroke::new(ink.width, theme.text);
         for stroke in [halo, ink] {
-            painter.circle_stroke(mark, reach, stroke);
+            painter.dot_stroke(mark, reach, stroke);
             let (across, down) = (egui::Vec2::X * span, egui::Vec2::Y * span);
             painter.line_segment([mark - across, mark + across], stroke);
             painter.line_segment([mark - down, mark + down], stroke);

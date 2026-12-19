@@ -1,6 +1,6 @@
 //! Welcome to Sue: the Start panel of Home.
 //!
-//! The profile picture sits on the right and grows to the panel's full
+//! The profile picture sits on the left and grows to the panel's full
 //! height, keeping its shape. The banner fills the rest of the width,
 //! cropped from the middle to cover it. "Welcome to Sue", Open and New are
 //! drawn over the banner. The pictures are PNG files in Sue's config folder
@@ -163,28 +163,28 @@ impl HubAddon<HubHost> for Welcome {
         let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let painter = ui.painter().with_clip_rect(whole);
 
-        // The profile, on the right: the full height, its own shape (or
+        // The profile, on the left: the full height, its own shape (or
         // smaller, if that would take more than half the width).
-        let mut banner_right = whole.right();
+        let mut banner_left = whole.left();
         if let Some(profile) = &self.profile {
             let mut side = vec2(height * profile.aspect, height);
             let most = whole.width() / 2.0;
             if side.x > most {
                 side *= most / side.x;
             }
-            let rect = Rect::from_min_size(pos2(whole.right() - side.x, whole.top()), side);
+            let rect = Rect::from_min_size(pos2(whole.left(), whole.top()), side);
             painter.image(
                 profile.id(),
                 rect,
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 Color32::WHITE,
             );
-            banner_right = rect.left();
+            banner_left = rect.right();
         }
 
         // The banner, on the rest, cropped to fit; a veil keeps the words
         // readable on any picture.
-        let strip = Rect::from_min_max(whole.min, pos2(banner_right, whole.bottom()));
+        let strip = Rect::from_min_max(pos2(banner_left, whole.top()), whole.max);
         let mut words = theme.text;
         if let Some(banner) = &self.banner {
             painter.image(banner.id(), strip, cover(banner.aspect, strip), Color32::WHITE);

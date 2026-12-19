@@ -6,6 +6,7 @@
 //! downloading and handing over). Nothing here blocks the interface: the
 //! check and the download run on threads and are read between frames.
 
+use sue_wm::ui::DotPaint;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -961,11 +962,7 @@ fn markdown(ui: &mut egui::Ui, theme: &Theme, text: &str) {
                     theme.text_size(TextRole::Body) + theme.space(Space::S2),
                 );
                 let (dot, _) = ui.allocate_exact_size(size, Sense::hover());
-                ui.painter().circle_filled(
-                    dot.center(),
-                    theme.space(Space::S1),
-                    theme.text_muted(),
-                );
+                ui.painter().dot_filled(dot.center(), theme.space(Space::S1), theme.text_muted());
                 body(ui, plain(rest));
             });
         } else {

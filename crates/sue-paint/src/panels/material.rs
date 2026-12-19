@@ -77,7 +77,6 @@ pub(crate) struct MaterialView {
 /// The icon of the kind of material `kind`.
 pub(crate) fn kind_icon(kind: &str) -> Icon {
     match kind {
-        crate::materials::TONE => Icon::MaterialTone,
         crate::materials::PATTERN => Icon::MaterialPattern,
         crate::materials::IMAGE => Icon::MaterialImage,
         crate::materials::TIP => Icon::MaterialBrushTip,
@@ -747,7 +746,7 @@ mod tests {
         let entries = crate::materials::Library::scan(&kinds, None).entries();
         let tone = entries
             .iter()
-            .find(|entry| entry.material.kind == crate::materials::TONE)
+            .find(|entry| entry.material.kind == crate::materials::PATTERN)
             .expect("Sue Paint has tones")
             .clone();
         let mut tagged = tone.clone();
@@ -757,7 +756,7 @@ mod tests {
         assert!(!matches(&tone, &Node::All, "sky"));
         assert!(matches(
             &tone,
-            &Node::Kind(crate::materials::TONE.to_owned()),
+            &Node::Kind(crate::materials::PATTERN.to_owned()),
             ""
         ));
         assert!(!matches(

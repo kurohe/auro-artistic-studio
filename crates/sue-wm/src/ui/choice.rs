@@ -27,6 +27,7 @@
 //!
 //! [`sheet`] draws all of them, in every state, for review.
 
+use crate::ui::DotPaint;
 use egui::{
     AsIdSalt, Color32, CornerRadius, EventFilter, IdSalt, Key, Modifiers, Painter, Pos2, Rect,
     Response, Role, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
@@ -170,16 +171,12 @@ fn paint_ring(painter: &Painter, mark: Rect, theme: &Theme, visual: Visual, on: 
     let center = mark.center();
     let colors = mark_colors(theme, visual);
     if on < 1.0 {
-        painter.circle(
-            center,
-            radius - OUTLINE / 2.0,
-            colors.under,
-            Stroke::new(OUTLINE, colors.edge),
-        );
+        painter.dot_filled(center, radius - OUTLINE / 2.0, colors.under);
+        painter.dot_stroke(center, radius - OUTLINE / 2.0, Stroke::new(OUTLINE, colors.edge));
     }
     if on > 0.0 {
-        painter.circle_filled(center, radius, colors.solid.gamma_multiply(on));
-        painter.circle_filled(center, mark.width() * 0.2 * on, colors.inverse);
+        painter.dot_filled(center, radius, colors.solid.gamma_multiply(on));
+        painter.dot_filled(center, mark.width() * 0.2 * on, colors.inverse);
     }
     focus::paint_focus_ring(painter, mark, radius, visual.focus, theme);
 }

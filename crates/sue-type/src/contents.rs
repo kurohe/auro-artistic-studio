@@ -4,6 +4,7 @@
 //! pages like a table), made fresh at every layout. A press on an entry
 //! goes to its heading.
 
+use sue_wm::ui::DotPaint;
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
@@ -223,7 +224,7 @@ pub fn paint_contents(
             let step = 5.0_f32.max(table.pad * 2.0);
             let mut x = name_at.x + last + step;
             while x < number_at.x - step * 0.5 {
-                painter.circle_filled(pos2(x, baseline), 0.8, dot);
+                painter.dot_filled(pos2(x, baseline), 0.8, dot);
                 x += step;
             }
         }

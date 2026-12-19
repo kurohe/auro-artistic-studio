@@ -26,6 +26,7 @@
 //!
 //! [`sheet`] draws all of them, in every state, for review.
 
+use crate::ui::DotPaint;
 use std::ops::RangeInclusive;
 
 use egui::AsIdSalt;
@@ -255,7 +256,7 @@ fn paint_alert(painter: &Painter, rect: Rect, ink: Color32) {
     let pen = icons::weight(side);
     let center = rect.center();
     let radius = side / 2.0 - pen / 2.0;
-    painter.circle_stroke(center, radius, Stroke::new(pen, ink));
+    painter.dot_stroke(center, radius, Stroke::new(pen, ink));
     painter.line_segment(
         [
             pos2(center.x, center.y - radius * 0.5),
@@ -263,7 +264,7 @@ fn paint_alert(painter: &Painter, rect: Rect, ink: Color32) {
         ],
         Stroke::new(pen, ink),
     );
-    painter.circle_filled(pos2(center.x, center.y + radius * 0.45), pen * 0.6, ink);
+    painter.dot_filled(pos2(center.x, center.y + radius * 0.45), pen * 0.6, ink);
 }
 
 /// Paints a cross into the square `rect`, under a square hover fill.

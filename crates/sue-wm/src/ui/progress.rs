@@ -11,6 +11,7 @@
 //! forbids motion): a still bar, a still ring and a still block say the
 //! same thing without a frame being drawn for them.
 
+use crate::ui::DotPaint;
 use std::f32::consts::TAU;
 
 use egui::{
@@ -204,7 +205,7 @@ impl<'a> Spinner<'a> {
             let radius = (size - thick) / 2.0;
             let center = rect.center();
             let painter = ui.painter();
-            painter.circle_stroke(center, radius, Stroke::new(thick, theme.fill_pressed()));
+            painter.dot_stroke(center, radius, Stroke::new(thick, theme.fill_pressed()));
             // A third of the ring, starting where the round is.
             let start = round(ui, TURN_SECONDS).unwrap_or(0.0) * TAU - TAU / 4.0;
             let steps = ((radius * 1.5).ceil() as usize).clamp(12, 96);

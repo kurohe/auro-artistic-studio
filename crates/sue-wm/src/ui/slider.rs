@@ -22,6 +22,7 @@
 //!
 //! [`sheet`] draws all of them, in every state, for review.
 
+use crate::ui::DotPaint;
 use std::ops::RangeInclusive;
 
 use egui::AsIdSalt;
@@ -340,12 +341,8 @@ fn paint_handle(painter: &Painter, center: Pos2, density: Density, theme: &Theme
 /// has.
 fn paint_knob(painter: &Painter, center: Pos2, radius: f32, theme: &Theme, look: Look) {
     let radius = radius * grow(look);
-    painter.circle(
-        center,
-        radius,
-        grip_fill(theme, look),
-        Stroke::new(1.5, theme.surface(1)),
-    );
+    painter.dot_filled(center, radius, grip_fill(theme, look));
+    painter.dot_stroke(center, radius, Stroke::new(1.5, theme.surface(1)));
     let ring = Rect::from_center_size(center, Vec2::splat(radius * 2.0 + 3.0));
     focus::paint_focus_ring(painter, ring, ring.width() / 2.0, look.focus, theme);
 }

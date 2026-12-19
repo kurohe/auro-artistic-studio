@@ -1,5 +1,5 @@
 //! The Timeline palette, and Sue Paint's side of animation (Clip Studio
-//! Paint's Animation menu and Timeline palette): making timelines,
+//! Paint's Storyboard menu and Timeline palette): making timelines,
 //! folders and cels, stepping and playing frames, editing the frames and
 //! clips, onion skin, sound, and exporting a movie, an animated picture,
 //! a sequence of pictures, the cels or the sound.

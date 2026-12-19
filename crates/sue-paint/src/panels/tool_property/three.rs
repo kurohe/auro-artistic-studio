@@ -6,6 +6,7 @@
 //! height, head to body ratio and the body shape chart) and pose. Also
 //! the Object tool's settings for a 2D camera folder.
 
+use sue_wm::ui::DotPaint;
 use egui::{Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use sue_wm::Theme;
 use sue_wm::icons::Icon;
@@ -294,12 +295,8 @@ fn shape_chart(ui: &mut Ui, theme: &Theme, salt: usize, value: &mut [f32; 2]) ->
             rect.center().x + value[0] * side / 2.0,
             rect.center().y - value[1] * side / 2.0,
         );
-        painter.circle_filled(dot, theme.space(Space::S3), theme.text);
-        painter.circle_stroke(
-            dot,
-            theme.space(Space::S3),
-            egui::Stroke::new(theme.border_width, theme.surface(2)),
-        );
+        painter.dot_filled(dot, theme.space(Space::S3), theme.text);
+        painter.dot_stroke(dot, theme.space(Space::S3), egui::Stroke::new(theme.border_width, theme.surface(2)));
         ui::focus_ring(ui, &response, radius, theme);
     }
     slid

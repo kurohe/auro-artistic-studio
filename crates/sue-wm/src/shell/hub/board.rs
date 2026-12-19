@@ -7,17 +7,18 @@
 //! the layout is kept in the rice under [`HUB_LAYOUT_KEY`]. On a phone the
 //! page keeps its single scrolling column and none of this runs.
 
-use egui::{Align, Layout, Rect, StrokeKind, Ui, UiBuilder, Vec2};
-use sue_rice::RiceValue;
+use egui::{Align, Layout, Rect, StrokeKind, Ui, UiBuilder, Vec2, pos2};
+use sue_rice::{RiceSchema, RiceValue};
 
 use crate::dock::{
-    COLUMN_BAR, Column, DockLayout, DockPanel, GROUP_INSET, Group, LaidGroup, LayoutStyle, TabFace,
+    Column, DockLayout, DockPanel, GROUP_INSET, Group, LaidGroup, LayoutStyle, TAB_STRIP,
+    TabFace,
 };
 use crate::icons::Icon;
-use crate::ui::Space;
-use crate::{ShellView, Theme};
+use crate::ui::{Density, MenuEvent, MenuRequest, MenuState, Space};
+use crate::{ItemState, MenuItem, ShellRequest, ShellView, Theme};
 
-use super::super::{Shell, ShellIo};
+use super::super::{Shell, ShellIo, split, window::MAX_VIEWS};
 use super::HubAct;
 
 /// Where every panel of Home is.
@@ -38,14 +39,22 @@ pub enum HubPanel {
     /// The window of an add-on: slot `n` of the add-ons that ask for a
     /// window, in the order of their ids.
     Window(u8),
+    /// An applet's view ([`ShellRequest::OpenView`]): place `n` of the
+    /// views, in the order they were opened in. Sue Paint's canvases are here.
+    View(u8),
 }
 
-const ALL: [HubPanel; 2 + sue_addon::MAX_WINDOWS] = {
-    let mut all = [HubPanel::Welcome; 2 + sue_addon::MAX_WINDOWS];
+const ALL: [HubPanel; 2 + sue_addon::MAX_WINDOWS + MAX_VIEWS] = {
+    let mut all = [HubPanel::Welcome; 2 + sue_addon::MAX_WINDOWS + MAX_VIEWS];
     all[1] = HubPanel::JumpBackIn;
     let mut slot = 0;
     while slot < sue_addon::MAX_WINDOWS {
         all[2 + slot] = HubPanel::Window(slot as u8);
+        slot += 1;
+    }
+    let mut slot = 0;
+    while slot < MAX_VIEWS {
+        all[2 + sue_addon::MAX_WINDOWS + slot] = HubPanel::View(slot as u8);
         slot += 1;
     }
     all
@@ -62,6 +71,41 @@ const WINDOW_KEYS: [&str; 8] = [
     "hub-addon-7",
 ];
 
+const VIEW_KEYS: [&str; MAX_VIEWS] = [
+    "hub-view-0",
+    "hub-view-1",
+    "hub-view-2",
+    "hub-view-3",
+    "hub-view-4",
+    "hub-view-5",
+    "hub-view-6",
+    "hub-view-7",
+    "hub-view-8",
+    "hub-view-9",
+    "hub-view-10",
+    "hub-view-11",
+    "hub-view-12",
+    "hub-view-13",
+    "hub-view-14",
+    "hub-view-15",
+    "hub-view-16",
+    "hub-view-17",
+    "hub-view-18",
+    "hub-view-19",
+    "hub-view-20",
+    "hub-view-21",
+    "hub-view-22",
+    "hub-view-23",
+    "hub-view-24",
+    "hub-view-25",
+    "hub-view-26",
+    "hub-view-27",
+    "hub-view-28",
+    "hub-view-29",
+    "hub-view-30",
+    "hub-view-31",
+];
+
 impl DockPanel for HubPanel {
     fn all() -> &'static [Self] {
         &ALL
@@ -73,6 +117,7 @@ impl DockPanel for HubPanel {
             Self::Welcome => "hub-welcome",
             Self::JumpBackIn => "hub-jump-back-in",
             Self::Window(slot) => WINDOW_KEYS[usize::from(slot) % WINDOW_KEYS.len()],
+            Self::View(slot) => VIEW_KEYS[usize::from(slot) % VIEW_KEYS.len()],
         }
     }
 
@@ -88,7 +133,12 @@ impl DockPanel for HubPanel {
     /// A window add-on is where a person put it; it is not part of the
     /// default layout.
     fn optional(self) -> bool {
-        matches!(self, Self::Window(_))
+        matches!(self, Self::Window(_) | Self::View(_))
+    }
+
+    /// The room at the left of every header for the panel's menu button.
+    fn header_inset(self) -> f32 {
+        TAB_STRIP
     }
 
     /// Every panel has a header, so each one can be grabbed and moved
@@ -102,13 +152,14 @@ impl DockPanel for HubPanel {
             Self::Welcome => 320.0,
             Self::JumpBackIn => 320.0,
             Self::Window(_) => 220.0,
+            Self::View(_) => 320.0,
         }
     }
 
     fn min_height(self) -> f32 {
         match self {
             Self::Welcome => 56.0,
-            Self::JumpBackIn | Self::Window(_) => 200.0,
+            Self::JumpBackIn | Self::Window(_) | Self::View(_) => 200.0,
         }
     }
 
@@ -117,6 +168,7 @@ impl DockPanel for HubPanel {
             Self::Welcome => Vec2::new(620.0, 180.0),
             Self::JumpBackIn => Vec2::new(760.0, 520.0),
             Self::Window(_) => Vec2::new(360.0, 280.0),
+            Self::View(_) => Vec2::new(640.0, 480.0),
         }
     }
 
@@ -150,6 +202,7 @@ impl HubPanel {
             Self::Welcome => (tr!("hub-welcome"), Icon::Home),
             Self::JumpBackIn => (tr!("hub-jump-back-in"), Icon::Recent),
             Self::Window(_) => (String::new(), Icon::Plus),
+            Self::View(_) => (String::new(), Icon::External),
         };
         TabFace {
             name,
@@ -194,6 +247,16 @@ impl Shell {
             .map(|(index, _)| index)
     }
 
+    /// `true` when `panel` is on the page at all: a window has its add-on, a
+    /// view is open.
+    fn on_board(&self, panel: HubPanel) -> bool {
+        match panel {
+            HubPanel::Window(slot) => usize::from(slot) < self.window_count(),
+            HubPanel::View(slot) => self.views[usize::from(slot)].is_some(),
+            _ => true,
+        }
+    }
+
     /// How many add-on windows there are (at most the slots).
     fn window_count(&self) -> usize {
         self.hub
@@ -217,11 +280,37 @@ impl Shell {
                 },
                 None => TabFace::default(),
             },
+            HubPanel::View(slot) => TabFace {
+                name: self.views[usize::from(slot)]
+                    .as_ref()
+                    .map(|open| open.title.clone())
+                    .unwrap_or_default(),
+                icon: Some(Icon::External),
+                keys: String::new(),
+            },
             other => other.face(),
         }
     }
 
     /// Draws add-on `index` and queues what it asked for.
+    /// Paints the Background add-ons over the page, behind the windows.
+    pub(in crate::shell) fn background_ui(
+        &mut self,
+        root: &mut Ui,
+        page: Rect,
+        io: &mut ShellIo<'_>,
+        theme: &Theme,
+    ) {
+        let backgrounds: Vec<usize> = (0..self.hub.addons.len())
+            .filter(|index| self.hub.addons[*index].place() == sue_addon::AddonPlace::Background)
+            .collect();
+        for index in backgrounds {
+            let mut acts = Vec::new();
+            let mut child = root.new_child(UiBuilder::new().max_rect(page));
+            self.addon_ui(index, &mut child, io, theme, &mut acts);
+        }
+    }
+
     pub(super) fn addon_ui(
         &mut self,
         index: usize,
@@ -263,45 +352,27 @@ impl Shell {
         full: bool,
         acts: &mut Vec<HubAct>,
     ) {
-        if !self.hub.board_read {
-            let saved = io.world.rice.get_str(HUB_LAYOUT_KEY).unwrap_or("");
-            let lines: Vec<String> = saved
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(ToOwned::to_owned)
-                .collect();
-            if let Some(board) = Board::from_lines(&lines) {
-                self.hub.board = board;
-            }
-            // Jump Back In must always be on the page. A saved layout can
-            // list it as closed (the loader keeps closed panels closed) or
-            // fold the side it sits on. Forget the closing, put the panel
-            // back if it is not open, and unfold every side.
-            let feed = HubPanel::JumpBackIn;
-            self.hub.board.closed.retain(|panel| *panel != feed);
-            if !self.hub.board.is_open(feed) {
-                self.hub.board.dock(feed, crate::dock::Side::Right);
-            }
-            self.hub.board.hidden = [false; 2];
-            self.hub.board.row_hidden = [false; 2];
-            self.hub.board_read = true;
-        }
-        // Every add-on window is on the page, as a tab beside Jump Back In
-        // until it is moved (a window closed on purpose stays closed).
-        for slot in 0..self.window_count() {
-            let panel = HubPanel::Window(slot as u8);
-            if !self.hub.board.is_open(panel) && !self.hub.board.closed.contains(&panel) {
+        self.read_board(&io.world.rice);
+        // Every add-on window and every open view is on the page, as a tab
+        // beside Jump Back In until it is moved (a window closed on purpose
+        // stays closed; the place of a view that is gone is free again).
+        for &panel in HubPanel::all().iter().filter(|panel| panel.optional()) {
+            if !self.on_board(panel) {
+                if matches!(panel, HubPanel::View(_)) {
+                    self.hub.board.closed.retain(|closed| *closed != panel);
+                }
+            } else if !self.hub.board.is_open(panel) && !self.hub.board.closed.contains(&panel) {
                 self.hub.board.dock(panel, crate::dock::Side::Right);
             }
         }
         let before = self.hub.board.to_lines();
         let body = pane.shrink(GROUP_INSET);
-        let windows = self.window_count();
-        let shown = |panel: HubPanel| match panel {
-            HubPanel::Window(slot) => usize::from(slot) < windows,
-            _ => true,
-        };
+        let live: Vec<HubPanel> = HubPanel::all()
+            .iter()
+            .copied()
+            .filter(|panel| self.on_board(*panel))
+            .collect();
+        let shown = |panel: HubPanel| live.contains(&panel);
         // The same vertical strip of rows Sue Paint's workspace uses.
         let original_clip = ui.clip_rect();
         ui.set_clip_rect(body.intersect(original_clip));
@@ -315,11 +386,7 @@ impl Shell {
                 .board
                 .layout_vertical_strip(body, &shown, self.hub.board_scroll);
         }
-        for (_, _, row) in &laid.columns {
-            ui.painter().rect_filled(*row, 0.0, theme.panel);
-            let bar = Rect::from_min_size(row.min, egui::vec2(row.width(), COLUMN_BAR));
-            ui.painter().rect_filled(bar, 0.0, theme.void);
-        }
+        laid.paint_rows(ui, theme);
         let mut placed = Vec::with_capacity(laid.groups.len());
         for group in &laid.groups {
             placed.push(self.board_group_ui(ui, group, io, theme, view.clone(), full, acts));
@@ -332,6 +399,17 @@ impl Shell {
             }
         }
         self.hub.board.splitters(ui, &laid, theme, "hub-board");
+        // A view's panel closed with its own button: the view closes.
+        for (slot, open) in self.views.iter().enumerate() {
+            if let Some(open) = open
+                && self.hub.board.is_closed(HubPanel::View(slot as u8))
+            {
+                io.requests.push(ShellRequest::CloseView {
+                    applet: open.applet.clone(),
+                    view: open.view.clone(),
+                });
+            }
+        }
         let names: Vec<(HubPanel, String)> = HubPanel::all()
             .iter()
             .map(|panel| (*panel, self.face_of(*panel).name))
@@ -362,6 +440,121 @@ impl Shell {
         }
     }
 
+    /// Reads the saved layout of Home, once.
+    pub(in crate::shell) fn read_board(&mut self, rice: &RiceSchema) {
+        if self.hub.board_read {
+            return;
+        }
+        let saved = rice.get_str(HUB_LAYOUT_KEY).unwrap_or("");
+        let lines: Vec<String> = saved
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        if let Some(board) = Board::from_lines(&lines) {
+            self.hub.board = board;
+        }
+        // A side folded away in a saved layout is unfolded. A panel closed
+        // on purpose (Welcome, Jump Back In) stays closed: Window shows it.
+        self.hub.board.hidden = [false; 2];
+        self.hub.board.row_hidden = [false; 2];
+        self.hub.board_read = true;
+    }
+
+    /// Window, Welcome or Jump Back In: shows the panel `key` names, or
+    /// hides it while it shows, and keeps that in the saved layout.
+    pub(in crate::shell) fn toggle_hub_panel(&mut self, key: &str, rice: &mut RiceSchema) {
+        let Some(panel) = HubPanel::named(key) else {
+            return;
+        };
+        self.read_board(rice);
+        if self.hub.board.is_closed(panel) || !self.hub.board.is_open(panel) {
+            self.hub.board.closed.retain(|closed| *closed != panel);
+            self.hub.board.fill_missing_from(&HubPanel::default_layout());
+            if !self.hub.board.is_open(panel) {
+                self.hub.board.dock(panel, crate::dock::Side::Right);
+            }
+        } else {
+            self.hub.board.close(panel);
+        }
+        let lines = self.hub.board.to_lines().join("\n");
+        let _ = rice.set(HUB_LAYOUT_KEY, RiceValue::Text(lines));
+        self.touch();
+    }
+
+    /// The menu button at the left of a panel's header (three lines, as
+    /// Sue Paint's palettes have), and its menu: Hide the panel.
+    fn panel_menu(&mut self, ui: &mut Ui, group: &LaidGroup<HubPanel>, theme: &Theme) {
+        let panel = group.active;
+        let side = Density::Compact.icon_button();
+        let button = Rect::from_min_size(
+            group.rect.min + Vec2::splat((TAB_STRIP - side) / 2.0),
+            Vec2::splat(side),
+        );
+        let name = self.face_of(panel).name;
+        let title = tr!("hub-panel-menu-of", title = name.as_str());
+        let id = ui.make_persistent_id(("sue-hub-panel-menu", panel.key()));
+        let mut state: MenuState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let clicked = Density::Compact.scope(ui, |ui| {
+            crate::ui::icon_button(("sue-hub-panel-menu-button", panel.key()), Icon::Menu, &title)
+                .selected(state.is_open())
+                .quiet()
+                .show_at(ui, button, theme)
+                .clicked()
+        });
+        if clicked {
+            if state.is_open() {
+                state.close();
+            } else {
+                state.open();
+            }
+        }
+        if state.is_open() {
+            let items = [MenuItem::action(
+                tr!("hide-hub-panel", title = name.as_str()),
+                "hide",
+            )];
+            let event = state.show(
+                ui.ctx(),
+                &MenuRequest {
+                    id,
+                    anchor: pos2(button.left(), button.bottom() + theme.space(Space::S1)),
+                    owner: button,
+                    items: &items,
+                    state: &|_| ItemState::on(),
+                    density: Density::Compact,
+                },
+                theme,
+            );
+            if matches!(event, MenuEvent::Picked(_)) {
+                self.hub.board.close(panel);
+            }
+        }
+        ui.data_mut(|data| data.insert_temp(id, state));
+    }
+
+    /// View place `slot`, drawn by its applet over the whole panel body.
+    fn view_body_ui(
+        &mut self,
+        slot: u8,
+        ui: &mut Ui,
+        io: &mut ShellIo<'_>,
+        theme: &Theme,
+        view: ShellView,
+    ) {
+        let Some(open) = self.views[usize::from(slot)].clone() else {
+            return;
+        };
+        let theme = self.page_theme(&open.applet, &io.world.rice, theme);
+        ui.style_mut().visuals = theme.visuals(self.config.caret_blink);
+        let _language = sue_lang::scope(&crate::applet_language(&io.world.rice, &open.applet));
+        let (applets, mut cx) = split(io, &theme, view);
+        if let Some(applet) = applets.get_mut(&open.applet) {
+            applet.view_ui(&open.view, ui, &mut cx);
+        }
+    }
+
     /// One docked group on Home: its drag grip, active panel body, and
     /// header tabs. Returns where the header laid each tab.
     #[allow(clippy::too_many_arguments, reason = "one group of the Hub board")]
@@ -382,7 +575,12 @@ impl Shell {
         if grab.is_positive() {
             self.hub.board.grip(ui, grab, group.active, "hub-board");
         }
-        let pad = theme.space(Space::S4);
+        // A view fills its panel; the others keep a margin and scroll.
+        let pad = if matches!(group.active, HubPanel::View(_)) {
+            0.0
+        } else {
+            theme.space(Space::S4)
+        };
         let inner = group.body.shrink(pad);
         let mut body_ui = ui.new_child(
             UiBuilder::new()
@@ -392,21 +590,26 @@ impl Shell {
         );
         body_ui.set_clip_rect(group.body);
         let width = inner.width().max(0.0);
-        egui::ScrollArea::vertical()
-            .id_salt(("sue-hub-panel-scroll", group.active.key()))
-            .auto_shrink([false, false])
-            .show(&mut body_ui, |ui| match group.active {
-                HubPanel::Welcome => self.start_ui(ui, width, io, theme, acts),
-                HubPanel::Window(slot) => {
-                    if let Some(index) = self.window_addon(slot) {
-                        self.addon_ui(index, ui, io, theme, acts);
+        if let HubPanel::View(slot) = group.active {
+            self.view_body_ui(slot, &mut body_ui, io, theme, view);
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt(("sue-hub-panel-scroll", group.active.key()))
+                .auto_shrink([false, false])
+                .show(&mut body_ui, |ui| match group.active {
+                    HubPanel::View(_) => {}
+                    HubPanel::Welcome => self.start_ui(ui, width, io, theme, acts),
+                    HubPanel::Window(slot) => {
+                        if let Some(index) = self.window_addon(slot) {
+                            self.addon_ui(index, ui, io, theme, acts);
+                        }
                     }
-                }
-                HubPanel::JumpBackIn => {
-                    self.jump_back_in_ui(ui, width, io, theme);
-                    self.feed_ui(ui, io, theme, view, full, acts);
-                }
-            });
+                    HubPanel::JumpBackIn => {
+                        self.jump_back_in_ui(ui, width, io, theme);
+                        self.feed_ui(ui, io, theme, view, full, acts);
+                    }
+                });
+        }
         let faces: Vec<(HubPanel, TabFace)> = group
             .tabs
             .iter()
@@ -419,7 +622,9 @@ impl Shell {
                 .map(|(_, face)| face.clone())
                 .unwrap_or_default()
         };
-        self.hub.board.tabs_ui(ui, group, &face, theme)
+        let places = self.hub.board.tabs_ui(ui, group, &face, theme);
+        self.panel_menu(ui, group, theme);
+        places
     }
 }
 
@@ -444,6 +649,7 @@ mod tests {
     fn an_old_new_and_open_panel_is_start() {
         assert_eq!(HubPanel::named("hub-new-open"), Some(HubPanel::Welcome));
         assert_eq!(HubPanel::named("hub-addon-3"), Some(HubPanel::Window(3)));
+        assert_eq!(HubPanel::named("hub-view-2"), Some(HubPanel::View(2)));
     }
 
     #[test]

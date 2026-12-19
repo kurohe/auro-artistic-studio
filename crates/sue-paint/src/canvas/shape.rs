@@ -7,6 +7,7 @@
 //! square, the sub tool's Aspect keeps its ratio, and with the rulers on
 //! a straight line follows the ruler it starts on.
 
+use sue_wm::ui::DotPaint;
 use egui::{Painter, Pos2, Shape, Stroke};
 use sue_core::Arena;
 use sue_wm::{AppletContext, ArenaEdit};
@@ -416,8 +417,8 @@ impl Preview<'_> {
             self.stroke.width + HALO,
             egui::Color32::from_black_alpha(HALO_ALPHA),
         );
-        self.painter.circle_stroke(center, HANDLE, halo);
-        self.painter.circle_stroke(center, HANDLE, self.stroke);
+        self.painter.dot_stroke(center, HANDLE, halo);
+        self.painter.dot_stroke(center, HANDLE, self.stroke);
     }
 
     /// A Figure drag from `from` to `to` (not the effect lines).

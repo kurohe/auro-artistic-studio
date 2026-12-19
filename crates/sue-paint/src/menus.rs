@@ -370,6 +370,13 @@ pub fn menus() -> Vec<Menu> {
     window.push(sub(&tr!("material-folders"), material_folder_items()));
     // The interface (desktop, tablet, phone) is Sue's, in the Sue menu
     // and Settings: one "Layout" menu here would sit beside another.
+    // The Hub's panels, the same ones the Hub shows: Window hides and shows
+    // them from anywhere.
+    window.extend([
+        SEP,
+        item("window.hub_welcome"),
+        item("window.hub_jump_back_in"),
+    ]);
     window.extend([SEP, item("window.hide_all"), item("window.hide_menus")]);
     vec![
         Menu::new(
@@ -598,7 +605,7 @@ pub fn menus() -> Vec<Menu> {
             ],
         ),
         Menu::new(
-            tr!("story"),
+            tr!("storyboard"),
             vec![
                 item("story.manager"),
                 SEP,
@@ -639,11 +646,7 @@ pub fn menus() -> Vec<Menu> {
                         item("story.preview_binding"),
                     ],
                 ),
-            ],
-        ),
-        Menu::new(
-            tr!("animation"),
-            vec![
+                SEP,
                 sub(
                     &tr!("new-animation-layer"),
                     vec![
@@ -1070,30 +1073,6 @@ pub fn menus() -> Vec<Menu> {
             ],
         ),
         Menu::new(tr!("window"), window),
-        Menu::new(
-            tr!("help"),
-            vec![
-                item("help.guide"),
-                item("help.online_guide"),
-                item("help.tips"),
-                item("help.faq"),
-                SEP,
-                item("help.shortcuts"),
-                SEP,
-                item("help.contact"),
-                item("help.feedback"),
-                SEP,
-                item("help.updates"),
-                SEP,
-                item("help.tips"),
-                item("help.online_guide"),
-                item("help.faq"),
-                item("help.contact"),
-                item("help.feedback"),
-                SEP,
-                item("help.about"),
-            ],
-        ),
     ]
 }
 
@@ -1110,14 +1089,12 @@ mod tests {
             [
                 "File",
                 "Edit",
-                "Story",
-                "Animation",
+                "Storyboard",
                 "Layer",
                 "Select",
                 "View",
                 "Filter",
-                "Window",
-                "Help"
+                "Window"
             ]
         );
         for menu in &menus {
@@ -1279,7 +1256,9 @@ mod tests {
                     match command.split('.').next() {
                         Some("file" | "app") => "File",
                         Some("edit") => "Edit",
-                        _ => "Help",
+                        // Help has no menu: its commands are in the Sue
+                        // menu (Contact) and the command palette.
+                        _ => continue,
                     },
                     command,
                 ),
@@ -1330,14 +1309,14 @@ mod tests {
     }
 
     #[test]
-    fn the_animation_menu_has_each_transport_command_once() {
+    fn the_storyboard_menu_has_each_transport_command_once() {
         let _english = sue_lang::scope(sue_lang::ENGLISH);
         let menus = menus();
-        let animation = menus
+        let storyboard = menus
             .iter()
-            .find(|menu| menu.title == "Animation")
-            .expect("an Animation menu");
-        let names: Vec<&str> = animation
+            .find(|menu| menu.title == "Storyboard")
+            .expect("a Storyboard menu");
+        let names: Vec<&str> = storyboard
             .items
             .iter()
             .flat_map(MenuItem::commands)
@@ -1359,12 +1338,13 @@ mod tests {
                 "{command}"
             );
         }
-        // Clip Studio Paint's order: New Animation Layer first, Timeline
-        // after the transport.
-        let top: Vec<&str> = animation.items.iter().map(MenuItem::label).collect();
-        assert_eq!(top.first(), Some(&"New Animation Layer"));
+        // The animation part keeps Clip Studio Paint's order: New Animation
+        // Layer first, Timeline after the transport.
+        let top: Vec<&str> = storyboard.items.iter().map(MenuItem::label).collect();
+        let layer = top.iter().position(|label| *label == "New Animation Layer");
         let play = top.iter().position(|label| *label == "Play/Stop");
         let timeline = top.iter().position(|label| *label == "Timeline");
+        assert!(layer.is_some() && layer < play, "{top:?}");
         assert!(play.is_some() && play < timeline, "{top:?}");
     }
 

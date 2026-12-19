@@ -5,6 +5,7 @@
 //! drag or Shift and a click; what is picked moves by a drag; a right
 //! click opens the commands for that frame.
 
+use sue_wm::ui::DotPaint;
 use egui::{
     Align2, CornerRadius, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2,
 };
@@ -1215,14 +1216,10 @@ impl SuePaint {
                         }
                         match label {
                             TrackLabel::InBetween => {
-                                cells_painter.circle_stroke(
-                                    center,
-                                    radius,
-                                    Stroke::new(thick, theme.text),
-                                );
+                                cells_painter.dot_stroke(center, radius, Stroke::new(thick, theme.text));
                             }
                             TrackLabel::InBetweenDone => {
-                                cells_painter.circle_filled(center, radius, theme.text);
+                                cells_painter.dot_filled(center, radius, theme.text);
                             }
                             TrackLabel::ReverseSheet => {
                                 cells_painter.hline(

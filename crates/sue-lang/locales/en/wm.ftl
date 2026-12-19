@@ -30,9 +30,6 @@ could-not-change-language = Could not change the language: { $error }
 interface-menu = Interface
 could-not-change-interface = Could not change the interface: { $error }
 layout-automatic = Automatic ({ $layout })
-layout-desktop = Desktop
-layout-tablet = Tablet
-layout-phone = Phone
 layout-phone-shaped = Phone Shaped
 
 ## The Hub and the pin
@@ -458,3 +455,6 @@ package-failed = The package could not be installed: { $why }
 start-add-tags = Add tags
 start-tags-for = Tags for
 start-tags-hint = Type tags separated by spaces, then press Enter
+sue-contact = Contact
+hub-panel-menu-of = { $title }: panel menu
+hide-hub-panel = Hide { $title }

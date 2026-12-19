@@ -34,6 +34,7 @@
 //! A stack that holds nothing draws nothing and asks for no frame, and a
 //! stack at rest asks only for the frame in which its next notice leaves.
 
+use crate::ui::DotPaint;
 use std::sync::Arc;
 
 use egui::{
@@ -122,12 +123,12 @@ impl Tone {
         let dot = stroke.width * 0.7;
         match self {
             Self::Info => {
-                painter.circle_stroke(middle, ring, stroke);
+                painter.dot_stroke(middle, ring, stroke);
                 painter.line_segment([at(0.0, -0.04), at(0.0, 0.2)], stroke);
-                painter.circle_filled(at(0.0, -0.2), dot, stroke.color);
+                painter.dot_filled(at(0.0, -0.2), dot, stroke.color);
             }
             Self::Success => {
-                painter.circle_stroke(middle, ring, stroke);
+                painter.dot_stroke(middle, ring, stroke);
                 painter.line(
                     vec![at(-0.2, 0.02), at(-0.05, 0.17), at(0.21, -0.14)],
                     stroke,
@@ -140,10 +141,10 @@ impl Tone {
                     stroke,
                 ));
                 painter.line_segment([at(0.0, -0.12), at(0.0, 0.08)], stroke);
-                painter.circle_filled(at(0.0, 0.2), dot, stroke.color);
+                painter.dot_filled(at(0.0, 0.2), dot, stroke.color);
             }
             Self::Error => {
-                painter.circle_stroke(middle, ring, stroke);
+                painter.dot_stroke(middle, ring, stroke);
                 let arm = 0.15;
                 painter.line_segment([at(-arm, -arm), at(arm, arm)], stroke);
                 painter.line_segment([at(arm, -arm), at(-arm, arm)], stroke);

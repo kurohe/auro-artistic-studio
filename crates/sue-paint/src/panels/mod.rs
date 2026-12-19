@@ -31,6 +31,7 @@ pub(crate) mod timeline;
 pub(crate) mod tool;
 pub(crate) mod tool_property;
 
+use sue_wm::ui::DotPaint;
 use egui::{Color32, Id, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 use sue_wm::{AppletContext, Theme};
 
@@ -323,7 +324,7 @@ fn tall_slider(
         );
     }
     let knob = pos2(track.center().x, y);
-    painter.circle_filled(knob, 7.5, lit);
+    painter.dot_filled(knob, 7.5, lit);
     // Markers (0..=1 along the track): short ticks beside it, one per preset.
     for &t in ticks {
         let ty = track.bottom() - t * track.height();

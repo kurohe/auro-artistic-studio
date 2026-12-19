@@ -1,4 +1,4 @@
-//! Sue Paint's side of stories (Clip Studio Paint's Story menu): making a
+//! Sue Paint's side of stories (Clip Studio Paint's Storyboard menu): making a
 //! comic of pages, stepping through them, the Page Manager (a view of the
 //! canvas area, filling it or docked beside the page, with spreads,
 //! webtoon columns, drag to reorder and its right-click menu), the 3D

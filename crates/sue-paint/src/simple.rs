@@ -32,10 +32,6 @@ pub(crate) const PENS: [Tool; 9] = [
     Tool::Gradient,
 ];
 
-/// The commands at the right of Simple Mode's top bar, from the right
-/// edge in, after "..." and the reference pictures.
-const TOP_BAR: [&str; 3] = ["edit.redo", "edit.undo", "touch.finger_draws"];
-
 /// `true` when the touch layout is Studio Mode.
 pub(crate) fn studio_mode(cx: &AppletContext<'_>) -> bool {
     cx.rice().get_str(MODE_KEY) == Some("studio")
@@ -58,55 +54,6 @@ pub(crate) fn set_mode(cx: &mut AppletContext<'_>, studio: bool) {
 type MoreRow = (Icon, String, &'static str);
 
 impl SuePaint {
-    /// Simple Mode's row in Sue's top bar: back to the Hub at the
-    /// left; Draw with Fingers, Undo, Redo, the reference pictures and
-    /// "..." at the right.
-    pub(crate) fn simple_bar(
-        &mut self,
-        ui: &mut Ui,
-        bar: Rect,
-        cx: &AppletContext<'_>,
-        theme: &Theme,
-    ) -> Option<String> {
-        let mut run = None;
-        let side = Density::Touch.icon_button().min(bar.height());
-        let gap = theme.space(Space::S1);
-        let at =
-            |x: f32| Rect::from_min_size(pos2(x, bar.center().y - side / 2.0), Vec2::splat(side));
-        if ui::icon_button("sue-paint-simple-back", Icon::ArrowLeft, &tr!("start-back"))
-            .show_at(ui, at(bar.left() + gap), theme)
-            .clicked()
-        {
-            run = Some("file.start_page".to_owned());
-            self.sheet = None;
-        }
-        let right = |index: usize| bar.right() - (index as f32 + 1.0) * (side + gap);
-        if ui::icon_button("sue-paint-simple-more", Icon::More, &tr!("simple-more"))
-            .selected(self.sheet == Some(Sheet::More))
-            .show_at(ui, at(right(0)), theme)
-            .clicked()
-        {
-            self.toggle_sheet(Sheet::More);
-        }
-        if ui::icon_button(
-            "sue-paint-simple-reference",
-            Icon::PaletteSubView,
-            &tr!("simple-reference"),
-        )
-        .selected(self.sheet == Some(Sheet::Reference))
-        .show_at(ui, at(right(1)), theme)
-        .clicked()
-        {
-            self.toggle_sheet(Sheet::Reference);
-        }
-        let facts = Facts::of(cx);
-        for (index, command) in TOP_BAR.iter().enumerate() {
-            if self.touch_command_button(ui, at(right(index + 2)), command, &facts, theme) {
-                run = Some((*command).to_owned());
-            }
-        }
-        run
-    }
 
     /// Simple Mode's page: the canvas, the size and opacity sliders, and
     /// the bottom bar.

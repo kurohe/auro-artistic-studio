@@ -569,6 +569,18 @@ pub struct IconStrip<P> {
 }
 
 impl<P: DockPanel> Laid<P> {
+    /// Paints the rows of the strip, the one rule for every workspace
+    /// (the Hub, a studio): each row in the panel color, with a bar of
+    /// void along its top. Nothing is filled between the rows, so what
+    /// is behind the strip (a wallpaper) shows through the gaps.
+    pub fn paint_rows(&self, ui: &Ui, theme: &Theme) {
+        for (_, _, row) in &self.columns {
+            ui.painter().rect_filled(*row, 0.0, theme.panel);
+            let bar = Rect::from_min_size(row.min, vec2(row.width(), COLUMN_BAR));
+            ui.painter().rect_filled(bar, 0.0, theme.void);
+        }
+    }
+
     /// Each palette showing and the rect it is drawn in.
     pub fn docked(&self) -> impl Iterator<Item = (P, Rect)> + '_ {
         self.groups.iter().map(|group| (group.active, group.body))

@@ -7,6 +7,7 @@
 //! methods. Edits go through [`crate::edit`], so undo covers them. The
 //! caret glides to its new place and blinks at rest ([`crate::caret`]).
 
+use sue_wm::ui::DotPaint;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -1743,7 +1744,7 @@ impl Editor {
             // A round knob with a square corner pointing at the line: a
             // teardrop.
             painter.rect_filled(Rect::from_two_pos(base, knob), 0.0, color);
-            painter.circle_filled(knob, HANDLE, color);
+            painter.dot_filled(knob, HANDLE, color);
         }
     }
 

@@ -475,10 +475,22 @@ pub struct SuePaint {
     pub(crate) transparent: bool,
     /// The menu bar and command bar are hidden (CSP's Shift+Tab).
     pub(crate) menus_hidden: bool,
+    /// The palettes that are panels of the Hub's Home, not in this page's
+    /// dock.
+    pub(crate) hub_palettes: Vec<crate::dock::Palette>,
+    /// The palettes without a switch of their own that were asked for
+    /// (Window menu, a command) and so are panels of the Hub.
+    pub(crate) hub_extra: Vec<crate::dock::Palette>,
+    /// The palettes the studio's layout shows were put in the Hub already.
+    pub(crate) hub_seeded: bool,
+    /// The last egui frame the Hub ran the studio's upkeep in, so it runs
+    /// once a frame however many of Sue Paint's panels the Hub draws.
+    pub(crate) hub_frame_nr: Option<u64>,
+    /// The canvases the Hub already gave a window, so one the person
+    /// docked back is not thrown out again.
+    pub(crate) hub_floated: Vec<EntityId>,
     /// Where the palettes are docked, floating or collapsed.
     pub(crate) dock: crate::dock::Dock,
-    /// Vertical position of the shared palette-and-canvas workspace.
-    pub(crate) layout_scroll_y: f32,
     /// The Sub View's reference pictures.
     pub(crate) sub_view: crate::subview::SubView,
     /// The Selection tool's layer while a selection is being drawn with the
@@ -1095,8 +1107,12 @@ impl Default for SuePaint {
             last_dir: None,
             transparent: false,
             menus_hidden: false,
+            hub_palettes: Vec::new(),
+            hub_extra: Vec::new(),
+            hub_seeded: false,
+            hub_frame_nr: None,
+            hub_floated: Vec::new(),
             dock: crate::dock::Dock::default(),
-            layout_scroll_y: 0.0,
             sub_view: crate::subview::SubView::default(),
             selection_session: None,
             selection_confirm: false,

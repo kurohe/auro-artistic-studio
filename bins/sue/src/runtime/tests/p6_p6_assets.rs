@@ -907,16 +907,18 @@ fn step_00_52_33_one_material_palette_button_per_folder() {
         thumbs.iter().map(|(name, _)| name.clone()).collect()
     };
     assert!(names_of(&balloons).contains(&"Round balloon".to_owned()));
-    assert!(!names_of(&balloons).contains(&"Dot 10%".to_owned()));
-    let tones = material_folder(&mut paint, "Tones");
-    assert!(names_of(&tones).contains(&"Dot 10%".to_owned()));
+    assert!(!names_of(&balloons).contains(&"Dot gradation".to_owned()));
+    let tones = material_folder(&mut paint, "Patterns");
+    assert!(names_of(&tones).contains(&"Dot gradation".to_owned()));
+    assert!(names_of(&tones).contains(&"Line gradation".to_owned()));
+    assert_eq!(names_of(&tones).len(), 2, "the two gradations are the only patterns");
     assert!(!names_of(&tones).contains(&"Round balloon".to_owned()));
     // From the Window menu: the palette at Effect lines.
     paint.command("material.folder.sue_paint.effect");
     paint.settle(6);
     let seen = names(&mut paint);
     assert!(seen.contains(&"Focus lines".to_owned()), "{seen:?}");
-    assert!(!seen.contains(&"Dot 10%".to_owned()));
+    assert!(!seen.contains(&"Dot gradation".to_owned()));
 }
 
 /// 00:54:01 and 00:54:15: monochrome patterns and manga materials (effect
@@ -927,8 +929,7 @@ fn step_00_54_01_monochrome_patterns_and_manga_materials_of_sue_paints_own() {
     let mut paint = PaintDriver::new("p6-manga-materials");
     let library = sue_paint::materials::library(None);
     let of = |kind: &str| library.iter().filter(|m| m.kind == kind).count();
-    assert!(of(sue_paint::materials::TONE) >= 15, "screentones");
-    assert!(of(sue_paint::materials::PATTERN) >= 15, "patterns");
+    assert_eq!(of(sue_paint::materials::PATTERN), 2, "the two gradations");
     assert!(of(sue_paint::materials::EFFECT) >= 5, "effect lines");
     assert!(of(sue_paint::materials::BALLOON) >= 5, "balloons");
     let size = |paint: &PaintDriver| {

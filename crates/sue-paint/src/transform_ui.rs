@@ -50,7 +50,6 @@ use sue_wm::{AppletContext, ArenaEdit, Theme};
 
 use crate::doc;
 use crate::launchers::{Button, Slot};
-use crate::select::Selection;
 use crate::studio::{Gesture, SuePaint};
 use crate::view::View;
 
@@ -315,9 +314,6 @@ pub(crate) fn interpolation_label(choice: Interpolation) -> String {
 
 /// A quad's corners: top left, top right, bottom right, bottom left.
 pub type Quad = [[f32; 2]; 4];
-
-/// A 3 by 3 matrix, row by row.
-type Matrix = [f64; 9];
 
 
 

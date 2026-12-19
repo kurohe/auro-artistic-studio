@@ -1,5 +1,5 @@
 //! Stories: a comic, a manga or any work of many pages (Clip Studio Paint's
-//! Story menu). A story is an entity of class [`STORY`] whose pages are
+//! Storyboard menu). A story is an entity of class [`STORY`] whose pages are
 //! pictures, its ordered `sue.child` relations, first page first. Each page
 //! is an ordinary picture, so it paints, saves and sits on the canvas like
 //! any other, and every other studio reaches it by its id.

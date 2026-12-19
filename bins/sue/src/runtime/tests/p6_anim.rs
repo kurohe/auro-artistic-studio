@@ -441,16 +441,16 @@ fn timeline_length(paint: &PaintDriver) -> u32 {
 
 // TRV-8 (and A25V-18): the rest of Animation, Edit Track.
 
-/// The labels of the Animation menu's submenu `title`, in order.
+/// The labels of the Storyboard menu's submenu `title`, in order.
 fn animation_submenu(title: &str) -> Vec<String> {
     let _english = sue_lang::scope(sue_lang::ENGLISH);
     let menus = sue_paint::menus();
-    let animation = menus
+    let storyboard = menus
         .iter()
-        .find(|menu| menu.title == "Animation")
-        .expect("an Animation menu");
+        .find(|menu| menu.title == "Storyboard")
+        .expect("a Storyboard menu");
     let mut out = Vec::new();
-    for item in &animation.items {
+    for item in &storyboard.items {
         if let sue_wm::MenuItem::Sub { label, items } = item
             && label == title
         {

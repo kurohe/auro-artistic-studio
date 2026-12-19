@@ -1960,7 +1960,7 @@ fn sue_paint_timeline_menus_insert_frames_and_timelapse_ask_first() {
             .flat_map(|menu| &menu.items)
             .flat_map(sue_wm::MenuItem::commands)
             .any(|command| command == "anim.layer.camera"),
-        "in the Animation menu"
+        "in the Storyboard menu"
     );
     paint.command("anim.layer.camera");
     let texts = paint.settle(4);

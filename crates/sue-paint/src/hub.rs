@@ -197,6 +197,63 @@ impl MaterialsPlace {
 }
 
 impl SuePaint {
+    /// The studio, run by the Hub. Sue Paint's palettes and canvases are
+    /// panels of the Hub's Home, so no page of its own is showing and
+    /// `page_ui` never runs: everything the page's frame did besides laying
+    /// out the dock (keys, dialogs, file pickers, canvas upkeep, exports,
+    /// animation) is done here instead, once per egui frame, by whichever of
+    /// Sue Paint's panels the Hub draws first.
+    pub(crate) fn hub_frame(&mut self, ui: &mut egui::Ui, cx: &mut AppletContext<'_>) {
+        let frame = ui.ctx().cumulative_frame_nr();
+        if self.hub_frame_nr == Some(frame) {
+            return;
+        }
+        self.hub_frame_nr = Some(frame);
+        self.load_recent(cx);
+        self.load_extras(cx);
+        self.upkeep(ui, cx, true);
+        // What the studio's page set up each frame besides laying out the
+        // dock, which the palettes and the canvas read: the interface, the
+        // layout for the device and whether Simple Mode shows.
+        self.interface = cx
+            .rice()
+            .get_str("display.interface")
+            .unwrap_or("auto")
+            .to_owned();
+        let form = cx.view.form_factor;
+        if self.laid_for != Some(form) {
+            self.lay_out_for(form);
+        }
+        self.bare = form != sue_platform::FormFactor::Desktop && !crate::simple::studio_mode(cx);
+        if form == sue_platform::FormFactor::Desktop {
+            self.new_canvas.category = None;
+        }
+        self.sync_hub_palettes(cx);
+        // A canvas that came to be while the Hub hosts the studio (File,
+        // New; an Open) gets its panel; one the person docked back stays
+        // where it went.
+        let fresh: Vec<usize> = (0..self.docs.len())
+            .filter(|&index| {
+                self.docs[index].window.is_none()
+                    && !self.hub_floated.contains(&self.docs[index].picture)
+            })
+            .collect();
+        for index in fresh {
+            self.hub_floated.push(self.docs[index].picture);
+            self.float_canvas(index, cx);
+        }
+        let ctx = ui.ctx().clone();
+        let theme = cx.theme.clone();
+        self.dialog_ui(&ctx, cx, &theme);
+        self.files_ui(&ctx, cx, &theme);
+        self.screen_pick_frame(&ctx, cx);
+        // The tool palettes' naming dialog, the saved tools and the brush
+        // rows (the layout file is left alone: the Hub keeps its own).
+        self.tool_palettes_frame(&ctx, cx, &theme);
+    }
+}
+
+impl SuePaint {
     /// Puts the material the Materials place asked for on the canvas, once
     /// Sue Paint shows.
     pub(crate) fn paste_from_hub(&mut self, cx: &mut AppletContext<'_>) {

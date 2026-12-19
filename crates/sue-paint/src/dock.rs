@@ -6,9 +6,10 @@
 //! ([`sue_wm::dock`]) owns groups, tabs, splitters, drop targets and saved
 //! layout state; this module draws Sue Paint's palettes.
 
+use sue_wm::ui::DotPaint;
 use egui::{Id, Rect, Ui, Vec2, pos2, vec2};
 use sue_wm::dock::{
-    COLUMN_BAR, Column, DockPanel, GROUP_INSET, Group, Holder, LaidGroup, LayoutStyle, STRIP,
+    COLUMN_BAR, Column, DockPanel, Group, Holder, LaidGroup, LayoutStyle, STRIP,
     TAB_STRIP,
     TabFace, Target,
 };
@@ -23,9 +24,6 @@ pub(crate) use sue_wm::dock::Side;
 
 /// Where every palette is.
 pub(crate) type Dock = sue_wm::dock::DockLayout<Palette>;
-
-/// Where everything goes this frame.
-pub(crate) type Laid = sue_wm::dock::Laid<Palette>;
 
 /// A palette people can dock, tab or collapse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -525,7 +523,7 @@ fn grip_dots(ui: &Ui, palette: Palette, body: Rect, theme: &Theme) {
     );
     for step in [-6.0, -2.0, 2.0, 6.0] {
         ui.painter()
-            .circle_filled(center + vec2(0.0, step), 1.2, theme.muted);
+            .dot_filled(center + vec2(0.0, step), 1.2, theme.muted);
     }
 }
 
@@ -539,23 +537,147 @@ fn chrome_rect(group: &LaidGroup<Palette>) -> Rect {
     }
 }
 
-/// The column bar right above `group`, when it is the first in a column.
-fn bar_above(laid: &Laid, group: &LaidGroup<Palette>) -> Option<Rect> {
-    let (side, column) = match group.holder {
-        Holder::Column(side, column) | Holder::WorkspaceRow(side, column) => (side, column),
-        Holder::Top | Holder::Bottom => return None,
-    };
-    laid.columns
-        .iter()
-        .find(|(found, index, rect)| {
-            *found == side
-                && *index == column
-                && (rect.top() + COLUMN_BAR + GROUP_INSET - group.rect.top()).abs() < 0.5
-        })
-        .map(|(_, _, rect)| Rect::from_min_size(rect.min, vec2(rect.width(), COLUMN_BAR)))
-}
-
 impl SuePaint {
+    /// The name of `palette`'s view in the Hub.
+    fn palette_view(palette: Palette) -> String {
+        format!("palette:{palette:?}")
+    }
+
+    /// The palette a view of the Hub is, if it is one.
+    fn palette_of_view(view: &str) -> Option<Palette> {
+        PALETTES
+            .iter()
+            .copied()
+            .find(|palette| Self::palette_view(*palette) == view)
+    }
+
+    /// Sue Paint has no page of its own: every canvas gets a window of its
+    /// own in the Hub (the palettes follow [`Self::sync_hub_palettes`]),
+    /// and the Hub comes back.
+    pub(crate) fn open_in_hub(&mut self, cx: &mut AppletContext<'_>) {
+        for index in 0..self.docs.len() {
+            if self.docs[index].window.is_none() {
+                self.float_canvas(index, cx);
+            }
+        }
+        cx.request(sue_wm::ShellRequest::Hub);
+    }
+
+    /// Draws a palette that is a panel of the Hub; `false` when `view` is
+    /// not one.
+    pub(crate) fn palette_window_ui(
+        &mut self,
+        view: &str,
+        ui: &mut Ui,
+        cx: &mut AppletContext<'_>,
+    ) -> bool {
+        let Some(palette) = Self::palette_of_view(view) else {
+            return false;
+        };
+        if !self.hub_palettes.contains(&palette) {
+            // It went back to the page: so does the window.
+            cx.request(sue_wm::ShellRequest::CloseView {
+                applet: crate::studio::me_id(),
+                view: view.to_owned(),
+            });
+            return true;
+        }
+        let theme = cx.theme.clone();
+        let area = ui.max_rect();
+        // A tile the Hub has not given room yet (its first frame, or one
+        // squeezed among many panels) is too small for a palette to lay
+        // itself out in: the palettes subtract their margins and buttons
+        // from the width, and egui panics on a negative size. Leave it
+        // empty and look again next frame.
+        const LEAST: Vec2 = vec2(96.0, 72.0);
+        if !(area.width() >= LEAST.x && area.height() >= LEAST.y) {
+            ui.painter().rect_filled(area, 0.0, theme.panel);
+            ui.ctx().request_repaint();
+            return true;
+        }
+        // The panel draws whole whatever Sue Paint's page does, as a
+        // canvas window does.
+        let kept = (self.hide, self.cover, self.ready);
+        (self.hide, self.cover, self.ready) = (0.0, 1.0, true);
+        self.draw_palette(ui, palette, area, true, cx, &theme);
+        (self.hide, self.cover, self.ready) = kept;
+        true
+    }
+
+    /// The panel of a palette closed: it goes back to the page's dock.
+    /// `false` when `view` is not a palette's.
+    pub(crate) fn palette_window_closed(&mut self, view: &str) -> bool {
+        let Some(palette) = Self::palette_of_view(view) else {
+            return false;
+        };
+        self.hub_palettes.retain(|open| *open != palette);
+        // Closed for good, as its Close does: only the Window menu (the
+        // switch) brings it back, so it is not opened again next frame.
+        self.set_switch(palette, false);
+        self.hub_extra.retain(|held| *held != palette);
+        true
+    }
+
+    /// Keeps the Hub's palette panels as the Window menu's switches have
+    /// them: a palette that is on and has no panel gets one, one that is
+    /// off loses its panel.
+    pub(crate) fn sync_hub_palettes(&mut self, cx: &mut AppletContext<'_>) {
+        // Once: the palettes without a switch that the studio's layout
+        // shows (the saved one, else the style's) start in the Hub too,
+        // unless they were closed for good.
+        if !self.hub_seeded {
+            self.hub_seeded = true;
+            let style = self.style_layout();
+            for palette in PALETTES {
+                if palette != Palette::Canvas
+                    && (self.dock.is_open(palette) || style.is_open(palette))
+                    && !self.dock.is_closed(palette)
+                    && !self.hub_extra.contains(&palette)
+                {
+                    self.hub_extra.push(palette);
+                }
+            }
+        }
+        for palette in PALETTES {
+            let want = self.hub_wanted(palette);
+            let open = self.hub_palettes.contains(&palette);
+            if want && !open {
+                self.hub_palettes.push(palette);
+                cx.request(sue_wm::ShellRequest::OpenView {
+                    applet: crate::studio::me_id(),
+                    view: Self::palette_view(palette),
+                    title: self.tab_face(palette).name,
+                });
+            } else if !want && open {
+                self.hub_palettes.retain(|held| *held != palette);
+                cx.request(sue_wm::ShellRequest::CloseView {
+                    applet: crate::studio::me_id(),
+                    view: Self::palette_view(palette),
+                });
+            }
+        }
+    }
+
+    /// `true` when `palette` should be a panel of the Hub: a palette with a
+    /// switch in [`Panels`] while its switch is on, any other once something
+    /// asked for it (the Window menu, a command) and until it is closed.
+    fn hub_wanted(&self, palette: Palette) -> bool {
+        match palette {
+            Palette::CommandBar => self.panels.command_bar && !self.menus_hidden,
+            Palette::Tools
+            | Palette::SubTool
+            | Palette::ToolProperty
+            | Palette::BrushSize
+            | Palette::Color
+            | Palette::ColorSet
+            | Palette::Navigator
+            | Palette::Layer
+            | Palette::Timeline => palette.shown(&self.panels),
+            Palette::Canvas => false,
+            other => self.hub_extra.contains(&other),
+        }
+    }
+
     /// A group of palettes laid in the dock or in a window: the grip it is
     /// dragged by, the palette showing, and its header (its tabs). Returns
     /// where the header laid each tab. `above` is the bar of its column
@@ -789,6 +911,7 @@ impl SuePaint {
     /// A palette with a switch of its own in [`Panels`] keeps its place;
     /// any other leaves the layout and comes back where the style has it.
     pub(crate) fn close_palette(&mut self, palette: Palette) {
+        self.hub_extra.retain(|held| *held != palette);
         let panels = &mut self.panels;
         match palette {
             Palette::CommandBar => panels.command_bar = false,
@@ -817,6 +940,9 @@ impl SuePaint {
     /// (docked in a row or column that is not folded, floating, in a
     /// window) or opened beside the strip. Only an icon, it is not.
     pub(crate) fn palette_showing(&self, palette: Palette) -> bool {
+        if self.hub_palettes.contains(&palette) {
+            return true;
+        }
         let folded_row = match self.dock.find(palette) {
             Some((Holder::Top, _)) => self.dock.row_folded[Row::Top.index()],
             Some((Holder::Bottom, _)) => self.dock.row_folded[Row::Bottom.index()],
@@ -836,6 +962,9 @@ impl SuePaint {
             self.toggle_hide_all();
         }
         self.set_switch(palette, true);
+        if !self.hub_extra.contains(&palette) {
+            self.hub_extra.push(palette);
+        }
         if !self.dock.has(palette) {
             self.place_as_style(palette);
         }
@@ -1058,81 +1187,6 @@ impl SuePaint {
         }
     }
 
-    /// The vertically scrolling palette rows and canvas. Returns the
-    /// canvas rectangle for this frame.
-    pub(crate) fn dock_ui(
-        &mut self,
-        ui: &mut Ui,
-        body: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) -> Rect {
-        let panels = self.panels;
-        for palette in PALETTES {
-            if palette.shown(&panels) && !palette.shown(&self.panels_seen) {
-                self.dock.choose(palette);
-            }
-        }
-        self.panels_seen = panels;
-        let menus_hidden = self.menus_hidden;
-        let shown = move |palette: Palette| {
-            palette.shown(&panels) && !(palette == Palette::CommandBar && menus_hidden)
-        };
-
-        let original_clip = ui.clip_rect();
-        let mut laid = self.dock.layout_vertical_strip(body, &shown, self.layout_scroll_y.max(0.0));
-
-        // The entire workspace, including the canvas, uses one vertical
-        // scroll position. Consume the wheel here before canvas input sees it.
-        if sue_wm::dock::strip_wheel(ui, body, &mut self.layout_scroll_y, laid.scroll_max) {
-            laid = self.dock.layout_vertical_strip(body, &shown, self.layout_scroll_y);
-        }
-
-        ui.set_clip_rect(body);
-        ui.painter().rect_filled(body, 0.0, theme.void);
-        for (_, _, row) in &laid.columns {
-            ui.painter().rect_filled(*row, 0.0, theme.panel);
-            let bar = Rect::from_min_size(row.min, vec2(row.width(), COLUMN_BAR));
-            ui.painter().rect_filled(bar, 0.0, theme.void);
-        }
-        for group in &laid.groups {
-            let above = bar_above(&laid, group);
-            self.group_ui(ui, group, above, "docked", cx, theme);
-            ui.painter().rect_stroke(
-                group.rect,
-                0.0,
-                theme.hairline(),
-                egui::StrokeKind::Inside,
-            );
-        }
-        if self.ready {
-            for group in laid.groups.iter().filter(|group| group.active != Palette::Canvas) {
-                self.palette_menu(ui, group.active, chrome_rect(group), cx, theme);
-            }
-            self.dock.splitters(ui, &laid, theme, "paint-vertical");
-            self.dock
-                .drop_ui(ui, &laid, &|palette: Palette| palette.title(), theme);
-        }
-
-        sue_wm::dock::strip_scrollbar(
-            ui,
-            body,
-            &mut self.layout_scroll_y,
-            laid.scroll_max,
-            theme,
-            "sue-paint-vertical-workspace",
-        );
-        ui.set_clip_rect(original_clip);
-        laid.center
-    }
-
-    /// An icon strip (the right one, or the left one while the left side
-    /// is folded), and the collapsed palette it shows. Icons drag out to
-    /// dock or float their palettes.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "a strip, its icons and their groups"
-    )]
     /// Rolls a floating `palette` up to its header, or down again.
     pub(crate) fn roll(&mut self, palette: Palette, up: bool) {
         self.dock.rolled.retain(|found| *found != palette);
@@ -1147,6 +1201,7 @@ impl SuePaint {
 mod tests {
     use super::*;
     use egui::Pos2;
+    use sue_wm::dock::GROUP_INSET;
     use sue_wm::dock::Target;
 
     fn all(_: Palette) -> bool {

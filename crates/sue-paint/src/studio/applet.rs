@@ -216,27 +216,19 @@ impl SueApplet for SuePaint {
     }
 
     fn page_ui(&mut self, ui: &mut Ui, cx: &mut AppletContext<'_>) {
-        self.load_recent(cx);
-        self.load_extras(cx);
-        self.frame(ui, cx);
+        // Sue Paint has no studio page: opening it (a double click on a
+        // project) runs the studio from the Hub, gives its canvases their
+        // windows there, and goes back to the Hub.
+        self.hub_frame(ui, cx);
+        self.open_in_hub(cx);
     }
 
     fn bar_ui(&mut self, ui: &mut Ui, cx: &mut AppletContext<'_>) {
         self.follow_language(cx);
         let theme = cx.theme.clone();
         let rect = ui.max_rect();
-        if cx.view.form_factor != sue_platform::FormFactor::Desktop
-            && !crate::simple::studio_mode(cx)
-        {
-            if let Some(command) = self.simple_bar(ui, rect, cx, &theme) {
-                self.run(&command, cx);
-            }
-            return;
-        }
-        if cx.view.form_factor != sue_platform::FormFactor::Desktop {
-            self.studio_bar(ui, rect, cx, &theme);
-            return;
-        }
+        // One top bar for every device: File, Edit, Story, Animation,
+        // Layer, Select, View and the rest.
         if self.menus_hidden {
             return;
         }
@@ -515,7 +507,11 @@ impl SueApplet for SuePaint {
     }
 
     fn tick(&mut self, cx: &mut AppletContext<'_>) -> sue_wm::Tick {
-        if cx.view.page.as_ref().map(AppletId::as_str) != Some(ID) {
+        // While the Hub hosts the studio's windows no page of Sue Paint
+        // shows, but a stroke or gesture under way is still the person's.
+        let hosted =
+            !self.hub_palettes.is_empty() || self.docs.iter().any(|doc| doc.window.is_some());
+        if cx.view.page.as_ref().map(AppletId::as_str) != Some(ID) && !hosted {
             self.shown = false;
             self.settle(cx);
         }
@@ -761,12 +757,18 @@ impl SueApplet for SuePaint {
 
     /// A canvas in a window of its own (see `canvas/window.rs`).
     fn view_ui(&mut self, view: &str, ui: &mut Ui, cx: &mut AppletContext<'_>) {
-        self.canvas_window_ui(view, ui, cx);
+        // The Hub hosts the studio: its per-frame work runs from here.
+        self.hub_frame(ui, cx);
+        if !self.palette_window_ui(view, ui, cx) {
+            self.canvas_window_ui(view, ui, cx);
+        }
     }
 
     /// The window of a canvas closed: the canvas goes back in the tabs.
     fn view_closed(&mut self, view: &str, cx: &mut AppletContext<'_>) {
-        self.canvas_window_closed(view, cx);
+        if !self.palette_window_closed(view) {
+            self.canvas_window_closed(view, cx);
+        }
     }
 }
 

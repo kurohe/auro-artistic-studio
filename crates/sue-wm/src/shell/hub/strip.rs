@@ -203,7 +203,6 @@ impl Shell {
                     io,
                     theme,
                     view,
-                    narrow,
                     narrow || touch,
                     acts,
                 );

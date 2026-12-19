@@ -100,14 +100,6 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
         )
         .labeled("Phone Shaped"),
         declare(
-            crate::WALLPAPER_KEY,
-            RiceParameter::Text {
-                value: String::new(),
-            },
-            "A picture behind the windows, in the gaps around them (a path to a PNG, JPEG, WebP or other picture; empty for none)",
-        )
-        .labeled("Wallpaper"),
-        declare(
             crate::ui::dialog::places::PLACES_KEY,
             RiceParameter::Text {
                 value: String::new(),

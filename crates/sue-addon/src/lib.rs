@@ -48,6 +48,9 @@ pub enum AddonPlace {
     Start,
     /// In a dockable window of its own on Home.
     Window,
+    /// Behind the windows: it paints the whole page, before the Hub and
+    /// the windows, and is not a window or a button. A wallpaper.
+    Background,
     /// It is the Start panel itself (Welcome, New and Open): while one is
     /// there, no other Start panel is drawn.
     StartPanel,

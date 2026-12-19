@@ -43,6 +43,7 @@ pub mod button;
 pub mod card;
 pub mod choice;
 pub mod dialog;
+pub mod dots;
 pub mod focus;
 pub mod input;
 pub mod list;
@@ -69,6 +70,7 @@ pub use choice::{
     Check, Chip, ChipResponse, Marked, Segmented, SegmentedResponse, checkbox, chip, radio, rove,
     segmented, switch,
 };
+pub use dots::DotPaint;
 pub use dialog::{
     Answer, Dialog, DialogHost, DialogResponse, FormGrid, Sheet, SheetResponse, confirm, form_grid,
     form_row,
