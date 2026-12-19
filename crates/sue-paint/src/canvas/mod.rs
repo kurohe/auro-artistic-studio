@@ -51,56 +51,6 @@ enum Column {
 }
 
 impl SuePaint {
-    /// The canvas column: tabs, view and status strip.
-    pub(crate) fn canvas_area(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        self.keep_windows(cx);
-        // While the studio comes in or goes out, the tabs and the status
-        // strip slide off with the panels and the view takes their room.
-        // Simple Mode shows the canvas bare: no tabs, no status strip.
-        let chrome = if self.bare { 0.0 } else { chrome_height(ui) };
-        let slide = self.hide * chrome;
-        let tabs = Rect::from_min_max(
-            pos2(rect.left(), rect.top() - slide),
-            pos2(rect.right(), rect.top() - slide + chrome),
-        );
-        self.take_drops(ui, tabs, cx);
-        if !self.bare {
-            self.tabs(ui, tabs, cx, theme);
-        }
-        let below = Rect::from_min_max(pos2(rect.left(), tabs.bottom()), rect.max);
-        match self.column_doc() {
-            Some(index) if index != self.active => {
-                // The current canvas is in a window of its own: the column
-                // shows the one it showed last, which a press makes
-                // current again.
-                self.column_for(index, ui, below, slide, cx, theme);
-            }
-            Some(_) => self.canvas_column(ui, below, slide, Column::Main, cx, theme),
-            None => {
-                let status = status_rect(below, chrome, slide);
-                let viewport = Rect::from_min_max(below.min, pos2(below.right(), status.top()));
-                ui.painter()
-                    .rect_filled(viewport, egui::CornerRadius::ZERO, theme.void);
-                if self.docs.is_empty() {
-                    self.viewport = viewport;
-                    self.empty_canvas(ui, viewport, cx, theme);
-                } else {
-                    self.all_in_windows(ui, viewport, cx, theme);
-                }
-                if !self.bare {
-                    self.status_strip(ui, status, None, Column::Main, cx, theme);
-                }
-            }
-        }
-        self.keep_window_viewport();
-    }
-
     /// The view of the current canvas in `rect` with the status strip
     /// under it (`slide` points of it below `rect` while the studio comes
     /// in) and the scroll bars, in Sue Paint's column or in a window of

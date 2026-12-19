@@ -41,18 +41,6 @@ pub(crate) const EXTENSION: &str = "sueactions";
 /// The family that plays an action by its id: `auto.run.<id>`.
 pub(crate) const RUN_PREFIX: &str = "auto.run.";
 
-/// The commands of the Auto Action palette's menu.
-pub(crate) const MENU_COMMANDS: [&str; 8] = [
-    "auto.new_set",
-    "auto.rename_set",
-    "auto.delete_set",
-    "auto.import_set",
-    "auto.export_set",
-    "auto.rename",
-    "auto.duplicate",
-    "auto.restore_defaults",
-];
-
 /// A named list of commands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AutoAction {

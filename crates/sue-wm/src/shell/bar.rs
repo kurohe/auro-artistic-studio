@@ -11,7 +11,7 @@ use crate::ui::{Density, Radius, Space, TextRole};
 use crate::{AppletId, HubButton, ItemState, LayoutSolution, ShellRequest, Theme};
 
 /// The studio whose menus the Hub bar shows.
-const MAIN_STUDIO: &str = "sue-paint";
+pub(super) const MAIN_STUDIO: &str = "sue-paint";
 
 impl Shell {
     /// The top bar: the Sue button and its menu, then the page's menus (or

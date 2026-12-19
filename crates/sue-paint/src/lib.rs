@@ -61,7 +61,6 @@ mod mobile;
 mod modifier_keys;
 mod pages;
 mod panels;
-mod phone;
 mod prefs;
 pub mod simple;
 mod studio;

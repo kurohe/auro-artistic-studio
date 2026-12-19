@@ -299,7 +299,6 @@ impl SuePaint {
     /// uses the same vertically scrolling rows, with no floating palettes.
     pub(crate) fn lay_out_for(&mut self, form: sue_platform::FormFactor) {
         self.laid_for = Some(form);
-        self.sheet = None;
         match form {
             sue_platform::FormFactor::Tablet => {
                 if self.desk_dock.is_none() {

@@ -29,14 +29,6 @@ pub(crate) const TURN_COMMANDS: [(&str, Icon); 5] = [
     ("view.flip_v", Icon::FlipVertical),
 ];
 
-/// The commands of the Navigator's palette menu.
-pub(crate) const MENU_COMMANDS: [&str; 4] = [
-    "view.fit_navigator",
-    "view.reset_display",
-    "view.actual",
-    "view.reset_turn",
-];
-
 impl SuePaint {
     pub(crate) fn navigator(
         &mut self,

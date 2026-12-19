@@ -16,7 +16,7 @@
 use std::path::PathBuf;
 
 use egui::{Rect, Ui};
-use sue_wm::{AppletContext, ShellRequest, Theme};
+use sue_wm::{AppletContext, ShellRequest};
 
 use super::Column;
 use crate::studio::{SuePaint, me_id};
@@ -38,10 +38,6 @@ pub(crate) struct Chrome {
     drops: Vec<(PathBuf, usize)>,
     /// How many pictures the drop noted in `drops` held.
     dropped: usize,
-    /// The right-click menu of a tab: which canvas it is for, where it
-    /// opened, and the menu.
-    pub(super) tab_menu: Option<(usize, egui::Pos2)>,
-    pub(super) menu: sue_wm::ui::menu::MenuState,
 }
 
 /// What the view of canvas window `id` is called: `canvas:<id>`.
@@ -74,28 +70,6 @@ impl SuePaint {
             .collect()
     }
 
-    /// The canvas the column shows: the current one, or, while that is in
-    /// a window of its own, the one the column showed last (`None` when
-    /// every open canvas is in a window).
-    pub(super) fn column_doc(&mut self) -> Option<usize> {
-        let in_column = |paint: &Self, index: usize| {
-            paint
-                .docs
-                .get(index)
-                .is_some_and(|doc| doc.window.is_none())
-        };
-        if in_column(self, self.active) {
-            self.chrome.main = self.active;
-            return Some(self.active);
-        }
-        if in_column(self, self.chrome.main) {
-            return Some(self.chrome.main);
-        }
-        let first = self.main_docs().first().copied()?;
-        self.chrome.main = first;
-        Some(first)
-    }
-
     /// Runs `f` with canvas `index` current, then makes the canvas that
     /// was current current again, unless a button went down in `area`
     /// (the person works on this canvas now) or `f` changed the canvases.
@@ -116,66 +90,6 @@ impl SuePaint {
         let took = pressed_in(ui, area);
         if !took && self.active == index && self.docs.len() == count {
             self.active = active;
-        }
-    }
-
-    /// Draws the column for canvas `index`, which is not the current one.
-    pub(super) fn column_for(
-        &mut self,
-        index: usize,
-        ui: &mut Ui,
-        area: Rect,
-        slide: f32,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        self.with_doc(index, area, ui, cx, |paint, ui, cx| {
-            paint.canvas_column(ui, area, slide, Column::Main, cx, theme);
-        });
-    }
-
-    /// While the current canvas is in a window of its own, the view the
-    /// commands of the menus and the palettes work in is that window's.
-    pub(super) fn keep_window_viewport(&mut self) {
-        let Some(id) = self.doc().and_then(|doc| doc.window) else {
-            return;
-        };
-        if let Some((_, viewport)) = self
-            .chrome
-            .windows
-            .iter()
-            .find(|(open, _)| *open == id)
-            .filter(|(_, viewport)| viewport.is_positive())
-        {
-            self.viewport = *viewport;
-        }
-    }
-
-    /// Closes the windows of canvases that were closed, and forgets a
-    /// window whose canvas is gone.
-    pub(super) fn keep_windows(&mut self, cx: &mut AppletContext<'_>) {
-        let open: Vec<u64> = self.docs.iter().filter_map(|doc| doc.window).collect();
-        let gone: Vec<u64> = self
-            .chrome
-            .windows
-            .iter()
-            .map(|(id, _)| *id)
-            .filter(|id| !open.contains(id))
-            .collect();
-        for id in gone {
-            self.chrome.windows.retain(|(open, _)| *open != id);
-            cx.request(ShellRequest::CloseView {
-                applet: me_id(),
-                view: view_name(id),
-            });
-        }
-        for doc in &mut self.docs {
-            if doc
-                .window
-                .is_some_and(|id| !self.chrome.windows.iter().any(|(open, _)| *open == id))
-            {
-                doc.window = None;
-            }
         }
     }
 
@@ -325,72 +239,6 @@ impl SuePaint {
         if let Some(id) = window_of(view) {
             self.dock_canvas(id, false, cx);
         }
-    }
-
-    /// What the column shows while every open canvas is in a window of its
-    /// own: where they went, and a button that brings them back.
-    pub(super) fn all_in_windows(
-        &mut self,
-        ui: &mut Ui,
-        viewport: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        let mut inner = crate::panels::child(ui, viewport, "all-in-windows");
-        inner.multiply_opacity(self.cover);
-        if !self.ready {
-            inner.disable();
-        }
-        let title = tr!("canvases-in-windows");
-        let detail = tr!("canvases-in-windows-detail");
-        let back = tr!("bring-canvases-back");
-        let mut bring = false;
-        sue_wm::ui::empty_state("sue-paint-all-in-windows", &title)
-            .icon(sue_wm::icons::Icon::External)
-            .detail(&detail)
-            .show_actions(&mut inner, theme, |ui| {
-                bring = sue_wm::ui::button("sue-paint-bring-back", &back)
-                    .primary()
-                    .show(ui, theme)
-                    .clicked();
-            });
-        if bring {
-            let ids: Vec<u64> = self.chrome.windows.iter().map(|(id, _)| *id).collect();
-            for id in ids {
-                self.dock_canvas(id, true, cx);
-            }
-        }
-    }
-
-    /// Notes the picture files dropped on Sue Paint's column this frame,
-    /// unless they were dropped on the tab strip `tabs` or no canvas is
-    /// open: those become layers of the canvas the column shows, which
-    /// becomes current.
-    pub(super) fn take_drops(&mut self, ui: &Ui, tabs: Rect, cx: &AppletContext<'_>) {
-        self.chrome.drops.clear();
-        let dropped = dropped_files(ui);
-        if dropped.is_empty() || !self.present {
-            return;
-        }
-        let over_tabs = ui
-            .input(|input| input.pointer.hover_pos())
-            .is_some_and(|at| tabs.contains(at));
-        let Some(index) = self.column_doc() else {
-            return;
-        };
-        let canvas = self
-            .docs
-            .get(index)
-            .is_some_and(|doc| cx.world.arena.get_by_id(doc.picture).is_ok());
-        if over_tabs || !canvas {
-            return;
-        }
-        let pictures: Vec<PathBuf> = dropped
-            .into_iter()
-            .filter(|path| crate::studio::opens(path))
-            .collect();
-        self.chrome.drops = pictures.into_iter().map(|path| (path, index)).collect();
-        self.chrome.dropped = self.chrome.drops.len();
     }
 
     /// `true` when the drop a picture just came from held several.

@@ -224,9 +224,13 @@ impl SuePaint {
         if self.laid_for != Some(form) {
             self.lay_out_for(form);
         }
-        self.bare = form != sue_platform::FormFactor::Desktop && !crate::simple::studio_mode(cx);
+        self.bare = false;
         if form == sue_platform::FormFactor::Desktop {
             self.new_canvas.category = None;
+        }
+        // A canvas open (a project, New, a restored one) shows the studio.
+        if !self.docs.is_empty() {
+            self.studio_shown = true;
         }
         self.sync_hub_palettes(cx);
         // A canvas that came to be while the Hub hosts the studio (File,

@@ -38,18 +38,13 @@ use sue_wm::{AppletContext, Theme};
 use crate::studio::SuePaint;
 use sue_wm::icons::{self, Icon};
 
-pub(crate) use auto_action::MENU_COMMANDS as AUTO_ACTION_COMMANDS;
 pub(crate) use command_bar::icon_picker;
-pub(crate) use info::{InfoOptions, MENU_COMMANDS as INFO_COMMANDS, Unit};
-pub(crate) use item_bank::{MENU_COMMANDS as ITEM_BANK_COMMANDS, bank_pictures};
+pub(crate) use info::{InfoOptions, Unit};
+pub(crate) use item_bank::bank_pictures;
 pub(crate) use layer::{DELETE_FOLDERS_SIZE, LayerPalette};
 pub(crate) use layer_property::{SIMPLE_TONE_SIZE, SimpleTone};
-pub(crate) use material::{MENU_COMMANDS as MATERIAL_COMMANDS, MaterialView, ThumbSize};
-pub(crate) use navigator::MENU_COMMANDS as NAVIGATOR_COMMANDS;
-pub(crate) use quick_access::MENU_COMMANDS as QUICK_ACCESS_COMMANDS;
+pub(crate) use material::{MaterialView, ThumbSize};
 pub(crate) use sub_tool_detail::ToolPalettes;
-pub(crate) use sub_view::MENU_COMMANDS as SUB_VIEW_COMMANDS;
-pub(crate) use tool::{PROPERTY_MENU, SUB_TOOL_MENU, TOOL_MENU, slot_special_icon};
 
 /// The rice key: the Tool palette shows the main and sub colors under its
 /// tools (its menu's Show Color Icon).
@@ -422,11 +417,9 @@ impl SuePaint {
         theme: &Theme,
     ) -> (Rect, u8) {
         // Every palette is one of its own in the dock, so a palette there
-        // shows only its own tab; a phone's sheet, which shows one palette
-        // at a time, keeps the others as its tabs.
-        let in_sheet = self.sheet.is_some();
+        // shows only its own tab.
         let shown: Vec<usize> = (0..tabs.len())
-            .filter(|at| in_sheet || tabs[*at].3.is_none())
+            .filter(|at| tabs[*at].3.is_none())
             .collect();
         let mut chosen = usize::from(selected);
         if !shown.contains(&chosen) {

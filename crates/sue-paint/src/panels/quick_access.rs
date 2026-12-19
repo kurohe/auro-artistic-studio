@@ -11,14 +11,6 @@ use super::command_bar::Look;
 use crate::bar_items::{Holder, Item};
 use crate::studio::SuePaint;
 
-/// The commands of Quick Access's palette menu: a new set, the set
-/// showing gone, and its settings (also its own button in Set 1).
-pub(crate) const MENU_COMMANDS: [&str; 3] = [
-    "window.quick_access.new_set",
-    "window.quick_access.delete_set",
-    "window.quick_access.settings",
-];
-
 impl SuePaint {
     /// The Quick Access palette: its sets as tabs along the top (dragged
     /// to reorder), then the set's buttons in columns that fill the

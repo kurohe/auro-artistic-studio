@@ -6,16 +6,12 @@
 //! ([`sue_wm::dock`]) owns groups, tabs, splitters, drop targets and saved
 //! layout state; this module draws Sue Paint's palettes.
 
-use sue_wm::ui::DotPaint;
-use egui::{Id, Rect, Ui, Vec2, pos2, vec2};
+use egui::{Id, Rect, Ui, Vec2, vec2};
 use sue_wm::dock::{
-    COLUMN_BAR, Column, DockPanel, Group, Holder, LaidGroup, LayoutStyle, STRIP,
-    TAB_STRIP,
-    TabFace, Target,
+    Column, DockPanel, Group, Holder, LayoutStyle, TAB_STRIP, TabFace, Target,
 };
 use sue_wm::icons::Icon as WmIcon;
-use sue_wm::ui::{Density, MenuEvent, MenuRequest, MenuState, Space};
-use sue_wm::{AppletContext, ItemState, MenuItem, Theme};
+use sue_wm::{AppletContext, Theme};
 
 use crate::studio::{Panels, SuePaint};
 
@@ -293,37 +289,6 @@ impl Palette {
             .map(|(command, _)| *command)
     }
 
-    /// The palette's own commands, at the top of its menu (the menu at the
-    /// top left of its header), before where it docks and "Hide X
-    /// Palette". Each palette's owner fills in its own list.
-    pub fn menu_commands(self) -> &'static [&'static str] {
-        match self {
-            Self::Layer => &[
-                "layer.new",
-                "layer.new.vector",
-                "layer.new.folder",
-                "layer.duplicate",
-                "layer.delete",
-                "layer.rename",
-                "layer.properties",
-            ],
-            Self::CommandBar => &["file.command_bar"],
-            Self::QuickAccess => &crate::panels::QUICK_ACCESS_COMMANDS,
-            // The Timeline palette's owner keeps its list.
-            Self::Timeline => crate::panels::timeline::MENU,
-            Self::Navigator => &crate::panels::NAVIGATOR_COMMANDS,
-            Self::SubView => &crate::panels::SUB_VIEW_COMMANDS,
-            Self::Info => &crate::panels::INFO_COMMANDS,
-            Self::ItemBank => &crate::panels::ITEM_BANK_COMMANDS,
-            Self::AutoAction => &crate::panels::AUTO_ACTION_COMMANDS,
-            Self::Material => &crate::panels::MATERIAL_COMMANDS,
-            Self::Tools => crate::panels::TOOL_MENU,
-            Self::SubTool => crate::panels::SUB_TOOL_MENU,
-            Self::ToolProperty | Self::SubToolDetail => crate::panels::PROPERTY_MENU,
-            _ => &[],
-        }
-    }
-
     /// The palette whose tab this one was in Sue Paint 0.0.75, before
     /// every palette was one of its own; a layout kept then that lacks it
     /// gets it back as a tab beside its host, where it showed.
@@ -336,12 +301,6 @@ impl Palette {
         }
     }
 
-    /// A palette laid out along a row rather than down a column: the
-    /// command bar, or the tool palette in the top or bottom row.
-    fn sideways(self, body: Rect) -> bool {
-        self == Self::CommandBar
-            || (self.fixed_width().is_some() && body.width() > body.height() * 1.3)
-    }
 }
 
 impl DockPanel for Palette {
@@ -466,74 +425,6 @@ impl DockPanel for Palette {
     /// Every layout style, the default ("Clip Studio") first.
     fn styles() -> &'static [LayoutStyle<Self>] {
         &crate::layout_style::STYLES
-    }
-}
-
-/// Where people grab a palette laid in `rect` to drag it: its header,
-/// clear of its menu button at the left. The command bar, and the tool
-/// palette along a row, have a grip at their left end instead; a tool
-/// palette in a column is grabbed by the bar above it (`above`, its
-/// column's), or its top.
-fn title_bar(palette: Palette, rect: Rect, above: Option<Rect>) -> Rect {
-    if palette.sideways(rect) {
-        Rect::from_min_size(rect.min, vec2(GRIP, rect.height()))
-    } else if palette.headed() {
-        Rect::from_min_max(
-            pos2(rect.left() + palette.header_inset(), rect.top()),
-            pos2(rect.right(), rect.top() + TAB_STRIP),
-        )
-    } else {
-        above.unwrap_or_else(|| Rect::from_min_size(rect.min, vec2(rect.width(), COLUMN_BAR)))
-    }
-}
-
-/// Where a palette laid in `rect` has its menu button: at the left end of
-/// its header, at the right end of a palette along a row, under a palette
-/// as narrow as the tool palette.
-fn menu_button(palette: Palette, rect: Rect) -> Rect {
-    let side = Density::Compact.icon_button();
-    let at = if palette.sideways(rect) {
-        pos2(
-            rect.right() - side,
-            rect.top() + (rect.height().min(STRIP) - side) / 2.0,
-        )
-    } else if palette.fixed_width().is_some() {
-        pos2(rect.center().x - side / 2.0, rect.bottom() - side)
-    } else {
-        rect.min + Vec2::splat((TAB_STRIP - side) / 2.0)
-    };
-    Rect::from_min_size(at, Vec2::splat(side))
-}
-
-/// What a palette's menu runs to move it: this and a word (`left`,
-/// `float`, `close`), apart from the palette's own commands.
-const PLACE: &str = "sue-paint-palette-place:";
-
-/// The width of the grip at the left of a palette laid along a row.
-const GRIP: f32 = 14.0;
-
-/// The grip's dots, for a palette whose grip is at its left end.
-fn grip_dots(ui: &Ui, palette: Palette, body: Rect, theme: &Theme) {
-    if !palette.sideways(body) {
-        return;
-    }
-    let center = pos2(
-        body.left() + GRIP / 2.0,
-        body.top() + body.height().min(38.0) / 2.0,
-    );
-    for step in [-6.0, -2.0, 2.0, 6.0] {
-        ui.painter()
-            .dot_filled(center + vec2(0.0, step), 1.2, theme.muted);
-    }
-}
-
-/// Where a group's chrome (its grip and menu button) is laid: its whole
-/// rect when it has a header, the palette's own rect without one.
-fn chrome_rect(group: &LaidGroup<Palette>) -> Rect {
-    if group.tab_rects.is_empty() {
-        group.body
-    } else {
-        group.rect
     }
 }
 
@@ -662,6 +553,11 @@ impl SuePaint {
     /// switch in [`Panels`] while its switch is on, any other once something
     /// asked for it (the Window menu, a command) and until it is closed.
     fn hub_wanted(&self, palette: Palette) -> bool {
+        // Loaded on the Hub but hidden until something asks for the studio;
+        // meanwhile only what the Window menu showed is out.
+        if !self.studio_shown && !self.hub_pending.contains(&palette) {
+            return false;
+        }
         match palette {
             Palette::CommandBar => self.panels.command_bar && !self.menus_hidden,
             Palette::Tools
@@ -676,46 +572,6 @@ impl SuePaint {
             Palette::Canvas => false,
             other => self.hub_extra.contains(&other),
         }
-    }
-
-    /// A group of palettes laid in the dock or in a window: the grip it is
-    /// dragged by, the palette showing, and its header (its tabs). Returns
-    /// where the header laid each tab. `above` is the bar of its column
-    /// right over it, which a tool palette is dragged by.
-    fn group_ui(
-        &mut self,
-        ui: &mut Ui,
-        group: &LaidGroup<Palette>,
-        above: Option<Rect>,
-        salt: &str,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) -> Vec<(Palette, Rect)> {
-        if group.active == Palette::Canvas {
-            return Vec::new();
-        }
-        // The grip first, so what is drawn over it (tabs, buttons) stays
-        // on top and keeps its clicks.
-        if self.ready {
-            let grab = title_bar(group.active, chrome_rect(group), above);
-            self.dock.grip(ui, grab, group.active, salt);
-        }
-        let headed = !group.tab_rects.is_empty();
-        self.draw_palette(ui, group.active, group.body, headed, cx, theme);
-        grip_dots(ui, group.active, group.body, theme);
-        let faces: Vec<(Palette, TabFace)> = group
-            .tabs
-            .iter()
-            .map(|palette| (*palette, self.tab_face(*palette)))
-            .collect();
-        let face = |palette: Palette| {
-            faces
-                .iter()
-                .find(|(found, _)| *found == palette)
-                .map(|(_, face)| face.clone())
-                .unwrap_or_default()
-        };
-        self.dock.tabs_ui(ui, group, &face, theme)
     }
 
     /// Draws one palette into `rect`. `headed`: the dock drew its title
@@ -751,140 +607,6 @@ impl SuePaint {
             other => self.single_palette(ui, other, rect, cx, theme),
         }
         ui.ctx().data_mut(|data| data.remove::<bool>(flag));
-    }
-
-    /// A palette's menu button, at the top left of its header as in Clip
-    /// Studio Paint, and its menu (the shared menu, [`MenuState`]): the
-    /// palette's own commands ([`Palette::menu_commands`]) with their
-    /// keys, where it docks and floats, and "Hide X Palette" last.
-    fn palette_menu(
-        &mut self,
-        ui: &mut Ui,
-        palette: Palette,
-        rect: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        let button = menu_button(palette, rect);
-        let open = self.dock.menu == Some(palette);
-        let name = tr!("palette-menu-of", title = palette.title());
-        let clicked = Density::Compact.scope(ui, |ui| {
-            sue_wm::ui::icon_button(
-                ("sue-paint-palette-menu", palette.key()),
-                WmIcon::Menu,
-                &name,
-            )
-            .selected(open)
-            .quiet()
-            .show_at(ui, button, theme)
-            .clicked()
-        });
-        let id = Id::unique(("sue-paint-dock-menu", palette.key()));
-        let mut state: MenuState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
-        if clicked {
-            if open {
-                self.dock.menu = None;
-                state.close();
-            } else {
-                self.dock.menu = Some(palette);
-                state.open();
-            }
-        }
-        // Opened another way too (a script going to `dock/menu/<key>`).
-        if self.dock.menu == Some(palette) && !state.is_open() {
-            state.open();
-        }
-        if self.dock.menu != Some(palette) {
-            if state.is_open() {
-                state.close();
-            }
-            ui.data_mut(|data| data.insert_temp(id, state));
-            return;
-        }
-        let items = self.palette_menu_items(palette);
-        let facts = sue_wm::Facts::of(cx);
-        let event = {
-            let item_state = |command: &str| {
-                if command.starts_with(PLACE) {
-                    ItemState::on()
-                } else {
-                    self.state(command, &facts)
-                }
-            };
-            state.show(
-                ui.ctx(),
-                &MenuRequest {
-                    id,
-                    anchor: pos2(button.left(), button.bottom() + theme.space(Space::S1)),
-                    owner: button,
-                    items: &items,
-                    state: &item_state,
-                    density: Density::Compact,
-                },
-                theme,
-            )
-        };
-        ui.data_mut(|data| data.insert_temp(id, state));
-        match event {
-            MenuEvent::Picked(command) => {
-                self.dock.menu = None;
-                match command.strip_prefix(PLACE) {
-                    Some(word) => self.place_palette(palette, word, rect),
-                    None => self.run(&command, cx),
-                }
-            }
-            MenuEvent::Closed => self.dock.menu = None,
-            _ => {}
-        }
-    }
-
-    /// What a palette's menu holds: its own commands with their keys,
-    /// then where it can go (where it is now left out), then "Hide X
-    /// Palette". Where it goes runs as [`PLACE`] and a word.
-    fn palette_menu_items(&self, palette: Palette) -> Vec<MenuItem> {
-        let registry = crate::commands::registry();
-        // The Timeline palette's menu has submenus, as Clip Studio Paint's.
-        let mut items: Vec<MenuItem> = if palette == Palette::Timeline {
-            crate::panels::timeline::menu::items(crate::panels::timeline::menu::TREE, &|command| {
-                self.keys_of(command)
-            })
-        } else {
-            palette
-                .menu_commands()
-                .iter()
-                .map(|command| {
-                    let label = registry
-                        .label(command)
-                        .unwrap_or_else(|| (*command).to_owned());
-                    MenuItem::action(label, *command).key(self.keys_of(command))
-                })
-                .collect()
-        };
-        if !items.is_empty() {
-            items.push(MenuItem::Separator);
-        }
-        // With the keys of its Window menu item, which hide it too.
-        let keys = palette
-            .window_command()
-            .map(|command| self.keys_of(command))
-            .unwrap_or_default();
-        items.push(
-            MenuItem::action(
-                tr!("hide-palette", title = palette.title()),
-                format!("{PLACE}close"),
-            )
-            .key(keys),
-        );
-        items
-    }
-
-    /// Moves `palette`, drawn in `rect`, where its menu's `word` says.
-    fn place_palette(&mut self, palette: Palette, word: &str, _rect: Rect) {
-        match word {
-            "icon" => self.dock.iconize(palette),
-            "close" => self.close_palette(palette),
-            _ => {}
-        }
     }
 
     /// How `palette`'s tab looks in a dock header: its name, its icon and
@@ -940,8 +662,13 @@ impl SuePaint {
     /// (docked in a row or column that is not folded, floating, in a
     /// window) or opened beside the strip. Only an icon, it is not.
     pub(crate) fn palette_showing(&self, palette: Palette) -> bool {
+        // The studio lives on the Hub: a palette shows when it is out
+        // there. (Not hidden, not waiting for the studio to be shown.)
         if self.hub_palettes.contains(&palette) {
             return true;
+        }
+        if !self.studio_shown {
+            return false;
         }
         let folded_row = match self.dock.find(palette) {
             Some((Holder::Top, _)) => self.dock.row_folded[Row::Top.index()],
@@ -962,6 +689,9 @@ impl SuePaint {
             self.toggle_hide_all();
         }
         self.set_switch(palette, true);
+        if !self.studio_shown && !self.hub_pending.contains(&palette) {
+            self.hub_pending.push(palette);
+        }
         if !self.hub_extra.contains(&palette) {
             self.hub_extra.push(palette);
         }

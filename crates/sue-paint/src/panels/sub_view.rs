@@ -16,16 +16,6 @@ use sue_wm::{AppletContext, Theme};
 use crate::studio::SuePaint;
 use crate::subview::{Shown, decode, place, unplace};
 
-/// The commands of the Sub View's palette menu.
-pub(crate) const MENU_COMMANDS: [&str; 6] = [
-    "subview.eyedropper",
-    "subview.show_bar",
-    "subview.show_turn",
-    "subview.flip_h",
-    "subview.flip_v",
-    "window.sub_view",
-];
-
 /// The Sub View's buttons, left to right.
 pub(crate) const BAR_COMMANDS: [(&str, Icon); 9] = [
     ("subview.import", Icon::Import),

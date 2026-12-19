@@ -24,13 +24,6 @@ use crate::tools::{SubTool, Tool};
 /// The folder of the Item Bank's pictures, in Sue Paint's data folder.
 pub(crate) const PICTURES: &str = "item_bank";
 
-/// The commands of the Item Bank's palette menu.
-pub(crate) const MENU_COMMANDS: [&str; 3] = [
-    "item_bank.keep_sub_tool",
-    "item_bank.keep_layer",
-    "item_bank.add_picture",
-];
-
 /// What is being dragged from a palette onto the canvas.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CanvasDrop {

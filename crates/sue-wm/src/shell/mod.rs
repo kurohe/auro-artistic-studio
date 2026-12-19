@@ -854,7 +854,14 @@ impl Shell {
                         target.take_entity("open", entity, &mut cx);
                     }
                 }
-                self.open(applet, io.applets);
+                if applet.as_str() == bar::MAIN_STUDIO {
+                    // The main studio lives on the Hub: its windows come
+                    // out there, no page opens and slides away again.
+                    self.hub_place = None;
+                    self.hub();
+                } else {
+                    self.open(applet, io.applets);
+                }
             }
             ShellRequest::SendEntity {
                 to,

@@ -10,7 +10,6 @@ mod edit;
 mod export;
 mod exposure;
 pub(crate) mod forms;
-pub(crate) mod menu;
 mod playback;
 mod tracks;
 mod view;
@@ -34,84 +33,6 @@ use crate::panels::header;
 use crate::studio::SuePaint;
 
 pub(crate) type Edit = sue_core::txn::Batch<sue_core::Arena>;
-
-/// The Timeline palette's own commands, in the order its menu reads them
-/// ([`menu::TREE`], which lays them out in submenus; a test keeps the
-/// two the same). `Palette::menu_commands` reads it.
-pub(crate) const MENU: &[&str] = &[
-    "anim.layer.folder",
-    "anim.layer.camera",
-    "anim.cel.new",
-    "anim.edit.delete",
-    "anim.edit.cut",
-    "anim.edit.copy",
-    "anim.edit.paste",
-    "anim.cel.assign",
-    "anim.cel.assign_many",
-    "anim.cel.create_supported",
-    "anim.cel.rename_timeline",
-    "anim.cel.rename_layer",
-    "anim.cel.prev",
-    "anim.cel.next",
-    "anim.key.add",
-    "anim.key.delete",
-    "anim.key.layer",
-    "anim.key.layer_delete",
-    "anim.keyframes",
-    "anim.key.ease.hold",
-    "anim.key.ease.linear",
-    "anim.key.ease.smooth",
-    "anim.key.edit_keyed",
-    "anim.key.delete_all",
-    "anim.clip.merge",
-    "anim.clip.split",
-    "anim.clip.first",
-    "anim.clip.last",
-    "anim.frame.insert",
-    "anim.frame.delete",
-    "anim.play",
-    "anim.loop",
-    "anim.audio.scrub",
-    "anim.playback.camera",
-    "anim.play_range.start",
-    "anim.play_range.end",
-    "anim.play_range.clear",
-    "anim.first",
-    "anim.prev",
-    "anim.next",
-    "anim.last",
-    "anim.label",
-    "anim.track_note",
-    "anim.track_label.inbetween",
-    "anim.track_label.inbetween-done",
-    "anim.track_label.reverse-sheet",
-    "anim.track_label.none",
-    "anim.timeline.enable",
-    "anim.timeline.new",
-    "anim.timeline.prev",
-    "anim.timeline.next",
-    "anim.timeline.settings",
-    "anim.timeline.edit",
-    "anim.exposure_sheet",
-    "anim.onion",
-    "anim.onion_settings",
-    "anim.light_table",
-    "anim.light_table.register",
-    "anim.light_table.register_general",
-    "anim.light_table.clear",
-    "anim.palette_color.clips",
-    "anim.thumbnails.none",
-    "anim.thumbnails.smallest",
-    "anim.thumbnails.small",
-    "anim.thumbnails.medium",
-    "anim.thumbnails.large",
-    "anim.thumbnails.largest",
-    "anim.time_unit.frames",
-    "anim.time_unit.seconds",
-    "anim.time_unit.timecode",
-    "anim.audio.settings",
-    "anim.export.audio",
-];
 
 /// How big the cels' pictures on the timeline are, as Clip Studio Paint's
 /// Thumbnail Size: None to Largest.

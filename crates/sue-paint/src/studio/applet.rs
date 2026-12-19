@@ -14,7 +14,7 @@ use sue_wm::{
 };
 
 use super::{
-    BRUSHES, ID, KEYS_SECTION, SOUNDS, SuePaint, has_extension, me_id, opens, shortcut_table,
+    BRUSHES, ID, KEYS_SECTION, SOUNDS, SuePaint, has_extension, opens, shortcut_table,
     to_rgba,
 };
 use crate::dialogs::{Dialog, NewDialog, PressureDialog};
@@ -219,11 +219,15 @@ impl SueApplet for SuePaint {
         // Sue Paint has no studio page: opening it (a double click on a
         // project) runs the studio from the Hub, gives its canvases their
         // windows there, and goes back to the Hub.
+        self.studio_shown = true;
         self.hub_frame(ui, cx);
         self.open_in_hub(cx);
     }
 
     fn bar_ui(&mut self, ui: &mut Ui, cx: &mut AppletContext<'_>) {
+        // The studio is loaded on the Hub from the start: its menu bar is
+        // always drawn there, so its per-frame work runs from here.
+        self.hub_frame(ui, cx);
         self.follow_language(cx);
         let theme = cx.theme.clone();
         let rect = ui.max_rect();
@@ -370,7 +374,7 @@ impl SueApplet for SuePaint {
         if cx.arena().get_by_id(entity).is_ok_and(picture::is_picture) {
             // A layered picture opens as it is.
             self.activate(&cx.world.arena, entity);
-            cx.request(ShellRequest::Open(me_id()));
+            self.studio_shown = true;
             return;
         }
         // Pixels that are a canvas's layer already (a flat picture Sue
@@ -382,7 +386,7 @@ impl SueApplet for SuePaint {
             .filter(|&parent| cx.arena().get_by_id(parent).is_ok_and(picture::is_picture));
         if let Some(canvas) = canvas {
             self.activate(&cx.world.arena, canvas);
-            cx.request(ShellRequest::Open(me_id()));
+            self.studio_shown = true;
             return;
         }
         // Any other picture becomes a layered picture whose layer is that
@@ -436,7 +440,7 @@ impl SueApplet for SuePaint {
             if Self::apply(cx, edit) {
                 self.activate(&cx.world.arena, picture_id);
                 self.saved_at.insert(picture_id, cx.history.cursor());
-                cx.request(ShellRequest::Open(me_id()));
+                self.studio_shown = true;
             }
             return;
         }
@@ -445,7 +449,7 @@ impl SueApplet for SuePaint {
                 if Self::apply(cx, edit) {
                     self.activate(&cx.world.arena, picture);
                     self.came_from_picture(cx, entity, picture);
-                    cx.request(ShellRequest::Open(me_id()));
+                    self.studio_shown = true;
                 }
             }
             Err(error) => cx.fail(error),
@@ -453,10 +457,8 @@ impl SueApplet for SuePaint {
     }
 
     fn picked(&mut self, pick: &FilePick, path: &Path, cx: &mut AppletContext<'_>) {
-        if matches!(pick.purpose.as_str(), "open" | "import" | "layer")
-            && cx.view.page.as_ref().map(AppletId::as_str) != Some(ID)
-        {
-            cx.request(ShellRequest::Open(me_id()));
+        if matches!(pick.purpose.as_str(), "open" | "import" | "layer") {
+            self.studio_shown = true;
         }
         let recorded = cx.history.len();
         let unkeyed = self.unkeyed_cels(&cx.world.arena);
@@ -502,8 +504,8 @@ impl SueApplet for SuePaint {
             spec.name = preset.name.clone();
             self.make_picture(cx, &spec);
         }
-        // Then into Sue Paint.
-        cx.request(ShellRequest::Open(me_id()));
+        // The studio's windows come out on the Hub.
+        self.studio_shown = true;
     }
 
     fn tick(&mut self, cx: &mut AppletContext<'_>) -> sue_wm::Tick {
@@ -583,9 +585,7 @@ impl SueApplet for SuePaint {
         if !crate::commands::registry().has(name) {
             return false;
         }
-        if cx.view.page.as_ref().map(AppletId::as_str) != Some(ID) {
-            cx.request(ShellRequest::Open(me_id()));
-        }
+        self.studio_shown = true;
         self.sync_docs(&cx.world.arena);
         self.run(name, cx);
         true
@@ -681,7 +681,7 @@ impl SueApplet for SuePaint {
                     ("color", 1) => Some(Palette::ColorSlider),
                     _ => None,
                 };
-                if let Some(own) = own.filter(|_| self.sheet.is_none()) {
+                if let Some(own) = own {
                     self.show_palette(own);
                     return true;
                 }
@@ -694,21 +694,8 @@ impl SueApplet for SuePaint {
                 }
                 true
             }
-            "sheet/more" => {
-                self.sheet = Some(crate::phone::Sheet::More);
-                true
-            }
-            "sheet/pens" => {
-                self.sheet = Some(crate::phone::Sheet::Pens);
-                true
-            }
             "sheet/close" => {
-                self.sheet = None;
                 self.touch.bar = crate::studio_mode::KeyBar::Hidden;
-                true
-            }
-            "sheet/menu" => {
-                self.sheet = Some(crate::phone::Sheet::Menu);
                 true
             }
             "keys/open" => {
@@ -725,14 +712,6 @@ impl SueApplet for SuePaint {
             }
             "keys/right" => {
                 self.touch.edge = crate::studio_mode::Edge::Right;
-                true
-            }
-            "sheet/tools" => {
-                self.sheet = Some(crate::phone::Sheet::Tools);
-                true
-            }
-            "sheet/layers" => {
-                self.sheet = Some(crate::phone::Sheet::Layers);
                 true
             }
             // Export Timelapse in a wide shape (the snapshot tour).

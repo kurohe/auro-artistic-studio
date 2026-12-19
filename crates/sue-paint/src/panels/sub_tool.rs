@@ -305,11 +305,6 @@ impl SuePaint {
                     sue_wm::ui::focus_ring(ui, &response, radius, theme);
                     if response.clicked() {
                         subtool::pick(&mut self.toolbox, slot, index);
-                        // Tool Property is a palette of its own beside
-                        // this one; a phone's sheet goes to its tab.
-                        if self.sheet.is_some() {
-                            self.tool_tab = 1;
-                        }
                     }
                     if response.drag_started() {
                         egui::DragAndDrop::set_payload(ui.ctx(), ToolDrag::Sub { slot, index });

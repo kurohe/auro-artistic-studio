@@ -510,18 +510,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_palettes_menus_name_registered_commands() {
-        let registry = super::super::registry();
-        for name in crate::panels::NAVIGATOR_COMMANDS
-            .iter()
-            .chain(crate::panels::SUB_VIEW_COMMANDS.iter())
-            .chain(crate::panels::INFO_COMMANDS.iter())
-            .chain(crate::panels::ITEM_BANK_COMMANDS.iter())
-            .chain(crate::panels::AUTO_ACTION_COMMANDS.iter())
-            .chain(crate::panels::MATERIAL_COMMANDS.iter())
-        {
-            assert!(registry.has(name), "{name}");
-        }
+    fn only_paste_to_canvas_is_recorded() {
         // Only Paste to Canvas changes the picture, so only it is
         // recorded.
         for command in COMMANDS {

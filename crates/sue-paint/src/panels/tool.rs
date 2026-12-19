@@ -26,39 +26,6 @@ use crate::tools::{SATURATED_LINES, SPEED_LINES, Tool, ToolSlot};
 /// arrangement between runs.
 pub(crate) const TOOLS_FILE: &str = "tools.suetools";
 
-/// The Tool palette's own menu (Clip Studio Paint's, without what Sue
-/// Paint does by dragging: Change Order is a drag of a button).
-pub(crate) const TOOL_MENU: &[&str] = &[
-    "tool_palette.settings",
-    "tool_palette.delete",
-    "tool_palette.restore",
-    "tool_palette.reset",
-    "tool_palette.import",
-    "tool_palette.export",
-    "tool_palette.color_icon",
-];
-
-/// The Sub Tool palette's own menu.
-pub(crate) const SUB_TOOL_MENU: &[&str] = &[
-    "sub_tool.duplicate",
-    "sub_tool.rename",
-    "sub_tool.delete",
-    "sub_tool.reset",
-    "sub_tool.new_group",
-    "sub_tool.rename_group",
-    "sub_tool.import",
-    "sub_tool.detail",
-];
-
-/// Tool Property's and Sub Tool Detail's own menu.
-pub(crate) const PROPERTY_MENU: &[&str] = &[
-    "sub_tool.detail",
-    "sub_tool.lock",
-    "sub_tool.reset",
-    "sub_tool.save_default",
-    "sub_tool.categories",
-];
-
 /// What is being dragged between the tool palettes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolDrag {

@@ -483,6 +483,13 @@ pub struct SuePaint {
     pub(crate) hub_extra: Vec<crate::dock::Palette>,
     /// The palettes the studio's layout shows were put in the Hub already.
     pub(crate) hub_seeded: bool,
+    /// The studio's windows (palettes and canvases) are out on the Hub:
+    /// they stay hidden until a project opens, New makes a canvas or the
+    /// Window menu shows one.
+    pub(crate) studio_shown: bool,
+    /// Palettes the Window menu showed while the rest of the studio was
+    /// still hidden: only these are out on the Hub until it is shown.
+    pub(crate) hub_pending: Vec<crate::dock::Palette>,
     /// The last egui frame the Hub ran the studio's upkeep in, so it runs
     /// once a frame however many of Sue Paint's panels the Hub draws.
     pub(crate) hub_frame_nr: Option<u64>,
@@ -581,8 +588,6 @@ pub struct SuePaint {
     pub(crate) proof_cache: Option<(u64, usize, Vec<u8>)>,
     /// The tone area mask and the version it was made for.
     pub(crate) tone_cache: Option<(u64, [u32; 2], Vec<u8>)>,
-    /// The sheet the phone layout shows, if any.
-    pub(crate) sheet: Option<crate::phone::Sheet>,
     /// The layout the studio was last drawn in, to lay the palettes out
     /// again when it changes.
     pub(crate) laid_for: Option<sue_platform::FormFactor>,
@@ -733,15 +738,10 @@ pub struct SuePaint {
     pub(crate) hub: crate::hub::MaterialsPlace,
     /// The New canvas page of phones and tablets.
     pub(crate) new_canvas: crate::mobile::NewCanvas,
-    /// The drawing tool Simple Mode's swap button goes back to from the
-    /// eraser.
-    pub(crate) drawing_tool: crate::tools::Tool,
     /// The canvas shows without its tabs and status strip (Simple Mode).
     pub(crate) bare: bool,
     /// Studio Mode's fullscreen and modifier keys.
     pub(crate) touch: crate::studio_mode::Touch,
-    /// The New canvas page's templates, registered at start.
-    pub(crate) canvas_templates: crate::templates::CanvasTemplates,
     /// Each recording picture's compositor version at its last timelapse
     /// frame, the version it is waiting to settle on, and its next frame
     /// number.
@@ -992,7 +992,6 @@ impl Default for SuePaint {
             proof_profile: 0,
             proof_cache: None,
             tone_cache: None,
-            sheet: None,
             laid_for: None,
             desk_dock: None,
             panels_seen: Panels::default(),
@@ -1056,8 +1055,6 @@ impl Default for SuePaint {
             material_kinds: crate::materials::MaterialKinds::builtin(),
             hub: crate::hub::MaterialsPlace::default(),
             new_canvas: crate::mobile::NewCanvas::default(),
-            canvas_templates: crate::templates::CanvasTemplates::builtin(),
-            drawing_tool: crate::tools::Tool::Pen,
             bare: false,
             touch: crate::studio_mode::Touch::default(),
             timelapse: HashMap::new(),
@@ -1110,6 +1107,8 @@ impl Default for SuePaint {
             hub_palettes: Vec::new(),
             hub_extra: Vec::new(),
             hub_seeded: false,
+            studio_shown: false,
+            hub_pending: Vec::new(),
             hub_frame_nr: None,
             hub_floated: Vec::new(),
             dock: crate::dock::Dock::default(),

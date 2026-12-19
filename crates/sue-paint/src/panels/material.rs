@@ -22,17 +22,6 @@ use crate::materials::{Entry, Material, Placement};
 use crate::panels::item_bank::CanvasDrop;
 use crate::studio::SuePaint;
 
-/// The commands of the Material palette's menu.
-pub(crate) const MENU_COMMANDS: [&str; 7] = [
-    "material.add",
-    "material.paste",
-    "material.favorite",
-    "material.delete",
-    "material.size_small",
-    "material.size_large",
-    "material.size_list",
-];
-
 /// How big the materials show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ThumbSize {

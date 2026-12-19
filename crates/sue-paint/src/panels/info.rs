@@ -10,18 +10,6 @@ use sue_wm::{AppletContext, Theme};
 
 use crate::studio::SuePaint;
 
-/// The commands of the Information palette's menu.
-pub(crate) const MENU_COMMANDS: [&str; 8] = [
-    "info.canvas",
-    "info.memory",
-    "info.coordinates",
-    "info.length",
-    "info.unit_px",
-    "info.unit_mm",
-    "info.unit_cm",
-    "info.unit_in",
-];
-
 /// The unit coordinates and lengths are shown in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Unit {
