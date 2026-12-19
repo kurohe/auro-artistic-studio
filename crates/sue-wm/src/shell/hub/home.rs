@@ -56,7 +56,7 @@ impl Shell {
                 let windows: Vec<usize> = (0..self.hub.addons.len())
                     .filter(|i| {
                         let addon = &self.hub.addons[*i];
-                        addon.place() == crate::AddonPlace::Window
+                        addon.place() == sue_addon::AddonPlace::Window
                     })
                     .collect();
                 for index in windows {
@@ -83,7 +83,7 @@ impl Shell {
     }
 
     /// The Start panel: the add-on that is the Start panel (Welcome, New
-    /// and Open: `addons/welcome.rs`), or else only the buttons other
+    /// and Open: `bins/sue/addons/welcome.rs`), or else only the buttons other
     /// add-ons put there.
     pub(super) fn start_ui(
         &mut self,
@@ -97,7 +97,7 @@ impl Shell {
             .hub
             .addons
             .iter()
-            .position(|addon| crate::AddonCx::is_start_panel(&**addon))
+            .position(|addon| sue_addon::is_start_panel(&**addon))
         {
             self.addon_ui(index, ui, io, theme, acts);
             return;
@@ -116,7 +116,7 @@ impl Shell {
         let starts: Vec<usize> = (0..self.hub.addons.len())
             .filter(|index| {
                 let addon = &self.hub.addons[*index];
-                addon.place() == crate::AddonPlace::Start
+                addon.place() == sue_addon::AddonPlace::Start
             })
             .collect();
         if starts.is_empty() {

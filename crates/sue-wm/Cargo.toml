@@ -14,6 +14,7 @@ sue-core.workspace = true
 sue-io.workspace = true
 sue-lang.workspace = true
 sue-model.workspace = true
+sue-addon = { path = "../sue-addon" }
 sue-platform.workspace = true
 sue-rice.workspace = true
 zune-core.workspace = true

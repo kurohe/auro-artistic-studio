@@ -3425,6 +3425,8 @@ dependencies = [
  "sue-platform",
  "sue-rice",
  "sue-wm",
+ "zune-core",
+ "zune-png",
 ]
 
 [[package]]
@@ -3432,11 +3434,6 @@ name = "sue-addon"
 version = "0.0.9991"
 dependencies = [
  "egui",
- "sue-lang",
- "sue-platform",
- "sue-wm",
- "zune-core",
- "zune-png",
 ]
 
 [[package]]
@@ -3655,6 +3652,7 @@ name = "sue-wm"
 version = "0.0.9991"
 dependencies = [
  "egui",
+ "sue-addon",
  "sue-core",
  "sue-io",
  "sue-lang",

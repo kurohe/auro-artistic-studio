@@ -1,6 +1,6 @@
 [package]
 name = "sue-addon"
-description = "Sue's own add-ons: the Start panel (Welcome, New and Open) and whatever else you add for Home, as plain Rust on sue-wm's HubAddon, built into the program."
+description = "Sue's add-on interface: the trait an add-on implements, what it can ask while it draws, and the list of the registered ones. Knows nothing of sue-wm; Sue's window plugs its own types in through `Host`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,11 +10,6 @@ license-file.workspace = true
 
 [dependencies]
 egui.workspace = true
-sue-lang.workspace = true
-sue-platform.workspace = true
-sue-wm.workspace = true
-zune-core.workspace = true
-zune-png.workspace = true
 
 [lints]
 workspace = true

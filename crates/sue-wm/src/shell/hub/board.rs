@@ -40,11 +40,11 @@ pub enum HubPanel {
     Window(u8),
 }
 
-const ALL: [HubPanel; 2 + crate::addon::MAX_WINDOWS] = {
-    let mut all = [HubPanel::Welcome; 2 + crate::addon::MAX_WINDOWS];
+const ALL: [HubPanel; 2 + sue_addon::MAX_WINDOWS] = {
+    let mut all = [HubPanel::Welcome; 2 + sue_addon::MAX_WINDOWS];
     all[1] = HubPanel::JumpBackIn;
     let mut slot = 0;
-    while slot < crate::addon::MAX_WINDOWS {
+    while slot < sue_addon::MAX_WINDOWS {
         all[2 + slot] = HubPanel::Window(slot as u8);
         slot += 1;
     }
@@ -164,7 +164,7 @@ impl Shell {
     /// slots in the order of their ids, so a layout keeps meaning the same
     /// add-on whatever order the code registered them in.
     pub(super) fn sync_addons(&mut self, ui: &Ui) {
-        let fresh = crate::addon::take_registered();
+        let fresh = sue_addon::take_registered::<super::HubHost>();
         if !fresh.is_empty() {
             for addon in fresh {
                 self.hub.addons.retain(|old| old.id() != addon.id());
@@ -188,7 +188,7 @@ impl Shell {
             .iter()
             .enumerate()
             .filter(|(_, addon)| {
-                addon.place() == crate::AddonPlace::Window && !crate::AddonCx::is_start_panel(&***addon)
+                addon.place() == sue_addon::AddonPlace::Window && !sue_addon::is_start_panel(&***addon)
             })
             .nth(usize::from(slot))
             .map(|(index, _)| index)
@@ -200,10 +200,10 @@ impl Shell {
             .addons
             .iter()
             .filter(|addon| {
-                addon.place() == crate::AddonPlace::Window && !crate::AddonCx::is_start_panel(&***addon)
+                addon.place() == sue_addon::AddonPlace::Window && !sue_addon::is_start_panel(&***addon)
             })
             .count()
-            .min(crate::addon::MAX_WINDOWS)
+            .min(sue_addon::MAX_WINDOWS)
     }
 
     /// What `panel`'s tab shows.
@@ -212,7 +212,7 @@ impl Shell {
             HubPanel::Window(slot) => match self.window_addon(slot) {
                 Some(index) => TabFace {
                     name: self.hub.addons[index].title(),
-                    icon: Some(self.hub.addons[index].icon()),
+                    icon: Some(self.hub.addons[index].icon().unwrap_or(Icon::Plus)),
                     keys: String::new(),
                 },
                 None => TabFace::default(),
@@ -230,18 +230,18 @@ impl Shell {
         theme: &Theme,
         acts: &mut Vec<HubAct>,
     ) {
-        let mut cx = crate::AddonCx::new(theme);
+        let mut cx = sue_addon::AddonCx::<super::HubHost>::new(theme);
         self.hub.addons[index].ui(ui, &mut cx);
-        let (requests, buttons) = cx.take();
-        acts.extend(requests.into_iter().map(HubAct::request));
-        for (kind, response) in buttons {
+        let asked = cx.take();
+        acts.extend(asked.requests.into_iter().map(HubAct::request));
+        for (kind, response) in asked.buttons {
             match kind {
-                crate::ShellButton::New => {
+                sue_addon::ShellButton::New => {
                     self.hub.buttons.push((super::HubButton::New, response.rect));
                     self.hub.walk.push(response.clone());
                     self.new_menu_ui(ui, &response, io, theme, acts);
                 }
-                crate::ShellButton::Open => {
+                sue_addon::ShellButton::Open => {
                     self.hub.buttons.push((super::HubButton::Open, response.rect));
                     self.hub.walk.push(response);
                 }

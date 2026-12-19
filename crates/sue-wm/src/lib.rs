@@ -26,7 +26,6 @@ macro_rules! tr {
     ($($arg:tt)*) => { sue_lang::tr!("wm", $($arg)*) };
 }
 
-mod addon;
 mod applet;
 pub mod brand;
 mod catalog;
@@ -63,9 +62,6 @@ pub mod widgets;
 mod work;
 mod world;
 
-pub use addon::{
-    AddonCx, AddonPlace, HubAddon, MAX_WINDOWS, START_ID, ShellButton, register as register_hub_addon,
-};
 pub use applet::HubPlace;
 pub use applet::{
     AppletContext, AppletError, AppletId, AppletManifest, AppletRole, FilePick, FileTemplate,
@@ -100,8 +96,8 @@ pub use palette::{Palette, PaletteOutcome, fuzzy_score};
 pub use scheduler::{Damage, FrameScheduler, FrameTicket, RenderDemand};
 pub use shell::view_key;
 pub use shell::{
-    HUB_HOME, HUB_LAYOUT_KEY, HUB_ORDER_KEY, HubButton, HubRow, INTERFACE_KEY, PHONE_FRAME_KEY, PIN_KEY, Shell, WALLPAPER_KEY,
-    ShellIo, pinned, profile_label,
+    HUB_HOME, HUB_LAYOUT_KEY, HUB_ORDER_KEY, HubButton, HubHost, HubRow, INTERFACE_KEY, PHONE_FRAME_KEY, PIN_KEY,
+    Shell, ShellIo, WALLPAPER_KEY, pinned, profile_label,
 };
 pub use spring::{SpringDamper, SpringMode, SpringParams};
 pub use text::{ArenaText, TYPING_PAUSE, Typing};

@@ -6,10 +6,11 @@ list to edit, no loader and no second program.
 
 Sue's own add-ons (the Start panel with Welcome, New and Open, and its
 banner and profile picture from `~/.config/sue/assets/`) are the
-`crates/sue-addon` crate; `welcome.rs` here registers them. To change the
-Start panel, edit `crates/sue-addon/src/welcome.rs`.
+`welcome.rs` in this folder. To change the Start panel, edit that file.
+The interface (the trait, the context, the registry) is the `crates/sue-addon`
+crate; an add-on is `impl sue_addon::HubAddon<sue_wm::HubHost>`.
 
-An add-on implements `sue_wm::HubAddon` and is one of two kinds:
+An add-on implements `sue_addon::HubAddon<sue_wm::HubHost>` and is one of two kinds:
 
 - `AddonPlace::Start`: it draws in the Start panel, after Welcome, New and
   Open (a row of your own buttons).
@@ -27,11 +28,12 @@ In `ui` use `cx.theme` for colors and sizes, and ask Sue for things with
 Save as `bins/sue/addons/my_things.rs`:
 
 ```rust
-use sue_wm::{AddonCx, AddonPlace, HubAddon, register_hub_addon};
+use sue_addon::{AddonCx, AddonPlace, HubAddon};
+use sue_wm::HubHost;
 
 struct Shortcut;
 
-impl HubAddon for Shortcut {
+impl HubAddon<HubHost> for Shortcut {
     fn id(&self) -> &str {
         "my-shortcut"
     }
@@ -41,7 +43,7 @@ impl HubAddon for Shortcut {
     fn place(&self) -> AddonPlace {
         AddonPlace::Start
     }
-    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut AddonCx<'_>) {
+    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut AddonCx<'_, HubHost>) {
         if ui.button("Open recent").clicked() {
             cx.command("file.open");
         }
@@ -52,21 +54,21 @@ struct Notes {
     text: String,
 }
 
-impl HubAddon for Notes {
+impl HubAddon<HubHost> for Notes {
     fn id(&self) -> &str {
         "my-notes"
     }
     fn title(&self) -> String {
         "Notes".to_owned()
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _cx: &mut AddonCx<'_>) {
+    fn ui(&mut self, ui: &mut egui::Ui, _cx: &mut AddonCx<'_, HubHost>) {
         ui.text_edit_multiline(&mut self.text);
     }
 }
 
 pub fn register() {
-    register_hub_addon(Box::new(Shortcut));
-    register_hub_addon(Box::new(Notes { text: String::new() }));
+    sue_addon::register::<HubHost>(Box::new(Shortcut));
+    sue_addon::register::<HubHost>(Box::new(Notes { text: String::new() }));
 }
 ```
 

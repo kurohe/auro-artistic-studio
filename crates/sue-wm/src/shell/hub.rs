@@ -44,6 +44,20 @@ pub const HUB_ORDER_KEY: &str = "display.hub_order";
 
 pub use board::HUB_LAYOUT_KEY;
 
+/// What Home's add-ons (`sue-addon`) are written against: this window's
+/// theme, requests and icons. An add-on is `impl HubAddon<HubHost>`.
+pub struct HubHost;
+
+impl sue_addon::Host for HubHost {
+    type Theme = Theme;
+    type Request = ShellRequest;
+    type Icon = Icon;
+
+    fn command(name: &str) -> ShellRequest {
+        ShellRequest::Command(name.to_owned())
+    }
+}
+
 /// What a card or a row of the Hub's Files place does when clicked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HubRow {
@@ -139,7 +153,7 @@ pub(super) struct HubState {
     wheel: f32,
     wheel_spent: bool,
     /// Add-ons taken from the registry: Start ones first, then windows.
-    addons: Vec<Box<dyn crate::HubAddon>>,
+    addons: Vec<Box<dyn sue_addon::HubAddon<HubHost>>>,
 }
 
 impl Default for HubState {
