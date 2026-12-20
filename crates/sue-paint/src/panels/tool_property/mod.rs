@@ -758,6 +758,12 @@ impl SuePaint {
         let sub = self.toolbox.current_mut();
         match tool {
             tool if tool.paints() => {
+                // The Pixtor's Simplify comes first: its brush rows below
+                // are as many as any brush's, and it is the setting that
+                // sets the Pixtor apart.
+                if tool == Tool::Pixtor {
+                    self.pixtor_simplify_rows(ui, rows);
+                }
                 // Vector magnet is a correction of the line: in Sub Tool
                 // Detail it shows with Correction, with its eye.
                 if matches!(tool, Tool::Pen | Tool::Pencil | Tool::Brush | Tool::Figure) {
@@ -807,6 +813,21 @@ impl SuePaint {
     /// The gradient layer Tool Property edits instead of the sub tool:
     /// the current layer, when it is one and the Gradient tool (but for
     /// Contour line fill) or the Object tool is on.
+
+    fn pixtor_simplify_rows(&mut self, ui: &mut Ui, rows: &mut Rows<'_>) {
+        let sub = self.toolbox.current_mut();
+        rows.slider(
+            ui,
+            "pixtor-simplify",
+            Category::Correction,
+            &tr!("simplify"),
+            &mut sub.amount,
+            0.0..=500.0,
+            &tr!("px"),
+            false,
+        );
+    }
+
     pub(crate) fn edited_gradient_layer(
         &self,
         arena: &sue_core::Arena,

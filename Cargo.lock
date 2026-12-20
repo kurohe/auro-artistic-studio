@@ -3389,6 +3389,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sue-draw"
+version = "0.0.9991"
+
+[[package]]
 name = "sue-io"
 version = "0.0.9991"
 dependencies = [
@@ -3446,6 +3450,7 @@ dependencies = [
  "egui",
  "sue-brush",
  "sue-core",
+ "sue-draw",
  "sue-io",
  "sue-lang",
  "sue-model",

@@ -127,11 +127,14 @@ pub enum Tool {
     CorrectLine,
     /// Selects and edits objects.
     Operation,
+    /// Pixtors: ghost pixels while the pen is down, a vector-like fitted
+    /// line under them (`sue-draw`).
+    Pixtor,
 }
 
 impl Tool {
     /// The palette, top to bottom.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Zoom,
         Self::Hand,
         Self::Operation,
@@ -154,6 +157,7 @@ impl Tool {
         Self::Text,
         Self::Balloon,
         Self::CorrectLine,
+        Self::Pixtor,
     ];
 
     /// Its stable name in saved data (tool layouts): never translated,
@@ -183,6 +187,7 @@ impl Tool {
             Self::Ruler => "ruler",
             Self::CorrectLine => "correct_line",
             Self::Operation => "operation",
+            Self::Pixtor => "pixtor",
         }
     }
 
@@ -219,6 +224,7 @@ impl Tool {
             Self::Ruler => "Ruler",
             Self::CorrectLine => "Correct Line",
             Self::Operation => "Operation",
+            Self::Pixtor => "Pixtor",
         }
     }
 
@@ -248,6 +254,7 @@ impl Tool {
             Self::Ruler => tr!("ruler"),
             Self::CorrectLine => tr!("correct-line"),
             Self::Operation => tr!("operation"),
+            Self::Pixtor => tr!("pixtor"),
         }
     }
 
@@ -271,6 +278,8 @@ impl Tool {
             Self::Blend => Some('J'),
             Self::Frame | Self::Ruler => Some('U'),
             Self::CorrectLine => Some('Y'),
+            // No key of its own.
+            Self::Pixtor => None,
         }
     }
 
@@ -292,6 +301,7 @@ impl Tool {
                 | Self::Eraser
                 | Self::Figure
                 | Self::Decoration
+                | Self::Pixtor
         )
     }
 
@@ -486,6 +496,17 @@ impl Tool {
                     ),
                 ]
             }
+            // One sub tool: a hard, pressure-sized round tip, drawn by the
+            // `sue-draw` engine (`canvas/draw.rs`).
+            Self::Pixtor => vec![SubTool::new(
+                self,
+                "Pixtor",
+                0,
+                tip(2.0, |t| {
+                    t.hardness = 1.0;
+                    t.size_by.pressure = true;
+                }),
+            )],
             // Clip Studio Paint's Correct line group, then Remove dust.
             Self::CorrectLine => {
                 let brush = |size: f32| {

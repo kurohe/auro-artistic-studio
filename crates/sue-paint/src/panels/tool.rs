@@ -89,6 +89,7 @@ fn kind_wm_icon(kind: Tool) -> WmIcon {
         Tool::Ruler => WmIcon::ToolRuler,
         Tool::CorrectLine => WmIcon::ToolCorrectLine,
         Tool::Operation => WmIcon::ToolOperation,
+        Tool::Pixtor => WmIcon::ToolPixtor,
     }
 }
 

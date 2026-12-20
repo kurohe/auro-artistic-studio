@@ -198,3 +198,6 @@ group	Remove dust
 sub	correct_line	Remove dust
 sub	correct_line	Fill leftover
 sub	correct_line	Select garbage
+tool	Pixtor	pixtor	-
+group	Pixtor
+sub	pixtor	Pixtor

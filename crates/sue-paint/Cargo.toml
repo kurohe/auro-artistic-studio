@@ -13,6 +13,7 @@ autotests = false
 egui.workspace = true
 sue-brush.workspace = true
 sue-core.workspace = true
+sue-draw = { path = "../sue-draw" }
 sue-lang.workspace = true
 sue-io.workspace = true
 sue-model.workspace = true

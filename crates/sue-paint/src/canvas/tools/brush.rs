@@ -84,6 +84,27 @@ impl SuePaint {
         self.engine_press(pos, &sub, modifiers, viewport, size, cx);
     }
 
+    /// The Pixtor tool pressed: the stroke goes to `sue-draw`
+    /// (`canvas/draw.rs`); what that does not take (the transparent color,
+    /// vector layers, locked transparent pixels, a selection) goes to the
+    /// brush engine.
+    pub(super) fn pixtor_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
+        let Press {
+            pos,
+            modifiers,
+            viewport,
+            size,
+            ..
+        } = *press;
+        if self.refuse_keyframed(cx, true) {
+            return;
+        }
+        if self.draw_press(pos, &sub, viewport, size, cx) {
+            return;
+        }
+        self.engine_press(pos, &sub, modifiers, viewport, size, cx);
+    }
+
     /// Smart Shape: while a stroke's pen rests in one place long enough,
     /// the stroke becomes the clean shape it was meant to be.
     pub(in crate::canvas) fn smart_shape(

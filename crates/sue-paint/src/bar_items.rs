@@ -358,6 +358,7 @@ pub(crate) const fn tool_icon_name(tool: Tool) -> &'static str {
         Tool::Text => "tool-text",
         Tool::Balloon => "tool-balloon",
         Tool::CorrectLine => "tool-correct-line",
+        Tool::Pixtor => "tool-pixtor",
     }
 }
 

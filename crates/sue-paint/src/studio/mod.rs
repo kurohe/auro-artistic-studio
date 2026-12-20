@@ -175,6 +175,8 @@ pub(crate) struct Shaping {
 pub(crate) enum Gesture {
     /// A brush stroke, on the brush engine (`canvas/engine.rs`).
     Engine(Box<crate::canvas::engine::EngineStroke>),
+    /// A stroke of the Pixtor tool, on `sue-draw` (`canvas/draw.rs`).
+    Draw(Box<crate::canvas::draw::DrawStroke>),
     /// The eraser on a vector layer: its pixels and lines from before, the
     /// lines now, and where the eraser last was (layer pixels).
     VectorErase {
@@ -792,6 +794,9 @@ pub struct SuePaint {
     /// pressure curve) while it is down: a stroke drawn from the
     /// pointer's events alone takes it.
     pub(crate) pressure: Option<f32>,
+    /// The Pixtor strokes, kept as vectors and drawn by the canvas at the
+    /// screen's resolution (`canvas/draw.rs`).
+    pub(crate) pixtor: Vec<crate::canvas::draw::PixtorStroke>,
     /// The pen pressure curve every tool uses (Pen Pressure Settings).
     pub(crate) pen_curve: sue_model::Response,
     /// The hint about fitting pen pressure was given (once a run).
@@ -1078,6 +1083,7 @@ impl Default for SuePaint {
             layer_drag: None,
             looping: true,
             pressure: None,
+            pixtor: Vec::new(),
             pen_curve: crate::dialogs::DEFAULT_PEN_PRESSURE
                 .parse()
                 .unwrap_or_default(),

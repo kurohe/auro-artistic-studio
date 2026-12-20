@@ -1,0 +1,17 @@
+[package]
+name = "sue-draw"
+description = "Sue's ghost-stroke drawing: strokes that are pixels while the pen is down and become editable fitted lines afterward. Standard library only, no interface, no platform code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+license-file.workspace = true
+
+# The crate stands on the standard library and on nothing else, so a stroke
+# is fitted, rendered and edited in a test without a window
+# (tests/manifest.rs). It never depends on a Sue crate.
+[dependencies]
+
+[lints]
+workspace = true

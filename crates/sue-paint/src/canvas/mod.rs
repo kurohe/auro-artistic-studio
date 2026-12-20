@@ -23,6 +23,7 @@ use view::{SCROLLBAR, scrollbar};
 
 pub(crate) use window::Chrome;
 
+pub(crate) mod draw;
 pub(crate) mod engine;
 mod fill;
 mod input;

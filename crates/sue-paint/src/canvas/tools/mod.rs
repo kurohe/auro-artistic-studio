@@ -118,6 +118,7 @@ impl SuePaint {
             Tool::MoveLayer => self.move_press(&press, &sub, cx),
             Tool::Operation => self.operation_press(&press, &sub, cx),
             Tool::CorrectLine => self.correct_press(&press, sub, cx),
+            Tool::Pixtor => self.pixtor_press(&press, sub, cx),
         }
     }
 
@@ -134,6 +135,7 @@ impl SuePaint {
             None => {}
             Some(Gesture::Pick { mode }) => self.pick(pos, mode, viewport, size, cx),
             Some(Gesture::Engine(_)) => self.engine_drag(pos, viewport, size),
+            Some(Gesture::Draw(_)) => self.draw_drag(pos, viewport, size),
             Some(Gesture::Blend { .. }) => self.blend_drag(pos, viewport, size, cx),
             Some(Gesture::VectorErase { .. }) => self.vector_erase_drag(pos, viewport, size, cx),
             Some(Gesture::MoveLines { .. }) => self.move_lines_drag(pos, viewport, size, cx),
@@ -233,6 +235,7 @@ impl SuePaint {
                 Tool::Zoom => self.zoom_area(from, to, &sub, viewport, size),
                 _ => {}
             },
+            Gesture::Draw(stroke) => self.draw_release(*stroke),
             gesture @ Gesture::VectorErase { .. } => self.vector_erase_release(gesture, cx),
             gesture @ Gesture::Correct { .. } => self.correct_release(gesture, cx),
             gesture @ Gesture::MoveLines { .. } => self.move_lines_release(gesture, cx),

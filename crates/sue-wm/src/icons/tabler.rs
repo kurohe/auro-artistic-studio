@@ -268,6 +268,7 @@ fn source(icon: Icon, style: IconStyle) -> &'static str {
         (Icon::ToolOperation, IconStyle::Line) => include_str!("../../assets/tabler/tool-operation.svg"),
         (Icon::ToolPen, IconStyle::Line) => include_str!("../../assets/tabler/tool-pen.svg"),
         (Icon::ToolPencil, IconStyle::Line) => include_str!("../../assets/tabler/tool-pencil.svg"),
+        (Icon::ToolPixtor, IconStyle::Line) => include_str!("../../assets/tabler/tool-pixtor.svg"),
         (Icon::ToolRazor, IconStyle::Line) => include_str!("../../assets/tabler/tool-razor.svg"),
         (Icon::ToolRipple, IconStyle::Line) => include_str!("../../assets/tabler/tool-ripple.svg"),
         (Icon::ToolRoll, IconStyle::Line) => include_str!("../../assets/tabler/tool-roll.svg"),
