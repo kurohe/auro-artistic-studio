@@ -158,7 +158,25 @@ impl Fitter {
         }
         let (u_in, l_in) = unit(self.line.knots[k].pos - self.line.knots[k - 1].pos);
         let (u_out, l_out) = unit(self.line.knots[k + 1].pos - self.line.knots[k].pos);
-        self.line.knots[k].corner = l_in > 0.0 && l_out > 0.0 && u_in.dot(u_out) < self.s.corner_cos;
+        // No corner flag: handles stay on one line through every knot. At
+        // a sharp turn in the movement the in knob is turned to 0 and the
+        // out knob follows the outgoing chord, so the turn stays sharp.
+        // Elsewhere the knobs are automatic.
+        let sharp = l_in > 0.0 && l_out > 0.0 && u_in.dot(u_out) < self.s.corner_cos;
+        let pixel = self.s.mode == Mode::Pixel;
+        let knot = &mut self.line.knots[k];
+        knot.corner = false;
+        if sharp {
+            let mut out = u_out * (l_out / 3.0);
+            if pixel {
+                out = pixel_center(knot.pos + out) - knot.pos;
+            }
+            knot.tan_in = Some(Vec2::ZERO);
+            knot.tan_out = Some(out);
+        } else {
+            knot.tan_in = None;
+            knot.tan_out = None;
+        }
     }
 
     fn bounds_from(&self, first_seg: usize) -> IRect {

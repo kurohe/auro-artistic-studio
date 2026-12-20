@@ -794,9 +794,6 @@ pub struct SuePaint {
     /// pressure curve) while it is down: a stroke drawn from the
     /// pointer's events alone takes it.
     pub(crate) pressure: Option<f32>,
-    /// The Pixtor strokes, kept as vectors and drawn by the canvas at the
-    /// screen's resolution (`canvas/draw.rs`).
-    pub(crate) pixtor: Vec<crate::canvas::draw::PixtorStroke>,
     /// The pen pressure curve every tool uses (Pen Pressure Settings).
     pub(crate) pen_curve: sue_model::Response,
     /// The hint about fitting pen pressure was given (once a run).
@@ -1083,7 +1080,6 @@ impl Default for SuePaint {
             layer_drag: None,
             looping: true,
             pressure: None,
-            pixtor: Vec::new(),
             pen_curve: crate::dialogs::DEFAULT_PEN_PRESSURE
                 .parse()
                 .unwrap_or_default(),

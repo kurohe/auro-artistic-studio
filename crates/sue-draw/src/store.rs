@@ -78,7 +78,8 @@ impl FittedLine {
                 _ => return bad("bad corner flag"),
             };
             let mut k = Knot::new(Vec2::new(x, y), r);
-            k.corner = corner;
+            let _ = corner; // corners are no longer allowed
+            k.corner = false;
             while let Some(name) = w.next() {
                 let (Some(tx), Some(ty)) = (w.next().and_then(num), w.next().and_then(num)) else {
                     return bad("bad tangent");

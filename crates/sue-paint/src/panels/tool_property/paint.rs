@@ -34,47 +34,8 @@ pub(super) fn paint_properties(
         );
         shape::erase_rows(ui, rows, sub);
     }
+    brush_size_row(ui, rows, &mut sub.tip);
     let tip = &mut sub.tip;
-    let (mut screen_size, mut at_least_one) = (tip.screen_size, tip.at_least_one);
-    dynamic_row(
-        ui,
-        rows,
-        "brush-size",
-        Category::BrushSize,
-        &tr!("brush-size"),
-        &mut tip.size,
-        0.5..=1000.0,
-        &tr!("px"),
-        true,
-        &mut tip.size_by,
-        |ui, theme| {
-            ui.separator();
-            for (id, label, hint, value) in [
-                (
-                    "screen-size",
-                    tr!("specify-by-size-on-screen"),
-                    tr!("brush-looks-same-size-any-zoom"),
-                    &mut screen_size,
-                ),
-                (
-                    "at-least-one",
-                    tr!("at-least-1-pixel"),
-                    tr!("light-pressure-never-thins-line-below"),
-                    &mut at_least_one,
-                ),
-            ] {
-                if sue_wm::ui::checkbox(("sue-paint-size-option", id), &label, *value)
-                    .show(ui, theme)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    *value = !*value;
-                }
-            }
-        },
-    );
-    tip.screen_size = screen_size;
-    tip.at_least_one = at_least_one;
     let mut opacity = tip.opacity * 100.0;
     if dynamic_row(
         ui,
@@ -182,6 +143,57 @@ pub(super) fn paint_properties(
         rows.hint(ui, &tr!("drag-canvas-draw-shape"));
     }
     command
+}
+
+/// The Pixtor's settings: its brush size, and what sizes it. The rest of a
+/// brush's rows (tip, ink, correction, stroke) do nothing for a stroke that
+/// `sue-draw` fits and writes as plain pixels.
+pub(super) fn pixtor_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTool) {
+    brush_size_row(ui, rows, &mut sub.tip);
+}
+
+/// Brush size, its pressure dynamics, and the size options.
+fn brush_size_row(ui: &mut Ui, rows: &mut Rows<'_>, tip: &mut Tip) {
+    let (mut screen_size, mut at_least_one) = (tip.screen_size, tip.at_least_one);
+    dynamic_row(
+        ui,
+        rows,
+        "brush-size",
+        Category::BrushSize,
+        &tr!("brush-size"),
+        &mut tip.size,
+        0.5..=1000.0,
+        &tr!("px"),
+        true,
+        &mut tip.size_by,
+        |ui, theme| {
+            ui.separator();
+            for (id, label, hint, value) in [
+                (
+                    "screen-size",
+                    tr!("specify-by-size-on-screen"),
+                    tr!("brush-looks-same-size-any-zoom"),
+                    &mut screen_size,
+                ),
+                (
+                    "at-least-one",
+                    tr!("at-least-1-pixel"),
+                    tr!("light-pressure-never-thins-line-below"),
+                    &mut at_least_one,
+                ),
+            ] {
+                if sue_wm::ui::checkbox(("sue-paint-size-option", id), &label, *value)
+                    .show(ui, theme)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    *value = !*value;
+                }
+            }
+        },
+    );
+    tip.screen_size = screen_size;
+    tip.at_least_one = at_least_one;
 }
 
 /// The brush tip: its shape and how it turns and scatters, spacing, build

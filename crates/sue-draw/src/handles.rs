@@ -111,6 +111,7 @@ impl FittedLine {
                 }
             }
             HandleKind::TanOut | HandleKind::TanIn => {
+                let (a_in, a_out) = self.offsets(i);
                 let k = &mut self.knots[i];
                 let off = snap.point(to) - k.pos;
                 let outward = id.kind == HandleKind::TanOut;
@@ -119,14 +120,22 @@ impl FittedLine {
                 } else {
                     k.tan_in = Some(off);
                 }
-                if !k.corner {
-                    // Moved together: the other knob mirrors it.
-                    let m = -off;
-                    if outward {
-                        k.tan_in = Some(m);
-                    } else {
-                        k.tan_out = Some(m);
-                    }
+                // The knobs never make an angle: the other one swings to
+                // the opposite side of the knot and keeps its own length.
+                // A knob dragged onto the knot (length 0) is kept there, so
+                // a sharp turn is still possible: the other knob then
+                // stays as it was.
+                let other = if outward { k.tan_in.unwrap_or(a_in) } else { k.tan_out.unwrap_or(a_out) };
+                let dir = unit(off).0;
+                let m = if dir != Vec2::ZERO {
+                    snap.point(k.pos - dir * other.len()) - k.pos
+                } else {
+                    other
+                };
+                if outward {
+                    k.tan_in = Some(m);
+                } else {
+                    k.tan_out = Some(m);
                 }
             }
             HandleKind::Radius => {
@@ -137,9 +146,10 @@ impl FittedLine {
         self.dirty(first, last, before)
     }
 
-    /// Makes a knot a corner (its tangent knobs move independently) or
-    /// smooth again (they are mirrored from the outgoing one).
-    pub fn set_corner(&mut self, i: usize, corner: bool) -> IRect {
+    /// Corners are not allowed: the knob handles of a knot always lie on
+    /// one line. Asking for a corner makes the knot smooth (the in knob is
+    /// put opposite the out knob), and asking for smooth does the same.
+    pub fn set_corner(&mut self, i: usize, _corner: bool) -> IRect {
         if i >= self.knots.len() {
             return IRect::EMPTY;
         }
@@ -147,11 +157,11 @@ impl FittedLine {
         let before = self.range_bounds(first, last);
         let (_, o_out) = self.offsets(i);
         let k = &mut self.knots[i];
-        k.corner = corner;
-        if !corner && (k.tan_in.is_some() || k.tan_out.is_some()) {
+        k.corner = false;
+        if k.tan_in.is_some() || k.tan_out.is_some() {
             let o = k.tan_out.unwrap_or(o_out);
             k.tan_out = Some(o);
-            k.tan_in = Some(-o);
+            k.tan_in = Some(-unit(o).0 * k.tan_in.map_or(o.len(), |v| v.len()));
         }
         self.dirty(first, last, before)
     }

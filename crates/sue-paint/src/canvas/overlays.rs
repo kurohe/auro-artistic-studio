@@ -44,14 +44,10 @@ impl SuePaint {
         };
         let view = doc.view;
         let screen = |p: [f32; 2]| view.to_screen(viewport, size, pos2(p[0], p[1]));
-        // The Pixtor strokes: vectors, drawn at the screen's resolution
-        // rather than into the layers' pixels.
-        for stroke in self.pixtor.iter().filter(|s| s.picture == doc.picture) {
-            super::draw::paint_stroke(&painter, &stroke.line, stroke.offset, stroke.color, view.zoom, &screen);
-        }
+        // The Pixtor stroke under way: the vector through a pixel filter,
+        // nothing written before the pen lifts.
         if let Some(Gesture::Draw(stroke)) = &self.gesture {
-            let (line, offset, color) = stroke.line();
-            super::draw::paint_stroke(&painter, line, offset, color, view.zoom, &screen);
+            stroke.paint_preview(&painter, &screen);
         }
         // Grids.
         let visible = {
@@ -466,24 +462,6 @@ impl SuePaint {
         }
         // The brush outline under the pointer.
         let tool = self.toolbox.tool();
-        // The Pixtor's vectors: the line being drawn, else the last one.
-        if tool == Tool::Pixtor {
-            let live = match &self.gesture {
-                Some(Gesture::Draw(stroke)) => {
-                    let (line, offset, _) = stroke.line();
-                    Some((line, offset))
-                }
-                _ => None,
-            };
-            let kept = self
-                .pixtor
-                .iter()
-                .rfind(|s| s.picture == doc.picture)
-                .map(|s| (&s.line, s.offset));
-            if let Some((line, offset)) = live.or(kept) {
-                super::draw::paint_vector(&painter, line, offset, &screen, theme);
-            }
-        }
         let mode = self.toolbox.current().mode;
         if tool == Tool::CorrectLine
             && let Some(layer) = doc.layer

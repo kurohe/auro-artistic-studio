@@ -235,7 +235,7 @@ impl SuePaint {
                 Tool::Zoom => self.zoom_area(from, to, &sub, viewport, size),
                 _ => {}
             },
-            Gesture::Draw(stroke) => self.draw_release(*stroke),
+            Gesture::Draw(stroke) => self.draw_release(*stroke, cx),
             gesture @ Gesture::VectorErase { .. } => self.vector_erase_release(gesture, cx),
             gesture @ Gesture::Correct { .. } => self.correct_release(gesture, cx),
             gesture @ Gesture::MoveLines { .. } => self.move_lines_release(gesture, cx),
