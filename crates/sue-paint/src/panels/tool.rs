@@ -139,6 +139,25 @@ fn landing(buttons: &[(usize, Rect)], pointer: Pos2, horizontal: bool) -> Option
     Some((nearest.0 + usize::from(after), false))
 }
 
+/// The transparent color's pill, in radii of the color circles: its left
+/// edge in from the main circle's, its top below the sub circle, its width.
+const PILL_INSET: f32 = 0.85;
+const PILL_DROP: f32 = 3.2;
+const PILL_WIDTH: f32 = 2.7;
+
+/// How far the main color covers the sub color below it in the stacked
+/// pile, in radii (the older overlapping layout covered one radius).
+const STACK_OVERLAP: f32 = 0.5;
+
+/// How tall the stacked color pile is at full size: the swap arrow, the
+/// main and sub colors (overlapping) and the transparent pill, with a gap
+/// between each.
+fn color_stack_height(theme: &Theme) -> f32 {
+    let side = theme.space(Space::S5) + theme.space(Space::S1);
+    let radius = theme.space(Space::S5);
+    2.0 * side + (4.0 - STACK_OVERLAP) * radius + 2.0 * theme.space(Space::S1)
+}
+
 impl SuePaint {
     /// Clip Studio Paint's tool palette: a button for each entry of the
     /// toolbox in its order (lit while it is out; a click takes it out),
@@ -161,6 +180,12 @@ impl SuePaint {
         // bottom), in one column, or in several once people widen the
         // palette's column, as Clip Studio Paint's tool palette does.
         let horizontal = strip.width() > strip.height() * 1.3;
+        // `draw_palette` lays a palette out in a room of at least 96 points
+        // and clips it to the window, so a narrow window gets a `strip`
+        // wider than what shows. Lanes and centering follow what shows,
+        // or a second lane sits half cut off beside the first.
+        let visible = strip.intersect(ui.clip_rect());
+        let visible = if visible.is_positive() { visible } else { strip };
         let show_colors = cx
             .rice()
             .get_bool(crate::panels::TOOL_COLOR_ICON)
@@ -170,7 +195,7 @@ impl SuePaint {
                 strip.width() >= theme.space(Space::S9) * 5.5
                     && strip.height() >= theme.space(Space::S8) * 2.0
             } else {
-                strip.height() >= theme.space(Space::S9) * 5.0
+                strip.height() >= (theme.space(Space::S9) * 5.0).max(color_stack_height(theme) * 2.5)
             };
         let cell = Density::Compact.icon_button() + theme.space(Space::S1) * 3.0;
         let gap = theme.space(Space::S1);
@@ -194,15 +219,22 @@ impl SuePaint {
             }
         } else {
             let colors_room = if colors {
-                theme.space(Space::S9) * 2.4
+                color_stack_height(theme) + theme.space(Space::S3) * 2.0
             } else {
                 theme.space(Space::S4)
             };
             let top = strip.top() + theme.space(Space::S3);
             let bottom = strip.bottom() - colors_room;
-            let columns = ((strip.width() - theme.space(Space::S4)) / (cell + gap))
-                .floor()
-                .max(1.0) as usize;
+            // One lane until the column is wide enough for a second
+            // full button beside the first; only then several lanes.
+            let fits_two = visible.width() >= 2.0 * (cell + gap) + theme.space(Space::S4);
+            let columns = if fits_two {
+                ((visible.width() - theme.space(Space::S4)) / (cell + gap))
+                    .floor()
+                    .max(1.0) as usize
+            } else {
+                1
+            };
             // One column shrinks its buttons a little before any is cut
             // off; several keep them square.
             let step = if columns == 1 {
@@ -210,8 +242,8 @@ impl SuePaint {
             } else {
                 cell + gap
             };
-            let width = cell.min(strip.width() - theme.space(Space::S2));
-            let left = strip.center().x - (columns as f32 * (width + gap) - gap) / 2.0;
+            let width = cell.min(visible.width() - theme.space(Space::S2)).max(1.0);
+            let left = visible.center().x - (columns as f32 * (width + gap) - gap) / 2.0;
             for index in 0..count {
                 let (row, column) = (index / columns, index % columns);
                 let y = top + row as f32 * step;
@@ -321,15 +353,16 @@ impl SuePaint {
                     strip.right() - theme.space(Space::S9) * 1.25,
                     strip.center().y - theme.space(Space::S5),
                 ),
+                visible,
+                false,
                 theme,
             );
         } else if colors {
             self.color_circles(
                 ui,
-                pos2(
-                    strip.center().x - theme.space(Space::S3),
-                    strip.bottom() - theme.space(Space::S9) * 1.7,
-                ),
+                pos2(visible.center().x, strip.bottom() - theme.space(Space::S2)),
+                visible,
+                true,
                 theme,
             );
         }
@@ -435,10 +468,78 @@ impl SuePaint {
     /// main one at `main_at` and the sub behind it, the swap arrow, and the
     /// transparent color as a checkered pill below. A click opens Color Settings
     /// on that color; the swap arrow is how brushes change colors.
-    pub(super) fn color_circles(&mut self, ui: &mut Ui, main_at: Pos2, theme: &Theme) {
-        let radius = theme.space(Space::S5);
-        let diameter = theme.space(Space::S7);
-        let sub_at = main_at + egui::Vec2::splat(radius);
+    pub(super) fn color_circles(
+        &mut self,
+        ui: &mut Ui,
+        main_at: Pos2,
+        fit: Rect,
+        stacked: bool,
+        theme: &Theme,
+    ) {
+        let margin = theme.space(Space::S1);
+        let radius_full = theme.space(Space::S5);
+        let diameter_full = theme.space(Space::S7);
+        let swap_full = theme.space(Space::S5) + theme.space(Space::S1);
+        let (main_at, sub_at, swap, clear, radius, diameter) = if stacked {
+            // Like books on a shelf: the swap arrow, the main color, the
+            // sub color and the transparent pill, one over the next, each
+            // as wide as a circle and centered in `fit` (the part of the
+            // palette that shows); the main color slightly covers the sub
+            // one under it. `main_at.y` is the bottom of the pile.
+            let room = (fit.width() - 2.0 * margin).max(1.0);
+            let scale = (room / (2.0 * radius_full)).clamp(0.5, 1.0);
+            let (radius, diameter, side) = (
+                radius_full * scale,
+                diameter_full * scale,
+                swap_full * scale,
+            );
+            let x = fit.center().x;
+            let clear =
+                Rect::from_min_size(pos2(x - radius, main_at.y - side), vec2(2.0 * radius, side));
+            let sub_at = pos2(x, clear.top() - margin - radius);
+            let main_at = pos2(x, sub_at.y - (2.0 - STACK_OVERLAP) * radius);
+            let swap = Rect::from_center_size(
+                pos2(x, main_at.y - radius - margin - side / 2.0),
+                egui::Vec2::splat(side),
+            );
+            (main_at, sub_at, swap, clear, radius, diameter)
+        } else {
+            // Overlapping circles; the whole cluster must lie inside `fit`:
+            // it shrinks, down to half, then slides, rather than be clipped.
+            let span = |radius: f32, diameter: f32, side: f32| -> (f32, f32) {
+                let left = (-diameter / 2.0).min(-radius * PILL_INSET);
+                let right = (radius * (PILL_WIDTH - PILL_INSET))
+                    .max(radius + diameter / 2.0)
+                    .max(radius + theme.space(Space::S1) / 2.0 + side);
+                (left, right)
+            };
+            let (left_full, right_full) = span(radius_full, diameter_full, swap_full);
+            let room = (fit.width() - 2.0 * margin).max(1.0);
+            let scale = (room / (right_full - left_full)).clamp(0.5, 1.0);
+            let (radius, diameter, side) = (
+                radius_full * scale,
+                diameter_full * scale,
+                swap_full * scale,
+            );
+            let (left, right) = span(radius, diameter, side);
+            let (low, high) = (fit.left() + margin - left, fit.right() - margin - right);
+            let main_at = pos2(
+                if low <= high { main_at.x.clamp(low, high) } else { low },
+                main_at.y,
+            );
+            let swap = Rect::from_min_size(
+                pos2(
+                    main_at.x + radius + theme.space(Space::S1) / 2.0,
+                    main_at.y - radius - side * 0.85,
+                ),
+                egui::Vec2::splat(side),
+            );
+            let clear = Rect::from_min_size(
+                main_at + vec2(-radius * PILL_INSET, radius * PILL_DROP),
+                vec2(radius * PILL_WIDTH, side),
+            );
+            (main_at, main_at + egui::Vec2::splat(radius), swap, clear, radius, diameter)
+        };
         let disc = |ui: &mut Ui, at: Pos2, rgb: [u8; 3], chosen: bool, tip: &str| {
             let rect = Rect::from_center_size(at, egui::Vec2::splat(diameter));
             let response = ui.interact(
@@ -483,14 +584,6 @@ impl SuePaint {
         ) {
             self.open_color_settings(crate::dialogs::ColorTarget::Main);
         }
-        let swap_side = theme.space(Space::S5) + theme.space(Space::S1);
-        let swap = Rect::from_min_size(
-            pos2(
-                main_at.x + radius + theme.space(Space::S1) / 2.0,
-                main_at.y - radius - swap_side * 0.85,
-            ),
-            egui::Vec2::splat(swap_side),
-        );
         if sue_wm::ui::icon_button(
             ("sue-paint-color-swap", main_at.x as i32, main_at.y as i32),
             WmIcon::ColorSwap,
@@ -506,13 +599,6 @@ impl SuePaint {
         // The transparent color: a checker; brushes erase with it on.
         // Under the circles, as wide as both together: its left edge a
         // little in from the main circle's, its top below the sub circle.
-        const PILL_INSET: f32 = 0.85;
-        const PILL_DROP: f32 = 3.2;
-        const PILL_WIDTH: f32 = 2.7;
-        let clear = Rect::from_min_size(
-            main_at + vec2(-radius * PILL_INSET, radius * PILL_DROP),
-            vec2(radius * PILL_WIDTH, swap_side),
-        );
         let response = ui
             .interact(
                 clear,

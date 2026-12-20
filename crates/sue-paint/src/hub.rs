@@ -232,13 +232,19 @@ impl SuePaint {
         if !self.docs.is_empty() {
             self.studio_shown = true;
         }
-        self.sync_hub_palettes(cx);
+        // BISECT 2: SUE_NO_HUB_PALETTES=1 opens no palette panels in the Hub.
+        if std::env::var_os("SUE_NO_HUB_PALETTES").is_none() {
+            self.sync_hub_palettes(cx);
+        }
         // A canvas that came to be while the Hub hosts the studio (File,
         // New; an Open) gets its panel; one the person docked back stays
         // where it went.
+        // BISECT 1: SUE_NO_CANVAS_VIEW=1 keeps new canvases out of the Hub.
+        let no_canvas_view = std::env::var_os("SUE_NO_CANVAS_VIEW").is_some();
         let fresh: Vec<usize> = (0..self.docs.len())
             .filter(|&index| {
-                self.docs[index].window.is_none()
+                !no_canvas_view
+                    && self.docs[index].window.is_none()
                     && !self.hub_floated.contains(&self.docs[index].picture)
             })
             .collect();

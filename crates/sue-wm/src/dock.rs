@@ -68,7 +68,7 @@ pub trait DockPanel: Copy + Eq + std::fmt::Debug + 'static {
 
     /// The least width it is usable at, when people drag its column's edge.
     fn min_width(self) -> f32 {
-        self.fixed_width().map_or(170.0, |width| width.min(170.0))
+        least_width()
     }
 
     /// A palette that is nowhere until people tear it off another
@@ -80,7 +80,7 @@ pub trait DockPanel: Copy + Eq + std::fmt::Debug + 'static {
 
     /// The least height it is usable at.
     fn min_height(self) -> f32 {
-        90.0
+        least_height()
     }
 
     /// The size of its window when it floats.
@@ -450,11 +450,41 @@ pub const COLUMN_BAR: f32 = 12.0;
 /// How wide a closed side's bar is.
 pub const HANDLE: f32 = 14.0;
 
-/// The least height of the bottom row (the timeline's).
-pub const BOTTOM_LEAST: f32 = 90.0;
+/// The share of the screen that is the least any palette, row or work
+/// area can be shrunk to, each way.
+pub const LEAST_SHARE: f32 = 0.01;
+
+/// The screen's width and height in points, as f32 bits, kept by
+/// [`set_screen`] (1920 by 1080 until a layout has seen the real one).
+static SCREEN_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x44F0_0000);
+static SCREEN_H: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4438_0000);
+
+/// Tells the dock how big the screen it is laid out on is.
+pub fn set_screen(size: Vec2) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {
+        SCREEN_W.store(size.x.to_bits(), Relaxed);
+        SCREEN_H.store(size.y.to_bits(), Relaxed);
+    }
+}
+
+/// The least width of anything in the dock: 1% of the screen's width.
+#[must_use]
+pub fn least_width() -> f32 {
+    (f32::from_bits(SCREEN_W.load(std::sync::atomic::Ordering::Relaxed)) * LEAST_SHARE).max(1.0)
+}
+
+/// The least height of anything in the dock: 1% of the screen's height.
+#[must_use]
+pub fn least_height() -> f32 {
+    (f32::from_bits(SCREEN_H.load(std::sync::atomic::Ordering::Relaxed)) * LEAST_SHARE).max(1.0)
+}
+
+/// The least height of the bottom row (the timeline's): 1% of the screen.
+pub const BOTTOM_LEAST: f32 = 0.0;
 
 /// How much of the work area the bottom row always leaves above it.
-pub const BOTTOM_LEAVES: f32 = 200.0;
+pub const BOTTOM_LEAVES: f32 = 0.0;
 
 /// The height of a group's header: its tab strip, when it has more than
 /// one tab or its palette is [headed](DockPanel::headed). The height of a
@@ -463,7 +493,7 @@ pub const TAB_STRIP: f32 = crate::ui::Density::Compact.tab_strip();
 
 /// The work area never gets narrower than this while columns can
 /// collapse.
-pub const MIN_CENTER: f32 = 300.0;
+pub const MIN_CENTER: f32 = 0.0;
 
 /// How far from a column's edge a drop makes a column of its own.
 const EDGE_DROP: f32 = 14.0;
@@ -569,6 +599,13 @@ pub struct IconStrip<P> {
 }
 
 impl<P: DockPanel> Laid<P> {
+    /// Fills the whole strip with the void surface, so nothing behind it
+    /// (a wallpaper) shows through the gaps. Call it before `paint_rows`
+    /// in a workspace that should look solid rather than see-through.
+    pub fn paint_backdrop(&self, ui: &Ui, theme: &Theme) {
+        ui.painter().rect_filled(self.center, 0.0, theme.surface(0));
+    }
+
     /// Paints the rows of the strip, the one rule for every workspace
     /// (the Hub, a studio): each row in the panel color, with a bar of
     /// void along its top. Nothing is filled between the rows, so what
@@ -846,7 +883,7 @@ impl<P: DockPanel> DockLayout<P> {
                 .iter()
                 .flat_map(|group| group.tabs.iter())
                 .map(|tab| tab.min_width())
-                .fold(24.0, f32::max);
+                .fold(least_width(), f32::max);
             column.width = width.clamp(least, 560.0_f32.max(least));
         }
     }
@@ -859,7 +896,7 @@ impl<P: DockPanel> DockLayout<P> {
                 .iter()
                 .flat_map(|group| group.tabs.iter())
                 .map(|tab| tab.min_height() + 2.0 * GROUP_INSET + TAB_STRIP)
-                .fold(110.0, f32::max);
+                .fold(least_height(), f32::max);
             column.width = height.clamp(least, 1600.0_f32.max(least));
         }
     }
@@ -1507,7 +1544,7 @@ impl<P: DockPanel> DockLayout<P> {
                         .map(|panel| panel.min_height() + 2.0 * GROUP_INSET
                             + if has_header(&column.groups[*index].visible(shown)) { TAB_STRIP } else { 0.0 })
                         .fold(0.0, f32::max)
-                }).fold(110.0, f32::max);
+                }).fold(least_height(), f32::max);
                 // A row that holds the canvas is as tall as the window.
                 let holds_canvas = open.iter().any(|index| {
                     column.groups[*index].visible(shown).iter().any(|panel| panel.canvas())
@@ -1515,7 +1552,7 @@ impl<P: DockPanel> DockLayout<P> {
                 let height = if holds_canvas {
                     body.height().max(needed)
                 } else {
-                    column.width.max(needed).clamp(110.0, 1600.0)
+                    column.width.max(needed).clamp(least_height(), 1600.0_f32.max(needed))
                 };
                 let row = Rect::from_min_size(pos2(body.left(), *y - scroll_y), vec2(body.width(), height));
                 laid.columns.push((side, column_index, row));
@@ -1523,7 +1560,7 @@ impl<P: DockPanel> DockLayout<P> {
                 let content = Rect::from_min_max(pos2(row.left(), row.top() + COLUMN_BAR), row.max);
                 let entries: Vec<(f32, f32)> = open.iter().map(|index| {
                     let tabs = column.groups[*index].visible(shown);
-                    let least = tabs.iter().map(|panel| panel.min_width()).fold(120.0, f32::max)
+                    let least = tabs.iter().map(|panel| panel.min_width()).fold(least_width(), f32::max)
                         + 2.0 * GROUP_INSET;
                     (column.groups[*index].weight, least)
                 }).collect();
@@ -1586,6 +1623,7 @@ impl<P: DockPanel> DockLayout<P> {
     /// and `hide` (0 to 1) slides the columns out to their edges and the
     /// bottom row down.
     pub fn layout(&self, body: Rect, shown: &dyn Fn(P) -> bool, hide: f32) -> Laid<P> {
+        set_screen(body.size());
         // The top row, across the whole window, while there is room.
         let open_row = |row: &[Group<P>]| -> Vec<usize> {
             row.iter()
@@ -1602,7 +1640,7 @@ impl<P: DockPanel> DockLayout<P> {
         let mut top_row = None;
         let mut top_strip = None;
         let mut row_handles = Vec::new();
-        let body = if !top_groups.is_empty() && body.height() > 240.0 {
+        let body = if !top_groups.is_empty() && body.height() > least_height() * 2.0 {
             let closed = self.row_hidden[Row::Top.index()];
             let folded = self.row_folded[Row::Top.index()];
             let height = if closed {
@@ -1710,7 +1748,7 @@ impl<P: DockPanel> DockLayout<P> {
                 } else {
                     STRIP
                 };
-            if used + strip + MIN_CENTER <= body.width() {
+            if used + strip + least_width() <= body.width() {
                 break;
             }
             let widest = sides
@@ -1908,11 +1946,11 @@ impl<P: DockPanel> DockLayout<P> {
         };
         let closed = self.row_hidden[Row::Bottom.index()];
         let folded = self.row_folded[Row::Bottom.index()];
-        if bottom.is_empty() || center.width() <= 320.0 {
+        if bottom.is_empty() || center.width() <= least_width() {
             // No row.
         } else if closed || folded {
             // A thin bar that opens the row again, or its icons.
-            if center.height() > 200.0 {
+            if center.height() > STRIP + least_height() {
                 let bar = at_bottom(if closed { HANDLE } else { STRIP });
                 if closed {
                     laid.row_handles.push((Row::Bottom, bar));
@@ -1924,11 +1962,11 @@ impl<P: DockPanel> DockLayout<P> {
                 }
                 laid.center.max.y = bar.top();
             }
-        } else if center.height() > 360.0 {
+        } else if center.height() > least_height() * 2.0 {
             let height = self
                 .bottom_height
-                .min(center.height() - BOTTOM_LEAVES)
-                .max(BOTTOM_LEAST);
+                .min((center.height() - least_height()).max(least_height()))
+                .max(least_height());
             let row = at_bottom(height);
             self.lay_row(&mut laid, Holder::Bottom, &bottom, row, shown);
             laid.bottom = Some(row);
@@ -1958,7 +1996,7 @@ impl<P: DockPanel> DockLayout<P> {
                     .tabs
                     .iter()
                     .map(|tab| tab.min_width())
-                    .fold(46.0, f32::max)
+                    .fold(least_width(), f32::max)
                     .min(120.0);
                 (groups[*at].weight, least)
             })
@@ -2251,6 +2289,14 @@ impl<P: DockPanel> DockLayout<P> {
         ui.painter().rect_filled(strip, 0.0, theme.pill);
         let inset = group.active.header_inset().min(strip.width());
         let area = Rect::from_min_max(pos2(strip.left() + inset, strip.top()), strip.max);
+        // The header lays out in a room of at least `HEADER_ROOM` and what
+        // does not fit the strip is clipped: a tab strip given less than
+        // its margins would be a negative size, and egui panics on one.
+        const HEADER_ROOM: f32 = 120.0;
+        let room = Rect::from_min_size(
+            area.min,
+            vec2(area.width().max(HEADER_ROOM), area.height().max(0.0)),
+        );
         let faces: Vec<TabFace> = group.tabs.iter().map(|tab| face(*tab)).collect();
         let tabs: Vec<Tab<'_>> = group
             .tabs
@@ -2275,7 +2321,7 @@ impl<P: DockPanel> DockLayout<P> {
             .scope_builder(
                 egui::UiBuilder::new()
                     .id_salt(("sue-dock-header", group.holder, group.index))
-                    .max_rect(area)
+                    .max_rect(room)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 |ui| {
                     ui.set_clip_rect(area.intersect(ui.clip_rect()));
@@ -2436,7 +2482,7 @@ impl<P: DockPanel> DockLayout<P> {
                 self.drag = Some(Drag::Bottom {
                     from: point.y,
                     height: row.height(),
-                    most: room.max(BOTTOM_LEAST),
+                    most: room.max(least_height()),
                 });
             }
         }
@@ -2497,7 +2543,7 @@ impl<P: DockPanel> DockLayout<P> {
             ) if down => {
                 let now = if holder.is_row() { point.x } else { point.y };
                 let moved = (now - from) * per_point;
-                let least = 0.08;
+                let least = LEAST_SHARE;
                 let up = (weights.0 + moved).max(least);
                 let low = (weights.0 + weights.1 - up).max(least);
                 if let Some(groups) = self.groups_mut(holder) {
@@ -2510,7 +2556,7 @@ impl<P: DockPanel> DockLayout<P> {
                 }
             }
             (Some(Drag::Bottom { from, height, most }), Some(point)) if down => {
-                self.bottom_height = (height + from - point.y).clamp(BOTTOM_LEAST, most);
+                self.bottom_height = (height + from - point.y).clamp(least_height(), most.max(least_height()));
             }
             (Some(Drag::Top { from, height }), Some(point)) if down => {
                 let least = self
@@ -2518,9 +2564,9 @@ impl<P: DockPanel> DockLayout<P> {
                     .iter()
                     .flat_map(|group| group.tabs.iter())
                     .map(|tab| tab.min_height())
-                    .fold(24.0, f32::max)
+                    .fold(least_height(), f32::max)
                     .min(90.0);
-                self.top_height = (height + point.y - from).clamp(least, 520.0);
+                self.top_height = (height + point.y - from).clamp(least, 520.0_f32.max(least));
             }
             (Some(Drag::Panel { .. }), _) => {}
             (Some(_), _) if !down => self.drag = None,
@@ -3083,7 +3129,7 @@ mod tests {
         let narrow = Rect::from_min_size(Pos2::ZERO, vec2(700.0, 700.0));
         let laid = dock.layout(narrow, &all, 0.0);
         assert!(laid.icons.contains(&Pane::Layers));
-        assert!(laid.center.width() >= MIN_CENTER - 0.5);
+        assert!(laid.center.width() >= least_width() - 0.5);
         assert!(laid.docked().any(|(pane, _)| pane == Pane::Tools));
     }
 

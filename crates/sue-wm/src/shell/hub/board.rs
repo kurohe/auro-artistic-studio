@@ -147,22 +147,6 @@ impl DockPanel for HubPanel {
         true
     }
 
-    fn min_width(self) -> f32 {
-        match self {
-            Self::Welcome => 320.0,
-            Self::JumpBackIn => 320.0,
-            Self::Window(_) => 220.0,
-            Self::View(_) => 320.0,
-        }
-    }
-
-    fn min_height(self) -> f32 {
-        match self {
-            Self::Welcome => 56.0,
-            Self::JumpBackIn | Self::Window(_) | Self::View(_) => 200.0,
-        }
-    }
-
     fn float_size(self) -> Vec2 {
         match self {
             Self::Welcome => Vec2::new(620.0, 180.0),

@@ -9,6 +9,77 @@ use std::path::{Path, PathBuf};
 
 use crate::time::SystemTime;
 
+/// Sue keeps nothing of its own in its config and data folders
+/// (`~/.config/sue`, `~/.local/share/sue`) but the pictures a person puts
+/// in `<config>/assets`: `wallpaper.png`, `profile.png` and `banner.png`.
+/// Files already there from older runs are never read, and nothing is
+/// written, made, moved or removed there: such a call does nothing and
+/// succeeds, so what asked for it carries on with its defaults.
+#[cfg(not(target_arch = "wasm32"))]
+mod private {
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+
+    /// The pictures people put in `<config>/assets`.
+    const ASSETS: [&str; 3] = ["wallpaper.png", "profile.png", "banner.png"];
+
+    fn folders() -> Option<&'static (PathBuf, PathBuf)> {
+        static FOLDERS: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
+        FOLDERS
+            .get_or_init(|| {
+                crate::PlatformPaths::detect()
+                    .ok()
+                    .map(|paths| (paths.config_dir, paths.data_dir))
+            })
+            .as_ref()
+    }
+
+    /// `true` when `path` is in Sue's config or data folder (or is one).
+    pub(super) fn inside(path: &Path) -> bool {
+        folders().is_some_and(|(config, data)| path.starts_with(config) || path.starts_with(data))
+    }
+
+    /// `true` when `path` is the assets folder or one of its three pictures.
+    pub(super) fn asset(path: &Path) -> bool {
+        let Some((config, _)) = folders() else {
+            return false;
+        };
+        let assets = config.join("assets");
+        path == assets || ASSETS.iter().any(|name| path == assets.join(name))
+    }
+
+    /// `true` when `path` may not be read.
+    pub(super) fn unreadable(path: &Path) -> bool {
+        inside(path) && !asset(path)
+    }
+
+    /// `true` when a write to `path` is to do nothing.
+    pub(super) fn unwritable(path: &Path) -> bool {
+        inside(path)
+    }
+}
+
+/// `true` when `path` is in Sue's config or data folder, where nothing of
+/// Sue's own is kept (see [`private`]). What Sue keeps (autosaves, the
+/// recent list) goes elsewhere, under the cache folder.
+#[must_use]
+pub fn in_sue_folders(path: &Path) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        private::inside(path)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn not_there() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, "not kept in Sue's own folders")
+}
+
 /// One entry of a directory listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirEntryInfo {
@@ -55,6 +126,10 @@ pub fn hidden_by_os(name: &str) -> bool {
 /// # Errors
 /// If `dir` itself cannot be read.
 pub fn list_dir(dir: &Path, show_hidden: bool) -> io::Result<Vec<DirEntryInfo>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unreadable(dir) {
+        return Err(not_there());
+    }
     let mut entries = listing(dir, show_hidden)?;
     entries.sort_by(|a, b| {
         b.is_dir
@@ -115,6 +190,10 @@ fn listing(dir: &Path, show_hidden: bool) -> io::Result<Vec<DirEntryInfo>> {
 /// # Errors
 /// Any I/O error, or [`io::ErrorKind::InvalidInput`] if `path` has no file name.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path) {
+        return Ok(());
+    }
     write_atomic_with(path, |out| out.write_all(bytes))
 }
 
@@ -130,6 +209,10 @@ pub fn write_atomic_with(
     path: &Path,
     fill: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path) {
+        return Ok(());
+    }
     if cfg!(target_arch = "wasm32") {
         // The page's files are written whole or not at all.
         let mut bytes = Vec::new();
@@ -205,6 +288,10 @@ impl io::Seek for FileReader {
 /// If it is missing or cannot be opened.
 pub fn open(path: impl AsRef<Path>) -> io::Result<FileReader> {
     let path = path.as_ref();
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unreadable(path) {
+        return Err(not_there());
+    }
     #[cfg(target_arch = "wasm32")]
     {
         read(path).map(|bytes| FileReader(Reader::Memory(io::Cursor::new(bytes))))
@@ -222,6 +309,10 @@ pub fn open(path: impl AsRef<Path>) -> io::Result<FileReader> {
 /// # Errors
 /// Any I/O error.
 pub fn append(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path.as_ref()) {
+        return Ok(());
+    }
     let (path, bytes) = (path.as_ref(), bytes.as_ref());
     #[cfg(target_arch = "wasm32")]
     {
@@ -286,6 +377,10 @@ impl Metadata {
 /// If nothing is there or it cannot be read.
 pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     let path = path.as_ref();
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unreadable(path) {
+        return Err(not_there());
+    }
     #[cfg(target_arch = "wasm32")]
     {
         use crate::vfs::Kind;
@@ -344,6 +439,10 @@ pub fn is_dir(path: impl AsRef<Path>) -> bool {
 /// If it is missing, a folder, or cannot be read.
 pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     let path = path.as_ref();
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unreadable(path) {
+        return Err(not_there());
+    }
     #[cfg(target_arch = "wasm32")]
     {
         crate::web::store::with(|vfs| vfs.read(path))
@@ -370,6 +469,10 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 /// # Errors
 /// Any I/O error.
 pub fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path.as_ref()) {
+        return Ok(());
+    }
     let (path, bytes) = (path.as_ref(), bytes.as_ref());
     #[cfg(target_arch = "wasm32")]
     {
@@ -386,6 +489,10 @@ pub fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> 
 /// # Errors
 /// Any I/O error.
 pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path.as_ref()) {
+        return Ok(());
+    }
     let path = path.as_ref();
     #[cfg(target_arch = "wasm32")]
     {
@@ -403,6 +510,10 @@ pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 /// # Errors
 /// If it is missing or cannot be removed.
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path.as_ref()) {
+        return Ok(());
+    }
     let path = path.as_ref();
     #[cfg(target_arch = "wasm32")]
     {
@@ -419,6 +530,10 @@ pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
 /// # Errors
 /// If it is missing or cannot be removed.
 pub fn remove_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(path.as_ref()) {
+        return Ok(());
+    }
     let path = path.as_ref();
     #[cfg(target_arch = "wasm32")]
     {
@@ -435,6 +550,10 @@ pub fn remove_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 /// # Errors
 /// If `from` is missing or the move fails.
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if private::unwritable(from.as_ref()) || private::unwritable(to.as_ref()) {
+        return Ok(());
+    }
     let (from, to) = (from.as_ref(), to.as_ref());
     #[cfg(target_arch = "wasm32")]
     {

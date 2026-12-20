@@ -348,7 +348,7 @@ impl DockPanel for Palette {
     fn fixed_width(self) -> Option<f32> {
         match self {
             Self::Tools => Some(46.0),
-            Self::BrushSize => Some(86.0),
+            Self::BrushSize => Some(120.0),
             _ => None,
         }
     }
@@ -359,38 +359,11 @@ impl DockPanel for Palette {
         self == Self::SubToolDetail
     }
 
-    fn min_width(self) -> f32 {
-        match self {
-            Self::Tools => 38.0,
-            Self::CommandBar => 46.0,
-            Self::BrushSize => 56.0,
-            Self::Canvas => 300.0,
-            _ => 170.0,
-        }
-    }
-
-    fn min_height(self) -> f32 {
-        match self {
-            Self::CommandBar => 34.0,
-            Self::Tools | Self::BrushSize => 120.0,
-            Self::Color => 150.0,
-            // Its blend mode, opacity and tools, and three layers: in a
-            // crowded column the others give up room before its list.
-            Self::Layer => 250.0,
-            // Its zoom and angle rows and its buttons, laid from its
-            // bottom, and a strip of the picture above them: shorter, the
-            // rows ran up over its own header.
-            Self::Navigator => 170.0,
-            Self::Canvas => 200.0,
-            _ => 90.0,
-        }
-    }
-
     fn float_size(self) -> Vec2 {
         match self {
             Self::CommandBar => vec2(620.0, 44.0),
             Self::Tools => vec2(44.0, 420.0),
-            Self::BrushSize => vec2(62.0, 360.0),
+            Self::BrushSize => vec2(120.0, 360.0),
             Self::Layer => vec2(300.0, 420.0),
             Self::Timeline => vec2(640.0, 220.0),
             Self::SubToolDetail => vec2(640.0, 660.0),
@@ -475,17 +448,6 @@ impl SuePaint {
         }
         let theme = cx.theme.clone();
         let area = ui.max_rect();
-        // A tile the Hub has not given room yet (its first frame, or one
-        // squeezed among many panels) is too small for a palette to lay
-        // itself out in: the palettes subtract their margins and buttons
-        // from the width, and egui panics on a negative size. Leave it
-        // empty and look again next frame.
-        const LEAST: Vec2 = vec2(96.0, 72.0);
-        if !(area.width() >= LEAST.x && area.height() >= LEAST.y) {
-            ui.painter().rect_filled(area, 0.0, theme.panel);
-            ui.ctx().request_repaint();
-            return true;
-        }
         // The panel draws whole whatever Sue Paint's page does, as a
         // canvas window does.
         let kept = (self.hide, self.cover, self.ready);
@@ -591,6 +553,22 @@ impl SuePaint {
             return;
         }
         ui.painter().rect_filled(rect, 0.0, theme.panel);
+        // A palette subtracts its margins and buttons from the room it
+        // has, and egui panics on a negative size. So it always lays out
+        // in a room of at least `ROOM`, and what does not fit in `rect`
+        // is clipped, never left out: a small window still has its
+        // insides.
+        const ROOM: Vec2 = vec2(96.0, 72.0);
+        let clip = ui.clip_rect();
+        // The tool strip lays itself out to the width that shows (one lane
+        // when narrow), so it is given no wider room than the window.
+        let room = if palette == Palette::Tools { vec2(24.0, ROOM.y) } else { ROOM };
+        let full = egui::Rect::from_min_size(
+            rect.min,
+            vec2(rect.width().max(room.x), rect.height().max(room.y)),
+        );
+        ui.set_clip_rect(rect.intersect(clip));
+        let rect = full;
         let flag = Id::unique(crate::panels::HEADED);
         ui.ctx().data_mut(|data| data.insert_temp(flag, headed));
         match palette {
@@ -607,6 +585,7 @@ impl SuePaint {
             other => self.single_palette(ui, other, rect, cx, theme),
         }
         ui.ctx().data_mut(|data| data.remove::<bool>(flag));
+        ui.set_clip_rect(clip);
     }
 
     /// How `palette`'s tab looks in a dock header: its name, its icon and

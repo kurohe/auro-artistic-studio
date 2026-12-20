@@ -497,10 +497,8 @@ impl<'a> Dialog<'a> {
         }
         if parts.dragged != egui::Vec2::ZERO || resize != egui::Vec2::ZERO {
             let at = keep_in(rect.min + parts.dragged, rect.size(), screen, chrome);
-            let min = vec2(
-                (self.width * 0.6).min(theme.space(Space::S9) * 6.0),
-                theme.space(Space::S9) * 2.0,
-            );
+            // The least it can be shrunk to: 1% of the screen each way.
+            let min = vec2((screen.width() * 0.01).max(1.0), (screen.height() * 0.01).max(1.0));
             let size = (resize != egui::Vec2::ZERO)
                 .then(|| {
                     (vec2(rect.width(), parts.body_shown) + resize)
@@ -617,10 +615,9 @@ impl<'a> Dialog<'a> {
             }
         }
         if self.resizable {
-            builder = builder.with_min_inner_size(vec2(
-                (self.width * 0.6).min(theme.space(Space::S9) * 6.0),
-                chrome + theme.space(Space::S9) * 2.0,
-            ));
+            // The least it can be shrunk to: 1% of the screen each way.
+            let least = monitor.map_or(vec2(19.0, 11.0), |screen| screen * 0.01);
+            builder = builder.with_min_inner_size(vec2(least.x.max(1.0), least.y.max(1.0)));
         }
         let appeared = known.is_none();
         let mut body = Some(body);

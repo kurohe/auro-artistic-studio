@@ -39,6 +39,22 @@ use crate::{
     PlatformPaths, SafeAreaInsets, SurfaceDescriptor, SurfaceId, SurfaceInfo,
 };
 
+/// The least a window can be shrunk to: 1% of the screen's width and
+/// of its height, in points. The main monitor is the screen (else the
+/// first one found, else a 1920 by 1080 one).
+#[cfg(not(target_arch = "wasm32"))]
+fn least_window_size(event_loop: &ActiveEventLoop) -> LogicalSize<f64> {
+    const SHARE: f64 = 0.01;
+    let (width, height) = event_loop
+        .primary_monitor()
+        .or_else(|| event_loop.available_monitors().next())
+        .map_or((1920.0, 1080.0), |monitor| {
+            let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+            (size.width, size.height)
+        });
+    LogicalSize::new((width * SHARE).max(1.0), (height * SHARE).max(1.0))
+}
+
 /// What the application wants from the loop after a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FramePacing {
@@ -418,7 +434,7 @@ impl DesktopHost {
         #[cfg(not(target_arch = "wasm32"))]
         let attributes = attributes
             .with_inner_size(LogicalSize::new(options.width, options.height))
-            .with_min_inner_size(LogicalSize::new(360.0, 480.0))
+            .with_min_inner_size(least_window_size(event_loop))
             .with_decorations(options.decorations);
         let window = Arc::new(
             event_loop
@@ -1127,7 +1143,7 @@ impl DesktopHost {
             .with_title(spec.title.clone())
             .with_window_icon(pixel_icon(&self.options))
             .with_inner_size(LogicalSize::new(spec.size[0], spec.size[1]))
-            .with_min_inner_size(LogicalSize::new(240.0, 160.0))
+            .with_min_inner_size(least_window_size(event_loop))
             .with_decorations(self.options.decorations);
         if let Some([x, y]) = spec.at {
             attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));

@@ -153,10 +153,8 @@ impl PackageCenter {
     /// ([`crate::PlatformPaths::packages_dir`]).
     #[must_use]
     pub fn shared() -> Arc<Self> {
-        let root = crate::PlatformPaths::detect().map_or_else(
-            |_| std::env::temp_dir().join("sue-packages"),
-            |paths| paths.packages_dir(),
-        );
+        // Not in Sue's data folder, which keeps nothing of its own.
+        let root = std::env::temp_dir().join("sue-packages");
         Self::at(&root)
     }
 

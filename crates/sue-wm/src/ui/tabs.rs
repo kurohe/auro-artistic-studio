@@ -380,7 +380,7 @@ impl<'a> TabStrip<'a> {
         let density = Density::of(ui);
         let height = density.tab_strip();
         let (strip, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+            ui.allocate_exact_size(vec2(ui.available_width().max(0.0), height), Sense::hover());
         let label = self.label;
         response.widget_info(|| WidgetInfo::labeled(Role::TabList, ui.is_enabled(), label));
         let mut output = TabsOutput {
@@ -393,7 +393,7 @@ impl<'a> TabStrip<'a> {
         };
         let widths = self.widths(ui, theme, density);
         let gaps = theme.space(Space::S1) * self.tabs.len().saturating_sub(1) as f32;
-        let fitted = fit(&widths, self.chosen, strip.width() - gaps);
+        let fitted = fit(&widths, self.chosen, (strip.width() - gaps).max(0.0));
         let gap = theme.space(Space::S1);
         let enabled = ui.is_enabled();
         let painter = ui.painter().with_clip_rect(strip.intersect(ui.clip_rect()));
@@ -825,7 +825,7 @@ impl<'a> SidebarTabs<'a> {
         let enabled = ui.is_enabled();
         let row = density.row();
         let gap = theme.space(Space::S1);
-        let width = ui.available_width();
+        let width = ui.available_width().max(0.0);
         let count = self.tabs.len() as f32;
         let height = (row * count + gap * (count - 1.0)).max(0.0);
         let (column, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());

@@ -7,9 +7,13 @@ use crate::{OsFamily, PlatformError};
 /// Where Sue keeps its files on this device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlatformPaths {
-    /// User configuration (rice files, keymaps).
+    /// Sue's config folder. It keeps only the pictures people put in its
+    /// `assets` folder (`wallpaper.png`, `profile.png`, `banner.png`); the
+    /// file calls of [`crate::fs`] never read, write or make anything else
+    /// in it.
     pub config_dir: PathBuf,
-    /// Durable data (packages, models, generations).
+    /// Sue's data folder. Nothing is kept in it: the file calls of
+    /// [`crate::fs`] never read, write or make anything in it.
     pub data_dir: PathBuf,
     /// Disposable caches (thumbnails, tiles).
     pub cache_dir: PathBuf,

@@ -795,7 +795,9 @@ impl<'a> NumberField<'a> {
     pub fn show(self, ui: &mut Ui, theme: &Theme) -> Response {
         let density = Density::of(ui);
         let width = self.width.unwrap_or_else(|| Self::default_width(density));
-        let rect = ui.allocate_space(vec2(width, density.control_height())).1;
+        let rect = ui
+            .allocate_space(vec2(width.max(0.0), density.control_height()))
+            .1;
         self.show_at(ui, rect, theme)
     }
 
@@ -1560,7 +1562,10 @@ impl<'a, S: AsRef<str>> Dropdown<'a, S> {
                 .ceil()
                 .min(ui.available_width().max(density.control_height() * 3.0))
         });
-        let rect = ui.allocate_space(vec2(width, density.control_height())).1;
+        // A width set by hand comes out negative in a narrow palette; egui panics on that.
+        let rect = ui
+            .allocate_space(vec2(width.max(0.0), density.control_height()))
+            .1;
         self.show_at(ui, rect, theme)
     }
 
@@ -1747,7 +1752,9 @@ pub fn picker_box(
     let density = Density::of(ui);
     let id = control_id(ui, IdSalt::new(salt));
     let enabled = ui.is_enabled();
-    let rect = ui.allocate_space(vec2(width, density.control_height())).1;
+    let rect = ui
+        .allocate_space(vec2(width.max(0.0), density.control_height()))
+        .1;
     let sense = if enabled {
         Sense::click()
     } else {
@@ -1894,7 +1901,9 @@ impl<'a, S: AsRef<str>> Combo<'a, S> {
     pub fn show(self, ui: &mut Ui, theme: &Theme) -> Response {
         let density = Density::of(ui);
         let width = field_width(ui, self.width, density);
-        let rect = ui.allocate_space(vec2(width, density.control_height())).1;
+        let rect = ui
+            .allocate_space(vec2(width.max(0.0), density.control_height()))
+            .1;
         self.show_at(ui, rect, theme)
     }
 

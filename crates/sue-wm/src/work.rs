@@ -482,6 +482,14 @@ impl WorkList {
     /// The list kept in `dir`, read from it.
     #[must_use]
     pub fn open(dir: PathBuf) -> Self {
+        // Sue's config and data folders keep nothing of its own: the list
+        // and the autosaves live in the cache folder instead.
+        let dir = if sue_platform::fs::in_sue_folders(&dir) {
+            sue_platform::PlatformPaths::detect()
+                .map_or(dir, |paths| paths.cache_dir.join("work"))
+        } else {
+            dir
+        };
         let mut list = Self {
             dir: Some(dir),
             ..Self::default()

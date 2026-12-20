@@ -945,7 +945,9 @@ impl IconHome {
     /// The icon home among Sue's data: `<data>/icons`.
     #[must_use]
     pub fn of(paths: &PlatformPaths) -> Self {
-        Self::new(paths.data_dir.join("icons"))
+        // Not among Sue's data folder, which keeps nothing of its own.
+        let _ = paths;
+        Self::new(std::env::temp_dir().join("sue-icons"))
     }
 
     /// The icon home of this device, if its folders can be found.

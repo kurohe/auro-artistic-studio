@@ -23,6 +23,18 @@ struct SizeBox {
     size: f32,
 }
 
+/// The opacity box's text and the opacity it last showed, kept between
+/// frames.
+#[derive(Clone, Default)]
+struct OpacityBox {
+    text: String,
+    opacity: f32,
+}
+
+/// The opacities (percent) the opacity box and the opacity slider's
+/// markers have.
+const OPACITIES: [f32; 10] = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0];
+
 /// A size as Brush Size writes it under its dot.
 fn size_text(size: f32) -> String {
     if size.fract() == 0.0 {
@@ -130,10 +142,10 @@ impl SuePaint {
         }
     }
 
-    /// Clip Studio Paint's Tool Sliders: a size box (a dropdown of the
-    /// presets over a text field) above the brush size and opacity as two
-    /// tall sliders side by side. The size slider has a marker at each
-    /// preset.
+    /// Clip Studio Paint's Tool Sliders: a size box and an opacity box
+    /// (each a dropdown of the presets over a text field) side by side,
+    /// above the brush size and opacity as two tall sliders side by side,
+    /// alike, each with a marker at each preset.
     pub(crate) fn size_column(&mut self, ui: &mut Ui, rect: Rect, theme: &Theme) {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::ZERO, theme.panel);
@@ -152,23 +164,30 @@ impl SuePaint {
         let locked = self.toolbox.current().locked;
         let tip = self.toolbox.current().tip;
         let pad = theme.space(Space::S1);
-        let field = Rect::from_min_size(
+        // The size box and the opacity box side by side.
+        let boxes = Rect::from_min_size(
             body.min + vec2(pad, pad),
             vec2(body.width() - 2.0 * pad, theme.space(Space::S8)),
         );
+        let half_box = (boxes.width() - pad) / 2.0;
+        let field = Rect::from_min_size(boxes.min, vec2(half_box, boxes.height()));
+        let opacity_field = Rect::from_min_size(
+            pos2(field.right() + pad, boxes.top()),
+            vec2(half_box, boxes.height()),
+        );
         self.size_box(ui, field, locked, tip.size, theme);
+        self.opacity_box(ui, opacity_field, locked, tip.opacity, theme);
         let body = Rect::from_min_max(
-            pos2(body.left(), field.bottom() + theme.space(Space::S2)),
+            pos2(body.left(), boxes.bottom() + theme.space(Space::S2)),
             body.max,
         );
         let half = body.width() / 2.0;
-        let label = theme.space(Space::S8) - theme.space(Space::S1);
+        // No value disc above the sliders, so no room kept for one.
+        let label = 0.0;
         let lanes = [
             Rect::from_min_max(body.min, pos2(body.left() + half, body.bottom())),
             Rect::from_min_max(pos2(body.left() + half, body.top()), body.max),
         ];
-        let disc_radius = theme.space(Space::S5) + theme.space(Space::S1) / 2.0;
-        let value_font = theme.text_font(TextRole::Micro);
         // Size, from small at the bottom to large at the top. Its markers
         // are the presets that fall on this track (up to 1000 px).
         let (low, high) = (0.5_f32.ln(), 1000.0_f32.ln());
@@ -189,23 +208,16 @@ impl SuePaint {
             theme,
         )
         .map(|t| (low + t * (high - low)).exp());
-        // Opacity, its value in a disc as Clip Studio Paint shows it.
-        let disc = pos2(lanes[1].center().x, lanes[1].top() + label / 2.0);
-        ui.painter().circle_filled(disc, disc_radius, theme.text);
-        ui.painter().text(
-            disc,
-            Align2::CENTER_CENTER,
-            format!("{:.0}\n%", tip.opacity * 100.0),
-            value_font,
-            theme.panel,
-        );
+        // Opacity: the same slider as the size's, with a marker at each
+        // preset.
+        let opacity_ticks: Vec<f32> = OPACITIES.iter().map(|percent| percent / 100.0).collect();
         let opacity = tall_slider(
             ui,
             lanes[1],
             label,
             tip.opacity,
-            true,
-            &[],
+            false,
+            &opacity_ticks,
             "sue-paint-tool-opacity",
             theme,
         );
@@ -220,6 +232,38 @@ impl SuePaint {
                 sub.tip.opacity = opacity;
             }
         }
+    }
+
+    /// The opacity box, as the size box is: a dropdown of the presets
+    /// over a text field, in percent.
+    fn opacity_box(&mut self, ui: &mut Ui, field: Rect, locked: bool, opacity: f32, theme: &Theme) {
+        let id = Id::unique("sue-paint-tool-opacity-box");
+        let mut shown: OpacityBox = ui.data_mut(|data| data.get_temp(id)).unwrap_or_default();
+        if shown.opacity != opacity {
+            shown.text = size_text((opacity * 100.0).round());
+            shown.opacity = opacity;
+        }
+        let presets: Vec<String> = OPACITIES.iter().map(|percent| size_text(*percent)).collect();
+        let response = sue_wm::ui::combo(
+            "sue-paint-tool-opacity-combo",
+            &mut shown.text,
+            presets.as_slice(),
+        )
+        .label(&tr!("opacity"))
+        .enabled(!locked)
+        .show_at(ui, field, theme);
+        if response.changed()
+            && !locked
+            && let Ok(typed) = shown.text.trim().parse::<f32>()
+            && typed > 0.0
+        {
+            let opacity = (typed / 100.0).clamp(0.01, 1.0);
+            shown.opacity = opacity;
+            if let Some(sub) = self.toolbox.settings_mut() {
+                sub.tip.opacity = opacity;
+            }
+        }
+        ui.data_mut(|data| data.insert_temp(id, shown));
     }
 
     /// The size box: a dropdown of the presets over a text field. A preset
