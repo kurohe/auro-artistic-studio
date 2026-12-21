@@ -34,7 +34,6 @@ pub const PIXTOR: &[Section] = &[
             BrushOption::Size,
             BrushOption::Opacity,
             BrushOption::Smooth,
-            BrushOption::Hardness,
         ],
     },
     Section {

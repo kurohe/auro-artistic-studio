@@ -26,8 +26,31 @@ use sue_wm::AppletContext;
 use crate::studio::{Gesture, SuePaint, TextureTile};
 use crate::tools::SubTool;
 
-/// The distance between the dabs laid along a move, in picture pixels.
-const STEP: f32 = 1.0;
+/// The distance between dabs as a share of the brush size, and the least it
+/// goes down to (one picture pixel). The line is a vector fitted to the
+/// pointer, so a big brush needs no more dabs per brush width than a small
+/// one: spacing follows the size and the cost does not grow with it.
+const STEP_PER_SIZE: f32 = 0.05;
+
+/// The distance between the dabs laid along a move for a brush `size` across,
+/// in picture pixels.
+fn dab_step(size: f32) -> f32 {
+    (size * STEP_PER_SIZE).max(1.0)
+}
+
+/// The fit's position and radius tolerance, as a share of the brush size.
+/// `FIT_FLOOR` is what a stroke keeps to the pen at no Stabilization,
+/// `FIT_LOOSE` what it may stray at full Stabilization. Both only go down to
+/// a quarter of a pixel, which is all a one-pixel line needs.
+const FIT_FLOOR: f32 = 0.01;
+const FIT_LOOSE: f32 = 0.075;
+/// The finest fit, in pixels.
+const FIT_LEAST: f32 = 0.25;
+
+/// The share of the brush size the preview's flat pieces may stray from the
+/// curve, and the least of that, in pixels.
+const PREVIEW_PER_SIZE: f32 = 0.02;
+const PREVIEW_LEAST: f32 = 0.5;
 
 /// The most a simplified line may stray from the drawn one, as a share of
 /// the brush width at that knot (its radius, for the width of the stroke).
@@ -56,8 +79,13 @@ fn dynamic_amount(size: f32) -> f32 {
 ///
 /// `steady` is Stabilization, 0 (keeps to what was drawn) to 1.
 fn live_settings(size: f32, steady: f32) -> Settings {
-    let loose = (size * 0.075).clamp(0.25, 4.0);
-    let tol = 0.25 + (loose - 0.25) * steady;
+    // Every tolerance is a share of the brush, with a pixel's worth as the
+    // floor for thin brushes only: nothing is capped from above, so the
+    // centerline of a big brush has as few knots, per brush width, as a
+    // small one.
+    let floor = (size * FIT_FLOOR).max(FIT_LEAST);
+    let loose = (size * FIT_LOOSE).max(floor);
+    let tol = floor + (loose - floor) * steady;
     Settings { pos_tol: tol, rad_tol: tol, ..Settings::smooth() }
 }
 
@@ -334,7 +362,7 @@ impl DrawStroke {
             self.fitter.push(Dab::from_pen(to, self.size, pressure));
             return;
         };
-        let count = ((to - from).len() / STEP).ceil() as u32;
+        let count = ((to - from).len() / dab_step(self.size)).ceil() as u32;
         for n in 1..=count {
             let t = n as f32 / count as f32;
             let at = from + (to - from) * t;
@@ -369,7 +397,7 @@ impl DrawStroke {
             let to = Vec2::new(point.pos[0], point.pos[1]);
             let radius = 0.5 * point.size;
             let (from, r0) = last.unwrap_or((to, radius));
-            let count = (((to - from).len() / STEP).ceil() as u32).max(1);
+            let count = (((to - from).len() / dab_step(self.size)).ceil() as u32).max(1);
             for n in 1..=count {
                 let t = n as f32 / count as f32;
                 fitter.push(Dab {
@@ -485,7 +513,7 @@ impl DrawStroke {
         };
         // A pixel line never thins below half a pixel across.
         let rad = |r: f32| r.max(0.5);
-        let pieces = self.line.polyline((self.size * 0.05).clamp(0.5, 2.0));
+        let pieces = self.line.polyline((self.size * PREVIEW_PER_SIZE).max(PREVIEW_LEAST));
         let mut prev: Option<Vec2> = None;
         for (a, ra, b, rb) in &pieces {
             let (ra, rb) = (rad(*ra), rad(*rb));
@@ -561,9 +589,8 @@ impl SuePaint {
             fitter: Fitter::new(live_settings(size_across.max(0.5), steady)),
             color: self.drawing_color(),
             opacity: sub.tip.opacity.clamp(0.0, 1.0),
-            // Hardness softens up to half the brush; Blur edge adds to it.
-            blur: (1.0 - sub.tip.hardness.clamp(0.0, 1.0)) * size_across * 0.5
-                + sub.tip.blur,
+            // The edge is as soft as Blur edge says; there is no Hardness.
+            blur: sub.tip.blur,
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
             // No pressure reported: a mouse.
@@ -637,5 +664,31 @@ impl SuePaint {
                 lay_texture(pixels, width, &cover, &line, &tile, scale, opacity);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    #[test]
+    fn the_fit_is_the_same_share_of_a_big_brush_as_of_a_small_one() {
+        let loose = |size: f32| live_settings(size, 1.0).pos_tol / size;
+        let tight = |size: f32| live_settings(size, 0.0).pos_tol / size;
+        assert!((loose(200.0) - loose(400.0)).abs() < 1e-4);
+        assert!((tight(200.0) - tight(400.0)).abs() < 1e-4);
+        // No cap from above: a big brush is fitted far looser in pixels.
+        assert!(live_settings(400.0, 1.0).pos_tol > 10.0 * live_settings(20.0, 1.0).pos_tol);
+    }
+
+    #[test]
+    fn a_thin_line_keeps_its_pixel_accuracy() {
+        assert_eq!(live_settings(2.0, 0.0).pos_tol, FIT_LEAST);
+    }
+
+    #[test]
+    fn dabs_are_spaced_by_the_brush() {
+        assert_eq!(dab_step(2.0), 1.0);
+        assert!(dab_step(200.0) >= 10.0);
     }
 }
