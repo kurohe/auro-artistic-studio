@@ -19,7 +19,7 @@ pub const APP_ID: &str = "io.github.MagiGun.Sue";
 /// size its `.ico` holds.
 pub const APP_ICON: &[u8] = include_bytes!("../../../assets/icons/auropulsar_icon.ico");
 /// The silhouette alone, white on clear, to tint.
-pub const SILHOUETTE: &[u8] = include_bytes!("../../../assets/icons/auropulsar_silhouette_white.ico");
+pub const SILHOUETTE: &[u8] = include_bytes!("../../../assets/icons/auropulsar_icon_inverted.ico");
 
 /// The logo as a drawing (`assets/icons/sue_icon.svg`), drawn in its own
 /// colors at any size the interface wants it.
