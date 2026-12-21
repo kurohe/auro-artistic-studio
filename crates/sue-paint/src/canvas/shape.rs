@@ -10,7 +10,7 @@
 use sue_wm::ui::DotPaint;
 use egui::{Painter, Pos2, Shape, Stroke};
 use sue_core::Arena;
-use sue_wm::{AppletContext, ArenaEdit};
+use sue_wm::AppletContext;
 
 use crate::color;
 use crate::doc;

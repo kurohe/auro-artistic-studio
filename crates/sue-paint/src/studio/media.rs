@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use sue_core::{Arena, EntityId, Value};
 use sue_model::picture;
-use sue_platform::write_atomic;
 use sue_wm::{AppletContext, FilePick, ShellRequest};
 
 use super::exports::{Done, Staged, Steps, What, cannot, write_whole};

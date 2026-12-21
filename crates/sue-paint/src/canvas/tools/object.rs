@@ -7,16 +7,15 @@
 //! click can put them back), and Edit timeline steps through the frames
 //! by a click or a drag, as their Tool Property says.
 
-use egui::{Modifiers, Pos2, Rect};
+use egui::{Modifiers, Pos2};
 use sue_core::EntityId;
-use sue_wm::{AppletContext, ArenaEdit};
+use sue_wm::AppletContext;
 
 use super::Press;
-use crate::doc;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{
     OPERATION_EDIT_TIMELINE, OPERATION_LIGHT_TABLE, PICKS_3D, PICKS_CAMERA, PICKS_COMIC,
-    PICKS_RASTER, PICKS_VECTOR, SubTool, Tool,
+    PICKS_RASTER, SubTool, Tool,
 };
 
 /// How far a Select layer drag may wander, in screen points, and still be

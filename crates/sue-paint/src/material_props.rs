@@ -10,10 +10,8 @@
 //! file is written again.
 
 use std::path::{Path, PathBuf};
-use std::sync::{PoisonError, RwLock};
 
 use sue_core::{PixelFormat, RasterTile2D};
-use sue_model::brush::ContentHash;
 
 
 /// The first line of a material's settings file.

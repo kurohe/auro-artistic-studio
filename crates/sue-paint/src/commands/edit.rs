@@ -6,7 +6,7 @@
 //! alignments, the two kinds of transform) share a function and tell
 //! themselves apart by their name.
 
-use sue_core::{Arena, EntityId, Value};
+use sue_core::{Arena, Value};
 use sue_model::picture::{self, LayerKind};
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 

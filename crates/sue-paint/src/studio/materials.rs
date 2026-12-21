@@ -131,7 +131,7 @@ impl SuePaint {
             }
         }
         if form.props.paper
-            && let Some((bytes, w, h)) = pixels
+            && let Some((_bytes, _w, _h)) = pixels
         {
         }
         self.hub.materials_changed();

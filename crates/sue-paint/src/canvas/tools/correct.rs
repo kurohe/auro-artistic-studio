@@ -2,13 +2,12 @@
 //! deleted and made corners; lines pinched, simplified, connected,
 //! widened and redrawn; and Remove dust. Each drag is one undo step.
 
-use egui::{Pos2, Rect};
+use egui::Pos2;
 use sue_wm::{AppletContext, ArenaEdit};
 
-use super::Press;
 use crate::doc;
-use crate::studio::{Gesture, SuePaint};
-use crate::tools::{SubTool, Tool};
+use crate::studio::SuePaint;
+use crate::tools::SubTool;
 
 impl SuePaint {
 

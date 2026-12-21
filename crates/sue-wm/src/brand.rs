@@ -17,13 +17,13 @@ pub const APP_ID: &str = "io.github.MagiGun.Sue";
 
 /// The app icon: a white silhouette on a black rounded square, at every
 /// size its `.ico` holds.
-pub const APP_ICON: &[u8] = include_bytes!("../../../assets/icons/sue_icon.ico");
+pub const APP_ICON: &[u8] = include_bytes!("../../../assets/icons/auropulsar_icon.ico");
 /// The silhouette alone, white on clear, to tint.
-pub const SILHOUETTE: &[u8] = include_bytes!("../../../assets/icons/sue_silhouette_white.ico");
+pub const SILHOUETTE: &[u8] = include_bytes!("../../../assets/icons/auropulsar_silhouette_white.ico");
 
 /// The logo as a drawing (`assets/icons/sue_icon.svg`), drawn in its own
 /// colors at any size the interface wants it.
-pub const LOGO_SVG: &str = include_str!("../../../assets/icons/sue_icon.svg");
+pub const LOGO_SVG: &str = include_str!("../../../assets/icons/auropulsar_icon.svg");
 
 /// The sizes the icons come in.
 const SIDES: [u32; 6] = [16, 32, 48, 64, 128, 256];

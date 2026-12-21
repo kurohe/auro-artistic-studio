@@ -18,8 +18,6 @@ use std::sync::Arc;
 use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape};
 use sue_draw::{Dab, FittedLine, Fitter, IRect, Mode, Settings, Span, Vec2};
-use sue_model::BrushPreset;
-use sue_model::brush::{BrushRegistry, param};
 use sue_wm::AppletContext;
 
 use crate::canvas::pen::PenSim;

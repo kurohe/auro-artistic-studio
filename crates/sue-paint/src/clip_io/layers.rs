@@ -17,12 +17,11 @@
 use sue_core::{Color, ColorSpace, ComponentData, ComponentKind, Entity, Value};
 use sue_io::clip::{
     ClipAlign, ClipContent, ClipCorrection, ClipDrawColor, ClipEffects, ClipFill, ClipGradient,
-    ClipGradientRepeat, ClipGradientShape, ClipLayer, ClipLine, ClipPoint, ClipStop, ClipText,
-    ClipTextRun, ClipTone, ClipVector,
+    ClipGradientRepeat, ClipGradientShape, ClipLayer, ClipStop, ClipText,
+    ClipTextRun, ClipTone,
 };
 use sue_model::Response;
 
-use crate::brush::{Finish, SAME, Sample, Tip};
 use crate::doc;
 use crate::effects;
 use crate::filters::Filter;

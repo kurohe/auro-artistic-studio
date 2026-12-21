@@ -281,7 +281,7 @@ fonts-come-from-the-device = Sue sets text in the fonts installed on this device
 
 hub-home = Home
 hub-files = Files
-hub-welcome = Welcome to Sue
+hub-welcome = AuroPulsar
 hub-new = New
 hub-new-hint = Start something new in any studio
 hub-open = Open

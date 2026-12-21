@@ -10,7 +10,7 @@ use sue_model::picture;
 use sue_rice::{RiceDeclaration, RiceParameter};
 use sue_wm::{
     AppletContext, AppletId, AppletManifest, AppletRole, Choice, Facts, FilePick, PaletteEntry,
-    SettingsPage, ShellRequest, SueApplet,
+    SettingsPage, SueApplet,
 };
 
 use super::{

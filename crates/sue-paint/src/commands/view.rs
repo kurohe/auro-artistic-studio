@@ -11,7 +11,7 @@
 
 use std::collections::VecDeque;
 
-use egui::{Color32, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Rect, Shape, Stroke, Ui, pos2, vec2};
 use sue_core::{Arena, EntityId, Value};
 use sue_model::picture::{self, LayerKind};
 use sue_platform::time::Instant;
@@ -186,7 +186,7 @@ impl SuePaint {
             }
         }
         if self.view_marks.paths != PathsOn::Off {
-            let layers: Vec<EntityId> = match self.view_marks.paths {
+            let _layers: Vec<EntityId> = match self.view_marks.paths {
                 PathsOn::Selected => doc.layer.into_iter().chain(doc.picked.clone()).collect(),
                 _ => {
                     let mut out = Vec::new();
@@ -199,7 +199,7 @@ impl SuePaint {
                     out
                 }
             };
-            let line = Stroke::new(1.0, theme.border_active);
+            let _line = Stroke::new(1.0, theme.border_active);
         }
         let playing = doc.playing.map(|_| doc.frame);
         self.view_marks.note(cx.view.now, playing);

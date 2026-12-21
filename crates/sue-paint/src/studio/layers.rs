@@ -2,7 +2,7 @@
 
 use sue_core::{EntityId, Value};
 use sue_model::picture;
-use sue_wm::{AppletContext, ArenaEdit};
+use sue_wm::AppletContext;
 
 use super::SuePaint;
 use crate::doc;

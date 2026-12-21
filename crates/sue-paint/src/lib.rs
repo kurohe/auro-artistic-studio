@@ -77,7 +77,7 @@ pub use sue_picture::{
     quick, rulers, select, story, templates, three, timelapse, tools, warp,
 };
 // Private in Sue Paint before the move, so private here still.
-use sue_picture::{comps, smart};
+use sue_picture::comps;
 
 pub use bar_items::bar_button_rect;
 pub use commands::registry;

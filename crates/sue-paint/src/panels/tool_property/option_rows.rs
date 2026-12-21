@@ -2,7 +2,7 @@
 
 use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2};
 use sue_draw::{BrushOption, Section, SectionKind};
-use sue_wm::ui::{Density, Space};
+use sue_wm::ui::Density;
 
 use super::{Category, Rows, brush::dynamic_row, field_room};
 use crate::studio::TextureBox;
