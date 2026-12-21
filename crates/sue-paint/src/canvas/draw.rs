@@ -16,7 +16,10 @@ use std::collections::HashMap;
 
 use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape};
+use sue_brush::input::{Device, Kind, Pipeline, Sample, Settings as InputSettings};
 use sue_draw::{Dab, FittedLine, Fitter, IRect, Mode, Settings, Span, Vec2};
+use sue_model::BrushPreset;
+use sue_model::brush::{BrushRegistry, param};
 use sue_wm::AppletContext;
 
 use crate::studio::{Gesture, SuePaint};
@@ -52,8 +55,11 @@ fn dynamic_amount(size: f32) -> f32 {
 /// that grows with the brush's area; smooth mode checks each dab against
 /// the curve, whatever the brush. The pixels are made at lift (see
 /// `draw_release`), by the same rule.
-fn live_settings(size: f32) -> Settings {
-    let tol = (size * 0.075).clamp(0.25, 4.0);
+///
+/// `steady` is Stabilization, 0 (keeps to what was drawn) to 1.
+fn live_settings(size: f32, steady: f32) -> Settings {
+    let loose = (size * 0.075).clamp(0.25, 4.0);
+    let tol = 0.25 + (loose - 0.25) * steady;
     Settings { pos_tol: tol, rad_tol: tol, ..Settings::smooth() }
 }
 
@@ -80,9 +86,124 @@ fn simplify_line(source: &FittedLine, amount: f32) -> FittedLine {
 /// from it up the preview is the plain vector.
 const PIXEL_FILTER_BELOW: f32 = 50.0;
 
+/// The starting and ending of a simulated pen stroke, in pixels, as the
+/// brush engine's tapered brushes have them.
+const MOUSE_TAPER: f32 = 20.0;
+
+/// The brush engine's own pipeline for a mouse's stroke `size` across: its
+/// starting and ending thin the line, longer the quicker the mouse moves.
+fn mouse_pressure(size: f32) -> Pipeline {
+    let mut preset = BrushPreset::default();
+    preset.set(param::SIZE, size);
+    preset.taper.start = MOUSE_TAPER;
+    preset.taper.end = MOUSE_TAPER;
+    preset.taper.by_speed = true;
+    preset.taper.size = true;
+    preset.taper.opacity = false;
+    Pipeline::new(&preset, &BrushRegistry::standard(), InputSettings::new(Device::MOUSE))
+}
+
+/// Sorts the runs by row and joins those that overlap, so that no pixel
+/// is painted twice by a see-through stroke.
+fn joined(mut spans: Vec<Span>) -> Vec<Span> {
+    spans.sort_unstable();
+    spans.dedup_by(|next, kept| {
+        let joins = next.y == kept.y && next.x0 <= kept.x1;
+        if joins {
+            kept.x1 = kept.x1.max(next.x1);
+        }
+        joins
+    });
+    spans
+}
+
+/// `color` at `opacity` laid over one straight-alpha RGBA pixel.
+fn lay_over(pixel: &mut [u8], color: [u8; 3], opacity: f32) {
+    let under = f32::from(pixel[3]) / 255.0 * (1.0 - opacity);
+    let alpha = opacity + under;
+    if alpha <= 0.0 {
+        return;
+    }
+    for (channel, over) in pixel.iter_mut().zip(color) {
+        let mixed = (f32::from(over) * opacity + f32::from(*channel) * under) / alpha;
+        *channel = mixed.round() as u8;
+    }
+    pixel[3] = (alpha * 255.0).round() as u8;
+}
+
 /// What a segment's pixel rows depend on: its curve, radii and whether it
 /// ends the line.
 type SegmentKey = [u32; 11];
+
+/// The stroke's runs as a coverage mask with its edge softened by `blur`
+/// pixels and speckled by `grain` (0 to 1), laid over `pixels`.
+#[allow(clippy::too_many_arguments)]
+fn lay_soft(
+    pixels: &mut [u8],
+    [width, height]: [u32; 2],
+    spans: &[Span],
+    color: [u8; 3],
+    opacity: f32,
+    blur: f32,
+    grain: f32,
+) {
+    // Two box passes of this radius reach about `blur` pixels.
+    let r = (blur / 2.0).round() as i64;
+    let pad = 2 * r;
+    let edge = |v: Option<i64>, max: u32| v.unwrap_or(0).clamp(0, i64::from(max));
+    let x0 = edge(spans.iter().map(|s| i64::from(s.x0) - pad).min(), width);
+    let x1 = edge(spans.iter().map(|s| i64::from(s.x1) + pad).max(), width);
+    let y0 = edge(spans.iter().map(|s| i64::from(s.y) - pad).min(), height);
+    let y1 = edge(spans.iter().map(|s| i64::from(s.y) + 1 + pad).max(), height);
+    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    if w == 0 || h == 0 {
+        return;
+    }
+    let mut mask = vec![0.0_f32; w * h];
+    for span in spans {
+        let y = i64::from(span.y) - y0;
+        if y < 0 || y >= h as i64 {
+            continue;
+        }
+        for x in i64::from(span.x0).max(x0)..i64::from(span.x1).min(x1) {
+            mask[y as usize * w + (x - x0) as usize] = 1.0;
+        }
+    }
+    let r = r as usize;
+    if r > 0 {
+        // Rows, then columns, twice over, by running sums.
+        let mut line = Vec::new();
+        for _ in 0..2 {
+            for (count, len, step, next) in [(h, w, 1, w), (w, h, w, 1)] {
+                for n in 0..count {
+                    let at = n * next;
+                    line.clear();
+                    line.extend((0..len).map(|i| mask[at + i * step]));
+                    let mut sum: f32 = line.iter().take(r).sum();
+                    for i in 0..len {
+                        sum += line.get(i + r).copied().unwrap_or(0.0);
+                        if i > r {
+                            sum -= line[i - r - 1];
+                        }
+                        mask[at + i * step] = sum / (2 * r + 1) as f32;
+                    }
+                }
+            }
+        }
+    }
+    for (i, cover) in mask.into_iter().enumerate() {
+        if cover <= 1e-3 {
+            continue;
+        }
+        let (x, y) = (x0 as usize + i % w, y0 as usize + i / w);
+        // A fixed speckle per picture place, so strokes share one paper.
+        let hash = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
+        let noise = (hash.wrapping_mul(0x2C1B_3C6D) >> 24) as f32 / 255.0;
+        let alpha = opacity * cover.min(1.0) * (1.0 - grain * noise);
+        let at = (y * width as usize + x) * 4;
+        lay_over(&mut pixels[at..at + 4], color, alpha);
+    }
+}
 
 /// A Pixtor stroke under way.
 #[derive(Debug)]
@@ -91,9 +212,17 @@ pub(crate) struct DrawStroke {
     offset: [i64; 2],
     fitter: Fitter,
     color: [u8; 3],
+    /// How much the stroke covers what is under it, 0 to 1.
+    opacity: f32,
+    /// How soft the edge is (pixels) and how grainy (0 to 1).
+    blur: f32,
+    grain: f32,
     /// The brush size across, and whether pressure changes it.
     size: f32,
     by_pressure: bool,
+    /// Sizes a mouse's stroke as a pen would (Smooth); none for a pen, or
+    /// with Smooth off.
+    simulated: Option<Box<Pipeline>>,
     /// The last dab's place and pressure (layer pixels).
     last: Option<(Vec2, f32)>,
     /// The layer pixels that are inside the picture.
@@ -105,6 +234,9 @@ pub(crate) struct DrawStroke {
     rows: HashMap<SegmentKey, Vec<Span>>,
     /// The rows of a line of one dab.
     dot: Vec<Span>,
+    /// Stabilization, 0 to 1: how far the line is fitted loosely and
+    /// simplified.
+    steady: f32,
     /// The stroke moved since [`Self::line`] was worked out.
     stale: bool,
 }
@@ -128,15 +260,65 @@ impl DrawStroke {
         self.last = Some((to, pressure));
     }
 
+    /// Takes the pointer at `at`: with a simulated pen, through its
+    /// pipeline, else straight to the dabs.
+    fn take(&mut self, kind: Kind, at: Vec2, pressure: f32, time: f64) {
+        match &mut self.simulated {
+            Some(pipeline) => {
+                pipeline.push(Sample::new(kind, [at.x, at.y], time));
+                self.last = Some((at, 1.0));
+            }
+            None => self.feed(at, pressure),
+        }
+    }
+
+    /// Fits the simulated stroke again from its points: the ending moves
+    /// with the pointer, so dabs already laid change size.
+    fn refit(&mut self) {
+        let Some(pipeline) = &self.simulated else {
+            return;
+        };
+        let points = pipeline.points();
+        let mut fitter = Fitter::new(*self.fitter.settings());
+        let mut last: Option<(Vec2, f32)> = None;
+        for point in points {
+            let to = Vec2::new(point.pos[0], point.pos[1]);
+            let radius = 0.5 * point.size;
+            let (from, r0) = last.unwrap_or((to, radius));
+            let count = (((to - from).len() / STEP).ceil() as u32).max(1);
+            for n in 1..=count {
+                let t = n as f32 / count as f32;
+                fitter.push(Dab {
+                    center: from + (to - from) * t,
+                    radius: r0 + (radius - r0) * t,
+                });
+            }
+            last = Some((to, radius));
+        }
+        self.fitter = fitter;
+    }
+
+    /// The fitted line, simplified as far as Stabilization says.
+    fn steadied(&self) -> FittedLine {
+        simplify_line(self.fitter.line(), dynamic_amount(self.size) * self.steady)
+    }
+
     /// Simplifies [`Self::line`] again, at most once a frame however often
     /// the pen reports. No pixels are worked out until the pen lifts.
     pub(crate) fn refresh(&mut self) {
         if std::mem::take(&mut self.stale) {
-            self.line = simplify_line(self.fitter.line(), dynamic_amount(self.size));
-            if self.size < PIXEL_FILTER_BELOW {
+            self.refit();
+            self.line = self.steadied();
+            if self.pixel_preview() {
                 self.filter();
             }
         }
+    }
+
+    /// Small brushes are previewed by their pixels, and so is every
+    /// see-through stroke: the vector's pieces overlap and would darken.
+    fn pixel_preview(&self) -> bool {
+        self.size < PIXEL_FILTER_BELOW || self.opacity < 1.0
     }
 
     /// Brings [`Self::rows`] up to date with [`Self::line`].
@@ -171,13 +353,16 @@ impl DrawStroke {
     /// texture, so the cost follows the knots, not the brush size. `screen`
     /// takes a picture point to the screen.
     pub(crate) fn paint_preview(&self, painter: &Painter, screen: &impl Fn([f32; 2]) -> Pos2) {
-        let color = Color32::from_rgb(self.color[0], self.color[1], self.color[2]);
+        let [r, g, b] = self.color;
+        let alpha = (self.opacity * 255.0).round() as u8;
+        let color = Color32::from_rgba_unmultiplied(r, g, b, alpha);
         let (ox, oy) = (self.offset[0] as f32, self.offset[1] as f32);
         let mut mesh = Mesh::default();
         // Small brushes: the true pixel filter, flat rectangles over the
         // very pixels lifting will write.
-        if self.size < PIXEL_FILTER_BELOW {
-            for span in self.rows.values().flatten().chain(&self.dot) {
+        if self.pixel_preview() {
+            let spans = self.rows.values().flatten().chain(&self.dot);
+            for span in joined(spans.copied().collect()) {
                 let (x0, x1) = (span.x0 as f32 + ox, span.x1 as f32 + ox);
                 let (y0, y1) = (span.y as f32 + oy, span.y as f32 + 1.0 + oy);
                 let base = mesh.vertices.len() as u32;
@@ -282,16 +467,25 @@ impl SuePaint {
         if sub.tip.screen_size {
             size_across /= doc.view.zoom.max(0.01);
         }
+        let steady = sub.stabilization.min(100) as f32 / 100.0;
         self.gesture = Some(Gesture::Draw(Box::new(DrawStroke {
             offset: info.style.offset,
             // Fitted as finely as the brush can show and no finer (see
             // `live_settings`), so a big brush has few knobs and a cheap
             // fit; Simplify is worked on the finished stroke (see
             // `dynamic_amount`) from this line.
-            fitter: Fitter::new(live_settings(size_across.max(0.5))),
+            fitter: Fitter::new(live_settings(size_across.max(0.5), steady)),
             color: self.drawing_color(),
+            opacity: sub.tip.opacity.clamp(0.0, 1.0),
+            // Hardness softens up to half the brush; Blur edge adds to it.
+            blur: (1.0 - sub.tip.hardness.clamp(0.0, 1.0)) * size_across * 0.5
+                + sub.tip.blur,
+            grain: sub.tip.grain.clamp(0.0, 1.0),
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
+            // No pressure reported: a mouse.
+            simulated: (sub.tip.smooth && self.pressure.is_none())
+                .then(|| Box::new(mouse_pressure(size_across.max(0.5)))),
             last: None,
             clip: IRect::new(
                 (-info.style.offset[0]).max(0) as i32,
@@ -302,6 +496,7 @@ impl SuePaint {
             line: FittedLine::new(Mode::Smooth, 0.25, 0.25),
             rows: HashMap::new(),
             dot: Vec::new(),
+            steady,
             stale: false,
         })));
         self.draw_drag(pos, viewport, size);
@@ -316,6 +511,7 @@ impl SuePaint {
         };
         let p = view.to_picture(viewport, size, pos);
         let pressure = self.pressure.unwrap_or(1.0);
+        let time = self.clock.0;
         let Some(Gesture::Draw(stroke)) = self.gesture.as_mut() else {
             return;
         };
@@ -324,30 +520,31 @@ impl SuePaint {
         if stroke.last.is_some_and(|(last, _)| (at - last).len() < 1e-3) {
             return;
         }
-        stroke.feed(at, pressure);
+        let kind = if stroke.last.is_none() {
+            Kind::Down
+        } else {
+            Kind::Move
+        };
+        stroke.take(kind, at, pressure, time);
         stroke.stale = true;
     }
 
     /// The Pixtor lifted: the runs the preview showed are written to the
     /// layer's raster as one undo step. Nothing of the vector is kept.
     pub(super) fn draw_release(&mut self, mut stroke: DrawStroke, cx: &mut AppletContext<'_>) {
+        if let (true, Some((at, pressure))) = (stroke.simulated.is_some(), stroke.last) {
+            stroke.take(Kind::Up, at, pressure, self.clock.0);
+            stroke.refit();
+        }
         stroke.fitter.finish();
         // By the rules of pixel mode: a pixel is on when its center is
         // within the stroke.
-        let line = simplify_line(stroke.fitter.line(), dynamic_amount(stroke.size))
-            .with_mode(Mode::Pixel);
+        let line = stroke.steadied().with_mode(Mode::Pixel);
         let spans = line.pixel_spans(stroke.clip);
-        let [r, g, b] = stroke.color;
+        let (color, opacity) = (stroke.color, stroke.opacity);
+        let (blur, grain) = (stroke.blur, stroke.grain);
         self.rewrite(cx, &tr!("tool-pixtor"), |pixels, width, height| {
-            for span in &spans {
-                if span.y < 0 || span.y as u32 >= height {
-                    continue;
-                }
-                for x in span.x0.max(0) as u32..(span.x1.max(0) as u32).min(width) {
-                    let at = ((span.y as u32 * width + x) * 4) as usize;
-                    pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
-                }
-            }
+            lay_soft(pixels, [width, height], &spans, color, opacity, blur, grain);
         });
     }
 }

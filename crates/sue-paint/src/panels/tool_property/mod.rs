@@ -16,6 +16,7 @@ mod figure3d;
 mod fill;
 mod lines;
 mod operation;
+mod option_rows;
 mod paint;
 mod ruler;
 mod select;
@@ -758,9 +759,8 @@ impl SuePaint {
         let sub = self.toolbox.current_mut();
         match tool {
             tool if tool.paints() => {
-                // The Pixtor has its brush size and nothing else: it is
-                // fitted and written as plain pixels, so a brush's tip, ink
-                // and correction rows would do nothing.
+                // The Pixtor lists its own checklist: it is fitted and
+                // written as plain pixels, so most brush rows do nothing.
                 if tool == Tool::Pixtor {
                     paint::pixtor_properties(ui, rows, self.toolbox.current_mut());
                     return None;
@@ -931,32 +931,42 @@ impl SuePaint {
             Tool::Decoration,
         ];
         let slot = self.toolbox.current_entry();
-        let engines: Vec<Tool> = ENGINES
-            .into_iter()
-            .filter(|engine| slot.holds(*engine))
-            .collect();
-        if engines.len() < 2 {
+        let kind = slot.kind;
+        let now = self.toolbox.current();
+        // The sub tool each engine picks, and the engine's name.
+        let (subs, names): (Vec<usize>, Vec<String>) = if now.tool == Tool::Pixtor {
+            // The Pixtor's engines are its sub tools.
+            slot.subs()
+                .iter()
+                .enumerate()
+                .map(|(index, sub)| (index, crate::localize(&sub.name)))
+                .unzip()
+        } else {
+            ENGINES
+                .into_iter()
+                .filter_map(|engine| {
+                    let index = slot.subs().iter().position(|sub| sub.tool == engine)?;
+                    Some((index, engine.label()))
+                })
+                .unzip()
+        };
+        if subs.is_empty() || (subs.len() < 2 && now.tool != Tool::Pixtor) {
             return;
         }
-        let kind = slot.kind;
-        let now = self.toolbox.current().tool;
-        let mut chosen = engines.iter().position(|e| *e == now).unwrap_or(0);
-        let names: Vec<String> = engines.iter().map(|e| e.label()).collect();
+        let current = if now.tool == Tool::Pixtor {
+            subs.iter().position(|i| slot.subs()[*i].name == now.name)
+        } else {
+            subs.iter().position(|i| slot.subs()[*i].tool == now.tool)
+        };
+        let mut chosen = current.unwrap_or(0);
         let changed =
             sue_wm::ui::input::dropdown(("sue-paint-brush-engine", "engine"), &mut chosen, &names)
                 .label(&tr!("brush-engine"))
                 .width(ui.available_width())
                 .show(ui, theme)
                 .changed();
-        if changed
-            && let Some(index) = self
-                .toolbox
-                .current_entry()
-                .subs()
-                .iter()
-                .position(|sub| sub.tool == engines[chosen])
-        {
-            self.toolbox.pick_sub(kind, index);
+        if changed {
+            self.toolbox.pick_sub(kind, subs[chosen]);
         }
     }
 }

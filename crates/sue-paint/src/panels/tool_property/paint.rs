@@ -5,6 +5,7 @@
 use egui::Ui;
 
 use super::brush::{color_jitter, dynamic_row, starting_and_ending};
+use super::option_rows;
 use super::shape;
 use super::{Category, Rows};
 use crate::brush::{AntiAlias, Tip};
@@ -34,38 +35,13 @@ pub(super) fn paint_properties(
         );
         shape::erase_rows(ui, rows, sub);
     }
-    brush_size_row(ui, rows, &mut sub.tip);
-    let tip = &mut sub.tip;
-    let mut opacity = tip.opacity * 100.0;
-    if dynamic_row(
-        ui,
-        rows,
-        "opacity",
-        Category::Ink,
-        &tr!("opacity"),
-        &mut opacity,
-        0.0..=100.0,
-        " %",
-        false,
-        &mut tip.opacity_by,
-        |_, _| {},
-    ) {
-        tip.opacity = opacity / 100.0;
-    }
+    option_rows::draw(ui, rows, sue_draw::BrushOption::Size, sub);
+    option_rows::draw(ui, rows, sue_draw::BrushOption::Opacity, sub);
     if tool == Tool::Figure && sub.mode == crate::tools::LASSO_FILL {
         // How the fill mixes with what is under it.
         super::blend_mode_row(ui, rows, "lasso-fill-blend", &mut sub.blend);
     }
-    let tip = &mut sub.tip;
-    rows.percent(
-        ui,
-        "hardness",
-        Category::Ink,
-        &tr!("hardness"),
-        &mut tip.hardness,
-        0.0,
-        100.0,
-    );
+    option_rows::draw(ui, rows, sue_draw::BrushOption::Hardness, sub);
 
     let tip = &mut sub.tip;
     let levels: Vec<String> = AntiAlias::ALL.iter().map(|level| level.label()).collect();
@@ -145,15 +121,21 @@ pub(super) fn paint_properties(
     command
 }
 
-/// The Pixtor's settings: its brush size, and what sizes it. The rest of a
-/// brush's rows (tip, ink, correction, stroke) do nothing for a stroke that
-/// `sue-draw` fits and writes as plain pixels.
+/// The Pixtor's settings: its checklist, then Stabilization.
 pub(super) fn pixtor_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTool) {
-    brush_size_row(ui, rows, &mut sub.tip);
+    option_rows::sections(ui, rows, sue_draw::PIXTOR, sub);
+    rows.slider_u32(
+        ui,
+        "stabilization",
+        Category::Correction,
+        &tr!("stabilization"),
+        &mut sub.stabilization,
+        0..=100,
+    );
 }
 
 /// Brush size, its pressure dynamics, and the size options.
-fn brush_size_row(ui: &mut Ui, rows: &mut Rows<'_>, tip: &mut Tip) {
+pub(super) fn brush_size_row(ui: &mut Ui, rows: &mut Rows<'_>, tip: &mut Tip) {
     let (mut screen_size, mut at_least_one) = (tip.screen_size, tip.at_least_one);
     dynamic_row(
         ui,

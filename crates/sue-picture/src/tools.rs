@@ -506,7 +506,9 @@ impl Tool {
                     t.hardness = 1.0;
                     t.size_by.pressure = true;
                 }),
-            )],
+            )
+            // Full: the line fitted and simplified as the Pixtor does.
+            .stabilization(100)],
             // Clip Studio Paint's Correct line group, then Remove dust.
             Self::CorrectLine => {
                 let brush = |size: f32| {

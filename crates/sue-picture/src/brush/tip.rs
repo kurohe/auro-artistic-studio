@@ -299,6 +299,9 @@ pub struct Tip {
     /// Quicker strokes get longer starts and ends (Starting and ending by
     /// speed).
     pub taper_by_speed: bool,
+    /// The Pixtor sizes a mouse's stroke as if a pen's pressure drew it
+    /// (Smooth). Size only; a real pen is left as it is.
+    pub smooth: bool,
     /// How far the color wanders.
     pub jitter: Jitter,
     /// How much of the color under the brush it picks up and drags along,
@@ -336,6 +339,13 @@ pub struct Tip {
     /// one picked at random for each dab (more than 1 for a brush tip of
     /// several pictures).
     pub shape_count: u32,
+    /// How far the Pixtor blurs its stroke's edge, in pixels.
+    pub blur: f32,
+    /// The three knobs of Blur edge, as shares (0 to 1, never decreasing)
+    /// of the rail: where the stroke stops being solid, where it is half
+    /// clear and where it is fully clear. `blur` is the share between the
+    /// first and the last, of 100 pixels.
+    pub blur_knobs: [f32; 3],
 }
 
 /// A brush tip's shape made from a picture: how much each spot of a
@@ -539,6 +549,7 @@ impl Tip {
             ("taper_size".to_owned(), flag(self.taper_size)),
             ("taper_opacity".to_owned(), flag(self.taper_opacity)),
             ("taper_by_speed".to_owned(), flag(self.taper_by_speed)),
+            ("smooth".to_owned(), flag(self.smooth)),
             ("mix".to_owned(), self.mix.to_string()),
             ("follow".to_owned(), flag(self.follow)),
             ("follow_tilt".to_owned(), flag(self.follow_tilt)),
@@ -658,6 +669,7 @@ impl Tip {
         flag("taper_size", &mut tip.taper_size);
         flag("taper_opacity", &mut tip.taper_opacity);
         flag("taper_by_speed", &mut tip.taper_by_speed);
+        flag("smooth", &mut tip.smooth);
         number("mix", &mut tip.mix);
         flag("follow", &mut tip.follow);
         // Tips saved before it have none: they keep their turn.
@@ -729,6 +741,7 @@ impl Default for Tip {
             taper_size: true,
             taper_opacity: false,
             taper_by_speed: false,
+            smooth: true,
             jitter: Jitter::default(),
             mix: 0.0,
             shape: 0,
@@ -741,6 +754,8 @@ impl Default for Tip {
             ribbon: false,
             keep_colors: false,
             shape_count: 1,
+            blur: 0.0,
+            blur_knobs: [0.0; 3],
         }
     }
 }
@@ -1129,6 +1144,7 @@ impl Tip {
             taper_size: taper.size,
             taper_opacity: taper.opacity,
             taper_by_speed: taper.by_speed,
+            smooth: true,
             jitter: Jitter {
                 tip: color.tip,
                 hue: color.hue,
@@ -1167,6 +1183,8 @@ impl Tip {
             ribbon: preset.engine == EngineKind::Ribbon,
             keep_colors,
             shape_count: u32::try_from(count).unwrap_or(1),
+            blur: 0.0,
+            blur_knobs: [0.0; 3],
         }
     }
 }
