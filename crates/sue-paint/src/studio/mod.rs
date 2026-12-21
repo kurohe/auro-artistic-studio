@@ -179,52 +179,6 @@ pub(crate) enum Gesture {
     Engine(Box<crate::canvas::engine::EngineStroke>),
     /// A stroke of the Pixtor tool, on `sue-draw` (`canvas/draw.rs`).
     Draw(Box<crate::canvas::draw::DrawStroke>),
-    /// The eraser on a vector layer: its pixels and lines from before, the
-    /// lines now, and where the eraser last was (layer pixels).
-    VectorErase {
-        layer: EntityId,
-        before: Vec<u8>,
-        geometry: sue_model::Geometry,
-        lines: Vec<crate::vector::Line>,
-        last: [f32; 2],
-        radius: f32,
-        mode: crate::vector::Erase,
-        offset: [i64; 2],
-        changed: bool,
-        label: String,
-    },
-    /// A Correct Line drag on vector `layer`: its pixels and lines from
-    /// before, the lines as the drag began and now, the control point or
-    /// place it holds (line, sample, distance along), where it began and
-    /// last was (layer pixels), the path traced with its pressure, and the
-    /// lines Process whole line has done.
-    Correct {
-        layer: EntityId,
-        before: Vec<u8>,
-        geometry: sue_model::Geometry,
-        base: Vec<crate::vector::Line>,
-        lines: Vec<crate::vector::Line>,
-        grab: Option<(usize, usize, f32)>,
-        start: [f32; 2],
-        last: [f32; 2],
-        path: Vec<([f32; 2], f32)>,
-        done: Vec<usize>,
-        offset: [i64; 2],
-        changed: bool,
-        label: String,
-    },
-    /// The Object tool moving vector lines: the layer's pixels and lines
-    /// from before, the lines as the drag began, where it began and how far
-    /// it has moved them (layer pixels).
-    MoveLines {
-        layer: EntityId,
-        before: Vec<u8>,
-        geometry: sue_model::Geometry,
-        base: Vec<crate::vector::Line>,
-        start: [f32; 2],
-        by: [f32; 2],
-        offset: [i64; 2],
-    },
     /// Drawing a ruler with the Ruler Pen (picture pixels).
     RulerPen { points: Vec<[f32; 2]> },
     /// The Object tool on a camera folder: where the drag began (picture
@@ -374,9 +328,6 @@ pub(crate) enum Gesture {
         base: f32,
         moved: bool,
     },
-    /// A loop picking vector lines, the picked lines' box dragged, or
-    /// the Vector eraser over several layers (`canvas/lines.rs`).
-    Lines(Box<crate::canvas::lines::LinesGesture>),
     /// The Gradient tool on a gradient layer: one end of its line moved
     /// (`end` 0 the start, 1 the end), the other kept (picture pixels).
     GradientLine {
@@ -632,9 +583,6 @@ pub struct SuePaint {
     pub(crate) gesture: Option<Gesture>,
     /// Puppet warp, while it is on.
     pub(crate) warp: Option<WarpSession>,
-    /// The vector lines the Object tool has picked: their layer and
-    /// indices.
-    pub(crate) picked_lines: Option<(EntityId, Vec<usize>)>,
     /// The points of a curve ruler being placed (picture pixels).
     pub(crate) curve_points: Vec<[f32; 2]>,
     /// The corners of a polyline selection, balloon or frame being
@@ -893,12 +841,6 @@ pub struct SuePaint {
     /// Lines drawn or laid on a vector layer join their ends to the ends
     /// of lines near them (Vector magnet).
     pub(crate) vector_magnet: bool,
-    /// What Tool Property asked of the picked lines this frame.
-    pub(crate) pending_lines: Option<crate::canvas::lines::LineChange>,
-    /// The picked lines as they were while Tool Property shows a change.
-    pub(crate) line_preview: Option<crate::canvas::lines::LinePreview>,
-    /// The lines Tool Property's change shows now.
-    pub(crate) line_lines_shown: Option<Vec<crate::vector::Line>>,
     /// The hex codes typed for the picked lines' main and sub color.
     pub(crate) line_hex: [String; 2],
     /// Fill, when it looks at vector layers, stops at their lines'
@@ -1018,7 +960,6 @@ impl Default for SuePaint {
             last_ruler_click: None,
             gesture: None,
             warp: None,
-            picked_lines: None,
             curve_points: Vec::new(),
             polyline: Vec::new(),
             polyline_for: None,
@@ -1151,9 +1092,6 @@ impl Default for SuePaint {
             line_free: false,
             line_thicken: true,
             vector_magnet: false,
-            pending_lines: None,
-            line_preview: None,
-            line_lines_shown: None,
             line_hex: [String::new(), String::new()],
             fill_vector_path: false,
             page_view: None,
@@ -1359,9 +1297,6 @@ impl SuePaint {
     /// layer, which only pens, brushes and erasers draw on.
     pub(crate) fn paintable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
         let info = self.drawable(arena)?;
-        if crate::vector::is_vector(arena, info.id) {
-            return Err(tr!("vector-layer-draw-pens-brushes-pick", name = info.name));
-        }
         Ok(info)
     }
 

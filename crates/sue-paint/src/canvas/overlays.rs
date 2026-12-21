@@ -464,48 +464,6 @@ impl SuePaint {
         // The brush outline under the pointer.
         let tool = self.toolbox.tool();
         let mode = self.toolbox.current().mode;
-        if tool == Tool::CorrectLine
-            && let Some(layer) = doc.layer
-            && crate::vector::is_vector(&cx.world.arena, layer)
-        {
-            // The lines' control points, or the trace being drawn.
-            let offset = doc::layers(&cx.world.arena, doc.picture)
-                .into_iter()
-                .find(|info| info.id == layer)
-                .map_or([0, 0], |info| info.style.offset);
-            let shift = |at: [f32; 2]| screen([at[0] + offset[0] as f32, at[1] + offset[1] as f32]);
-            let lines = match &self.gesture {
-                Some(Gesture::Correct { lines, .. }) => lines.clone(),
-                _ => crate::vector::lines(&crate::vector::geometry(&cx.world.arena, layer)),
-            };
-            let violet = Color32::from_rgb(120, 160, 255);
-            if mode == 0 {
-                for line in &lines {
-                    for index in line.controls() {
-                        let at = shift(line.samples[index].at);
-                        let rect =
-                            Rect::from_center_size(at, Vec2::splat(marks::control_point(theme)));
-                        if line.is_corner(index) {
-                            painter.rect_filled(rect, egui::CornerRadius::ZERO, violet);
-                        } else {
-                            painter.rect_filled(rect, egui::CornerRadius::ZERO, Color32::WHITE);
-                            painter.rect_stroke(
-                                rect,
-                                egui::CornerRadius::ZERO,
-                                Stroke::new(marks::hair(theme), violet),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                    }
-                }
-            }
-            if let Some(Gesture::Correct { path, .. }) = &self.gesture
-                && path.len() > 1
-            {
-                let points: Vec<Pos2> = path.iter().map(|(at, _)| shift(*at)).collect();
-                painter.add(Shape::line(points, Stroke::new(marks::firm(theme), violet)));
-            }
-        }
         if tool == Tool::Operation
             && let Some(folder) = doc
                 .layer
@@ -681,10 +639,6 @@ impl SuePaint {
                     ));
                 }
             }
-        }
-        if tool == Tool::Operation {
-            // The picked vector lines, their box and the loop being drawn.
-            self.lines_overlay(&painter, &screen, &cx.world.arena, theme);
         }
         if response.hovered()
             && (tool.paints()

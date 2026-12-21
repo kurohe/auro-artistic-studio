@@ -156,7 +156,6 @@ fn reference_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemStat
 fn rasterize_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     when(paint.layer().is_some_and(|layer| {
         doc::rasterizes(facts.arena, layer)
-            || crate::vector::is_vector(facts.arena, layer)
             || SuePaint::is_file_object(facts.arena, layer)
     }))
 }
@@ -434,15 +433,9 @@ fn new_fill(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     new_raster(paint, cx, true);
 }
 
-fn new_vector(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
-        return;
-    };
-    let name = doc::new_layer_name(&cx.world.arena, picture);
-    match doc::add_vector_layer(&cx.world.arena, picture, paint.layer(), name) {
-        Ok((spawn, id)) => apply_and_pick(paint, cx, spawn, id),
-        Err(error) => cx.fail(error),
-    }
+/// A placeholder that keeps the New Vector Layer button and its icon.
+fn new_vector(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    cx.notify("Vector layers are not available yet.".to_owned());
 }
 
 fn new_paper(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -1072,10 +1065,9 @@ fn no_palette_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_
 /// Convert Layer: its dialog, set to the kind the layer is not.
 fn convert(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(info) = paint.layer_info(&cx.world.arena) {
-        let vector = crate::vector::is_vector(&cx.world.arena, info.id);
         paint.dialog = Some(Dialog::Convert(ConvertDialog::new(
             info.id,
-            u8::from(!vector),
+            0,
             info.name,
         )));
     }

@@ -15,13 +15,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use sue_core::{Arena, CHILD, Entity, EntityId, Relation};
-use sue_model::brush::{Pick, PictureRef, TipSource};
+use sue_model::brush::{PictureRef, TipSource};
 use sue_model::{BrushPreset, class};
 use sue_picture::tools::brush_rows::{BrushRows, PresetRows};
 
 use crate::brush::Tip;
 use crate::tools::{SubTool, Tool};
-use crate::vector::{BrushPicture, LineBrush};
 
 /// The brush file in Sue Paint's data folder.
 pub(crate) const FILE: &str = "sub-tool-brushes.sue";
@@ -54,52 +53,13 @@ pub(crate) fn tips_of(sub: &SubTool) -> Vec<u32> {
     (sub.tip.shape..sub.tip.shape.saturating_add(sub.tip.shape_count.max(1))).collect()
 }
 
-/// Lays `rows` over `brush`, the brush of a sub tool with `tip`: the
-/// preset's settings, and the tip's pictures when a person chose them.
-pub(crate) fn apply_preset_rows(brush: &mut LineBrush, rows: &PresetRows, tip: &Tip) {
-    rows.apply(&mut brush.preset, tip.spacing);
-    if rows.tips.is_empty() {
-        return;
-    }
-    let mut refs = Vec::new();
-    let mut pictures = Vec::new();
-    for id in &rows.tips {
-        if let Some(picture) = crate::brush::shape(*id)
-            .as_deref()
-            .and_then(BrushPicture::of_shape)
-        {
-            let hash = picture.hash();
-            refs.push(PictureRef::Hash(hash));
-            if !pictures.iter().any(|(known, _)| *known == hash) {
-                pictures.push((hash, picture));
-            }
-        }
-    }
-    if refs.is_empty() {
-        return;
-    }
-    let (pick, keep_colors) = match &brush.preset.tip {
-        TipSource::Images {
-            pick, keep_colors, ..
-        } => (*pick, *keep_colors),
-        _ => (Pick::Random, tip.keep_colors),
-    };
-    brush.preset.tip = TipSource::Images {
-        pictures: refs,
-        pick,
-        keep_colors,
-    };
-    brush.pictures = pictures;
-}
-
 /// The preset settings `sub` paints with now: what a person set, else
 /// its brush's own.
 pub(crate) fn preset_rows_of(sub: &SubTool) -> PresetRows {
-    sub.brush_rows.preset.clone().unwrap_or_else(|| {
-        crate::canvas::engine::brush_of(sub, false, false)
-            .map(|brush| PresetRows::of_preset(&brush.preset))
-            .unwrap_or_default()
-    })
+    sub.brush_rows
+        .preset
+        .clone()
+        .unwrap_or_else(|| PresetRows::of_preset(&sub.tip.to_preset()))
 }
 
 fn text<'p>(preset: &'p BrushPreset, key: &str) -> Option<&'p str> {
@@ -112,8 +72,19 @@ fn text<'p>(preset: &'p BrushPreset, key: &str) -> Option<&'p str> {
 /// pictures named as the brush tips Sue Paint keeps; `None` for a sub tool
 /// that does not paint.
 pub(crate) fn to_preset(sub: &SubTool) -> Option<BrushPreset> {
-    let brush = crate::canvas::engine::brush_of(sub, false, false)?;
-    let mut preset = brush.preset;
+    if !matches!(
+        sub.tool,
+        Tool::Pen
+            | Tool::Pencil
+            | Tool::Brush
+            | Tool::Airbrush
+            | Tool::Decoration
+            | Tool::Eraser
+            | Tool::Blend
+    ) {
+        return None;
+    }
+    let mut preset = sub.tip.to_preset();
     let names: Vec<String> = tips_of(sub)
         .into_iter()
         .filter_map(crate::brush::shape)
@@ -163,7 +134,6 @@ pub(crate) fn from_preset(tool: Tool, preset: &BrushPreset) -> SubTool {
         preset_rows.tips = names;
     }
     sub.brush_rows = rows;
-    sub.behaviours = Some(sue_brush::paint::Behaviours::from_preset(preset));
     sub.stabilization = preset.input.stabilization;
     sub.adjust_by_speed = preset.input.by_speed;
     sub.correction = preset.input.post_correction;
@@ -323,14 +293,6 @@ pub(crate) fn copy_shape(from: &SubTool, to: &mut SubTool) {
         rows.tips.clear();
     }
     to.brush_rows.preset = Some(rows);
-    let source = crate::canvas::engine::behaviours_of(from);
-    let mut b = crate::canvas::engine::behaviours_of(to);
-    b.spray = source.spray;
-    b.tip_order = source.tip_order;
-    b.flip = source.flip;
-    b.gap_density = source.gap_density;
-    b.tip_blend = source.tip_blend;
-    to.behaviours = Some(b);
 }
 
 /// The brush shapes to pick from for `tool`: Sue Paint's own (the shape of
@@ -406,10 +368,6 @@ impl crate::studio::SuePaint {
     /// picker offers while it is open.
     pub(crate) fn brush_rows_frame(&mut self, cx: &mut sue_wm::AppletContext<'_>) {
         if !self.brush_work.kept.loaded {
-            // The papers made from materials, registered once.
-            if let Some(folder) = crate::materials::location(cx) {
-                crate::material_props::load_papers(&folder);
-            }
             let kept = crate::colorsets::folder(cx)
                 .map(|folder| Kept::load(&folder))
                 .unwrap_or_else(|| {
@@ -568,10 +526,6 @@ mod tests {
             bezier: true,
             overflow: Some(AntiOverflow::default()),
         };
-        let mut b = crate::canvas::engine::behaviours_of(&sub);
-        b.sharp_angles = false;
-        b.spray = Some(sue_brush::paint::Spray::default());
-        sub.behaviours = Some(b);
         sub
     }
 
@@ -583,28 +537,10 @@ mod tests {
         let back = from_preset(Tool::Brush, &BrushPreset::from_bytes(&bytes).unwrap());
         assert_eq!(back.tip, sub.tip);
         assert_eq!(back.brush_rows, sub.brush_rows);
-        assert_eq!(back.behaviours, sub.behaviours);
         assert_eq!(
             (back.stabilization, back.correction, back.mode),
             (sub.stabilization, sub.correction, sub.mode)
         );
-        // And it paints with the very same brush.
-        let painted = |sub: &SubTool| {
-            crate::canvas::engine::brush_of(sub, false, false)
-                .unwrap()
-                .preset
-        };
-        assert_eq!(painted(&back).to_bytes(), painted(&sub).to_bytes());
-        assert_eq!(painted(&sub).blend, sue_model::BlendMode::Multiply);
-        // A pen in its own mode is laid through the paint behaviours.
-        let mut pen = Tool::Pen.sub_tools().remove(0);
-        pen.brush_rows.preset = Some(PresetRows {
-            blend: sue_model::BlendMode::Lighten,
-            ..preset_rows_of(&pen)
-        });
-        let brush = crate::canvas::engine::brush_of(&pen, false, false).unwrap();
-        assert_eq!(brush.preset.blend, sue_model::BlendMode::Lighten);
-        assert!(!sue_brush::worker::Brush::new(brush.preset, [0.0; 3]).is_plain());
     }
 
     #[test]
@@ -641,6 +577,5 @@ mod tests {
             "the pen's own ink"
         );
         assert_eq!(to.tip.size, size);
-        assert!(crate::canvas::engine::behaviours_of(&to).spray.is_some());
     }
 }

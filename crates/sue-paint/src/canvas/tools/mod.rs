@@ -51,7 +51,6 @@ mod ruler;
 mod select;
 mod text;
 mod three;
-mod vector;
 mod view;
 
 /// Where a press landed and what came with it, as the tool it goes to
@@ -117,8 +116,8 @@ impl SuePaint {
             Tool::AutoSelect => self.auto_select(press.p, &sub, press.op, press.size, cx),
             Tool::MoveLayer => self.move_press(&press, &sub, cx),
             Tool::Operation => self.operation_press(&press, &sub, cx),
-            Tool::CorrectLine => self.correct_press(&press, sub, cx),
             Tool::Pixtor => self.pixtor_press(&press, sub, cx),
+            Tool::CorrectLine => {}
         }
     }
 
@@ -137,12 +136,9 @@ impl SuePaint {
             Some(Gesture::Engine(_)) => self.engine_drag(pos, viewport, size),
             Some(Gesture::Draw(_)) => self.draw_drag(pos, viewport, size),
             Some(Gesture::Blend { .. }) => self.blend_drag(pos, viewport, size, cx),
-            Some(Gesture::VectorErase { .. }) => self.vector_erase_drag(pos, viewport, size, cx),
-            Some(Gesture::MoveLines { .. }) => self.move_lines_drag(pos, viewport, size, cx),
             Some(Gesture::Pose { .. }) => self.pose_drag(pos, viewport, size, cx),
             Some(Gesture::Orbit { .. }) => self.orbit_drag(pos, cx),
             Some(Gesture::Camera { .. }) => self.camera_drag(pos, viewport, size),
-            Some(Gesture::Correct { .. }) => self.correct_drag(pos, viewport, size, cx),
             Some(Gesture::Transform { .. }) => self.transform_box_drag(pos, viewport, size, cx),
             Some(Gesture::RulerHandle { .. }) => self.ruler_handle_drag(pos, viewport, size, cx),
             Some(Gesture::Pin { .. }) => self.pin_drag(pos, viewport, size, cx),
@@ -161,7 +157,6 @@ impl SuePaint {
             Some(Gesture::Bucket { .. }) => self.bucket_drag(pos, viewport, size),
             Some(Gesture::Scrub { .. }) => self.scrub_drag(pos, viewport, size, cx),
             Some(Gesture::Keyed { .. }) => self.keyed_drag(pos, viewport, size, cx),
-            Some(Gesture::Lines(_)) => self.lines_drag(pos, viewport, size, cx),
             Some(Gesture::GradientLine { .. }) => self.gradient_line_drag(pos, viewport, size),
             Some(Gesture::Nudge { .. }) => self.nudge_drag(pos, viewport, size, cx),
             Some(Gesture::CanvasSize { .. }) => self.canvas_size_drag(pos, viewport, size),
@@ -236,9 +231,6 @@ impl SuePaint {
                 _ => {}
             },
             Gesture::Draw(stroke) => self.draw_release(*stroke, cx),
-            gesture @ Gesture::VectorErase { .. } => self.vector_erase_release(gesture, cx),
-            gesture @ Gesture::Correct { .. } => self.correct_release(gesture, cx),
-            gesture @ Gesture::MoveLines { .. } => self.move_lines_release(gesture, cx),
             gesture @ Gesture::RulerPen { .. } => self.ruler_pen_release(gesture, cx),
             Gesture::Camera { .. } => self.camera_release(cx),
             Gesture::Orbit {
@@ -280,7 +272,6 @@ impl SuePaint {
             | Gesture::BrushSize { .. } => {}
             gesture @ Gesture::Blend { .. } => self.blend_release(gesture, cx),
             gesture @ Gesture::Bucket { .. } => self.bucket_release(gesture, size, cx),
-            Gesture::Lines(gesture) => self.lines_release(*gesture, cx),
             gesture @ Gesture::GradientLine { .. } => self.gradient_line_release(gesture, cx),
             gesture @ Gesture::Nudge { .. } => self.nudge_release(gesture, cx),
             Gesture::CanvasSize { .. } => {}

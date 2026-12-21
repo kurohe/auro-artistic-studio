@@ -26,7 +26,7 @@ use super::sut::{TipPicture, sha256};
 /// The property that marks the library's own folder.
 pub const LIBRARY: &str = "sue.brush.library";
 /// The property of a set made for one tool: the tool's key
-/// (`sue_brush::presets::TOOLS`).
+/// (the tool's key).
 pub const TOOL: &str = "sue.brush.tool";
 /// The class of a tip or paper picture.
 pub const PICTURE: &str = "sue.brush.picture";
@@ -168,24 +168,9 @@ pub fn standard() -> Arena {
             .with_id(root)
             .with_property(LIBRARY, true),
     );
-    let mut made: BTreeMap<String, EntityId> = BTreeMap::new();
-    for preset in sue_brush::presets::builtin() {
-        let tool = sue_brush::presets::tool_of(&preset)
-            .unwrap_or_default()
-            .to_owned();
-        let what = format!("set:{tool}/{}", preset.group);
-        let set = *made.entry(what.clone()).or_insert_with(|| {
-            let id = stable_id(&what);
-            let _ = arena.insert_keep_id(set_entity(id, &preset.group, Some(&tool)));
-            let order = arena.relations().next_order(root, CHILD);
-            let _ = arena.relate(Relation::new(root, CHILD, id).ordered(order));
-            id
-        });
-        let id = stable_id(&preset.id);
-        let _ = arena.insert_keep_id(brush_entity(id, preset));
-        let order = arena.relations().next_order(set, CHILD);
-        let _ = arena.relate(Relation::new(set, CHILD, id).ordered(order));
-    }
+    // Built-in presets lived in the removed `sue_brush` crate; the library
+    // starts empty and is filled from installed brush files.
+    let _ = root;
     arena
 }
 

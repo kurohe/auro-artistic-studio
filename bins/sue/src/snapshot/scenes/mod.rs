@@ -46,7 +46,6 @@ mod paint_start;
 mod paint_timeline;
 mod paint_tools;
 mod paint_touch;
-mod paint_vector;
 mod paint_view;
 mod settings;
 mod shell;
@@ -223,9 +222,6 @@ pub(super) fn run(tour: &mut Tour<'_>) -> Result<(), String> {
     paint_export::scenes(tour)?;
     // 28n to 28r. The export settings dialog and the batch list.
     ui_export::scenes(tour)?;
-    // 36a and 36b. Picked vector lines and Vector magnet, last, since
-    // their steps stay in Sue Paint's history.
-    paint_vector::scenes(tour)?;
     // 08s. A pen line painted by the brush engine, after everything.
     paint_engine::pen_stroke(tour)?;
     // 08x. A line of each family of brushes, after 08s.

@@ -62,5 +62,4 @@ pub mod three;
 pub mod timelapse;
 pub mod tools;
 pub mod transform;
-pub mod vector;
 pub mod warp;

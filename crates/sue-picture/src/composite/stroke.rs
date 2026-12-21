@@ -6,54 +6,7 @@ use sue_core::{Arena, EntityId};
 
 use super::gather::{Layer, Source, gather_view, prepare};
 use super::rows::{Stack, composite_span, fold, fold_plain, pixel, rows, shown, to_byte, unit};
-use super::{Compositor, LiveStroke, RenderOptions, share_pool, workers};
-
-/// A stroke of the brush worker (`sue_brush::worker`) shown over its
-/// layer: the compositor reads the coverage the worker has laid so far
-/// and lays the stroke's ink with it, the way the merge on lift will.
-#[derive(Debug, Clone)]
-pub struct BrushLive {
-    layer: EntityId,
-    view: std::sync::Arc<sue_brush::worker::LiveView>,
-}
-
-impl BrushLive {
-    /// The stroke `view` shows, painted on `layer`.
-    #[must_use]
-    pub fn new(layer: EntityId, view: std::sync::Arc<sue_brush::worker::LiveView>) -> Self {
-        Self { layer, view }
-    }
-}
-
-impl LiveStroke for BrushLive {
-    fn layer(&self) -> EntityId {
-        self.layer
-    }
-
-    fn bounds(&self) -> Option<[i64; 4]> {
-        self.view.bounds().map(|rect| {
-            [
-                i64::from(rect.x0),
-                i64::from(rect.y0),
-                i64::from(rect.x1),
-                i64::from(rect.y1),
-            ]
-        })
-    }
-
-    fn over(&self, x: i64, y: i64, under: [f32; 4]) -> [f32; 4] {
-        self.view.over(x, y, under)
-    }
-}
-
-/// Has the compositor split its work over the brush worker's pool
-/// (`sue_brush::worker::shared_pool`), so painting and showing share one
-/// set of cores, and answers that pool.
-pub fn share_brush_pool() -> std::sync::Arc<sue_core::JobPool> {
-    let pool = sue_brush::worker::shared_pool();
-    share_pool(&pool);
-    pool
-}
+use super::{Compositor, RenderOptions, workers};
 
 /// Side of a [`Focus`] tile.
 const FOCUS_TILE: u32 = 64;
@@ -715,26 +668,5 @@ impl Compositor {
         self.focus = focus.map(|(focus, _, _)| focus);
         self.record(rects);
         self.seen = signature;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use sue_brush::input::{Device, Kind, Sample, Settings};
-    use sue_brush::worker::{Brush, StrokeWorker};
-    use sue_core::txn::SetProperty;
-    use sue_core::{Color, JobPool, ReversibleTransaction};
-    use sue_model::BrushPreset;
-    use sue_model::brush::param;
-
-    use super::*;
-    use crate::doc::{self, NewPicture};
-
-    #[test]
-    fn sharing_the_brush_pool_sizes_the_compositors_splits() {
-        let pool = share_brush_pool();
-        assert_eq!(workers(), pool.threads().max(1));
     }
 }

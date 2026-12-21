@@ -882,21 +882,7 @@ impl SuePaint {
             .and_then(picture::size)
             .unwrap_or([1, 1]);
         let made: Result<(doc::Edit, Option<EntityId>), String> = match purpose {
-            "import-vector" => String::from_utf8(bytes)
-                .map_err(|_| tr!("the-file-is-not-text"))
-                .and_then(|text| sue_io::svg::parse_svg(&text))
-                .and_then(|drawing| {
-                    let lines = crate::vector::from_svg(&drawing, size);
-                    if lines.is_empty() {
-                        return Err(tr!("the-drawing-has-no-lines"));
-                    }
-                    let (spawn, id) =
-                        doc::add_vector_lines(arena, picture, below, name.clone(), &lines)?;
-                    Ok((
-                        doc::Edit::new(tr!("import-vector", name = name)).then(spawn),
-                        Some(id),
-                    ))
-                }),
+            "import-vector" => Err("Vector layers are not available yet.".to_owned()),
             "import-movie" => sue_io::decode_frames(&bytes).and_then(|(frames, fps)| {
                 let (edit, track) =
                     crate::anim::import_frames(arena, picture, below, &name, &frames, fps)?;

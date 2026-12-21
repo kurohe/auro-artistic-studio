@@ -1,11 +1,8 @@
 //! The brushes of the picture studios.
 //!
-//! Every new stroke is painted by the brush engine (the `sue-brush`
-//! crate); [`engine`] reads a sub tool's tip as the brush it paints with.
 //! The [`Tip`] a sub tool keeps its settings in (what the Tool Property
-//! palette edits) lives in [`tip`].
+//! palette edits) lives in [`tip`]. Painting is to be rebuilt on `sue-draw`.
 
-pub mod engine;
 pub mod tip;
 
 pub use tip::{

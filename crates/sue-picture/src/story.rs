@@ -498,8 +498,7 @@ pub fn separate(
                 }
                 // The right half is plain pixels: vector lines and text
                 // stay with the left page.
-                let class =
-                    if layer.class() == crate::vector::CLASS || layer.class() == crate::doc::TEXT {
+                let class = if layer.class() == crate::doc::TEXT {
                         sue_model::class::LAYER
                     } else {
                         layer.class()

@@ -9,18 +9,15 @@
 
 mod brush;
 mod comic;
-mod correct;
 mod effect;
 mod figure;
 mod figure3d;
 mod fill;
-mod lines;
 mod operation;
 mod option_rows;
 mod paint;
 mod ruler;
 mod select;
-mod shape;
 mod text;
 mod three;
 mod transform;
@@ -772,11 +769,6 @@ impl SuePaint {
                 }
                 // Vector magnet is a correction of the line: in Sub Tool
                 // Detail it shows with Correction, with its eye.
-                if matches!(tool, Tool::Pen | Tool::Pencil | Tool::Brush | Tool::Figure) {
-                    rows.row(ui, "vector-magnet", Category::Correction, |ui, _, _| {
-                        self.magnet_row(ui, theme);
-                    });
-                }
                 let sub = self.toolbox.current_mut();
                 if tool == Tool::Figure {
                     figure::figure_properties(ui, rows, sub);
@@ -785,9 +777,6 @@ impl SuePaint {
             }
             Tool::Fill | Tool::AutoSelect => {
                 fill::fill_properties(ui, rows, tool, sub, &mut self.select_op);
-                if tool == Tool::Fill {
-                    self.vector_path_row(ui, theme);
-                }
             }
             Tool::Gradient => {
                 let colors = [self.main, self.sub, self.drawing_color()];
@@ -804,7 +793,6 @@ impl SuePaint {
             Tool::Hand => hand_properties(ui, rows, sub),
             Tool::MoveLayer => operation::move_properties(ui, rows, sub),
             Tool::Ruler => command = ruler::ruler_properties(ui, rows, sub),
-            Tool::CorrectLine => correct::correct_line_properties(ui, rows, sub),
             Tool::Blend => paint::blend_properties(ui, rows, sub),
             Tool::Frame => comic::frame_properties(ui, rows, sub),
             Tool::Balloon => comic::balloon_properties(ui, rows, sub),
@@ -870,9 +858,6 @@ impl SuePaint {
             return None;
         }
         // The Object tool on a vector layer: the picked lines' settings.
-        if tool == Tool::Operation && self.line_properties(ui, arena, theme) {
-            return None;
-        }
         // The Gradient or Object tool on a gradient layer: its gradient,
         // which stays editable.
         if self.edited_gradient_layer(arena).is_some()

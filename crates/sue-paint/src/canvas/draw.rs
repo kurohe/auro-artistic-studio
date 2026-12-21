@@ -17,12 +17,12 @@ use std::sync::Arc;
 
 use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape};
-use sue_brush::input::{Device, Kind, Pipeline, Sample, Settings as InputSettings};
 use sue_draw::{Dab, FittedLine, Fitter, IRect, Mode, Settings, Span, Vec2};
 use sue_model::BrushPreset;
 use sue_model::brush::{BrushRegistry, param};
 use sue_wm::AppletContext;
 
+use crate::canvas::pen::PenSim;
 use crate::studio::{Gesture, SuePaint, TextureTile};
 use crate::tools::SubTool;
 
@@ -111,23 +111,6 @@ fn simplify_line(source: &FittedLine, amount: f32) -> FittedLine {
 /// Brushes under this size across are previewed through the pixel filter;
 /// from it up the preview is the plain vector.
 const PIXEL_FILTER_BELOW: f32 = 50.0;
-
-/// The starting and ending of a simulated pen stroke, in pixels, as the
-/// brush engine's tapered brushes have them.
-const MOUSE_TAPER: f32 = 20.0;
-
-/// The brush engine's own pipeline for a mouse's stroke `size` across: its
-/// starting and ending thin the line, longer the quicker the mouse moves.
-fn mouse_pressure(size: f32) -> Pipeline {
-    let mut preset = BrushPreset::default();
-    preset.set(param::SIZE, size);
-    preset.taper.start = MOUSE_TAPER;
-    preset.taper.end = MOUSE_TAPER;
-    preset.taper.by_speed = true;
-    preset.taper.size = true;
-    preset.taper.opacity = false;
-    Pipeline::new(&preset, &BrushRegistry::standard(), InputSettings::new(Device::MOUSE))
-}
 
 /// Sorts the runs by row and joins those that overlap, so that no pixel
 /// is painted twice by a see-through stroke.
@@ -331,7 +314,7 @@ pub(crate) struct DrawStroke {
     by_pressure: bool,
     /// Sizes a mouse's stroke as a pen would (Smooth); none for a pen, or
     /// with Smooth off.
-    simulated: Option<Box<Pipeline>>,
+    simulated: Option<Box<PenSim>>,
     /// The last dab's place and pressure (layer pixels).
     last: Option<(Vec2, f32)>,
     /// The layer pixels that are inside the picture.
@@ -374,10 +357,11 @@ impl DrawStroke {
 
     /// Takes the pointer at `at`: with a simulated pen, through its
     /// pipeline, else straight to the dabs.
-    fn take(&mut self, kind: Kind, at: Vec2, pressure: f32, time: f64) {
+    fn take(&mut self, at: Vec2, pressure: f32, time: f64) {
         match &mut self.simulated {
-            Some(pipeline) => {
-                pipeline.push(Sample::new(kind, [at.x, at.y], time));
+            Some(pen) => {
+                let _ = pressure;
+                pen.push(at, time);
                 self.last = Some((at, 1.0));
             }
             None => self.feed(at, pressure),
@@ -387,15 +371,14 @@ impl DrawStroke {
     /// Fits the simulated stroke again from its points: the ending moves
     /// with the pointer, so dabs already laid change size.
     fn refit(&mut self) {
-        let Some(pipeline) = &self.simulated else {
+        let Some(pen) = &self.simulated else {
             return;
         };
-        let points = pipeline.points();
+        let points = pen.points();
         let mut fitter = Fitter::new(*self.fitter.settings());
         let mut last: Option<(Vec2, f32)> = None;
-        for point in points {
-            let to = Vec2::new(point.pos[0], point.pos[1]);
-            let radius = 0.5 * point.size;
+        for (to, size) in points {
+            let radius = 0.5 * size;
             let (from, r0) = last.unwrap_or((to, radius));
             let count = (((to - from).len() / dab_step(self.size)).ceil() as u32).max(1);
             for n in 1..=count {
@@ -595,7 +578,7 @@ impl SuePaint {
             by_pressure: sub.tip.size_by.pressure,
             // No pressure reported: a mouse.
             simulated: (sub.tip.smooth && self.pressure.is_none())
-                .then(|| Box::new(mouse_pressure(size_across.max(0.5)))),
+                .then(|| Box::new(PenSim::new(size_across.max(0.5)))),
             last: None,
             clip: IRect::new(
                 (-info.style.offset[0]).max(0) as i32,
@@ -631,20 +614,14 @@ impl SuePaint {
         if stroke.last.is_some_and(|(last, _)| (at - last).len() < 1e-3) {
             return;
         }
-        let kind = if stroke.last.is_none() {
-            Kind::Down
-        } else {
-            Kind::Move
-        };
-        stroke.take(kind, at, pressure, time);
+        stroke.take(at, pressure, time);
         stroke.stale = true;
     }
 
     /// The Pixtor lifted: the runs the preview showed are written to the
     /// layer's raster as one undo step. Nothing of the vector is kept.
     pub(super) fn draw_release(&mut self, mut stroke: DrawStroke, cx: &mut AppletContext<'_>) {
-        if let (true, Some((at, pressure))) = (stroke.simulated.is_some(), stroke.last) {
-            stroke.take(Kind::Up, at, pressure, self.clock.0);
+        if stroke.simulated.is_some() {
             stroke.refit();
         }
         stroke.fitter.finish();

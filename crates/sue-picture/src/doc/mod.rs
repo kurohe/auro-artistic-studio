@@ -22,8 +22,7 @@ mod selecting;
 mod picked_tests;
 
 pub use convert::{
-    fitted, flip_canvas, rasterize, resample, resize_canvas, resize_rgba, rotate_canvas, vectorize,
-};
+    fitted, flip_canvas, rasterize, resample, resize_canvas, resize_rgba, rotate_canvas, };
 pub use folders::{
     HIDDEN_GROUP, MEMBER, OPEN, delete_folder, folder_blend, folder_of, folders_around,
     is_folder, is_hidden_group, is_open, members, new_folder, set_folder,
@@ -38,7 +37,7 @@ pub use kinds::{
 };
 pub use layers::{
     CORRECTION, CORRECTION_FILTER, MASKING, REFERENCE, TEXT, add_layer_pixels, add_layers_pixels,
-    add_paper, add_raster_layer, add_raster_layer_at, add_vector_layer, add_vector_lines, delete,
+    add_paper, add_raster_layer, add_raster_layer_at, delete,
     duplicate, is_masking, is_reference, landed, merge_down, merge_layers, merge_visible,
     new_correction, transfer_down,
 };
@@ -648,55 +647,6 @@ mod tests {
             move_shapes("10,20 30,40;e:1,2,3,4", [5.0, -5.0], [2.0, 2.0]),
             "30,30 70,70;e:12,-6,16,-2"
         );
-    }
-
-    #[test]
-    fn vector_layers_rasterize_in_place_and_reference_layers_are_marked() {
-        let mut arena = Arena::new();
-        let (mut edit, picture) = create(&NewPicture {
-            width: 8,
-            height: 8,
-            ..NewPicture::default()
-        })
-        .unwrap();
-        sue_core::ReversibleTransaction::apply(&mut edit, &mut arena).unwrap();
-        let below = layers(&arena, picture).last().map(|info| info.id);
-        let (mut spawn, vector) =
-            add_vector_layer(&arena, picture, below, "Ink".to_owned()).unwrap();
-        sue_core::ReversibleTransaction::apply(&mut spawn, &mut arena).unwrap();
-        let mut opacity = set(vector, picture::OPACITY, 0.5);
-        sue_core::ReversibleTransaction::apply(&mut opacity, &mut arena).unwrap();
-        let before: Vec<String> = layers(&arena, picture)
-            .into_iter()
-            .map(|info| info.name)
-            .collect();
-        let (mut edit, raster_layer) = rasterize(&arena, picture, vector).unwrap();
-        sue_core::ReversibleTransaction::apply(&mut edit, &mut arena).unwrap();
-        let after = layers(&arena, picture);
-        assert_eq!(
-            after
-                .iter()
-                .map(|info| info.name.clone())
-                .collect::<Vec<_>>(),
-            before,
-            "in the same place"
-        );
-        assert!(!crate::vector::is_vector(&arena, raster_layer));
-        assert!(
-            (after.last().unwrap().style.opacity - 0.5).abs() < 1e-6,
-            "its properties kept"
-        );
-        assert!(rasterize(&arena, picture, raster_layer).is_err());
-        sue_core::ReversibleTransaction::revert(&mut edit, &mut arena).unwrap();
-        assert!(
-            crate::vector::is_vector(&arena, vector),
-            "undo brings the vector layer back"
-        );
-        // Set as Reference Layer.
-        assert!(!is_reference(&arena, vector));
-        let mut mark = set(vector, REFERENCE, true);
-        sue_core::ReversibleTransaction::apply(&mut mark, &mut arena).unwrap();
-        assert!(is_reference(&arena, vector));
     }
 
     #[test]

@@ -82,7 +82,7 @@ impl SearchLayer {
             return false;
         }
         let kind = entity.class();
-        let vector = crate::vector::is_vector(arena, layer);
+        let vector = kind == "sue.paint.vector";
         let raster = kind == class::LAYER
             && !vector
             && !doc::is_folder(arena, layer)

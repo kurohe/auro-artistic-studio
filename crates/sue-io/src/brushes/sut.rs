@@ -32,11 +32,6 @@
 use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
-use sue_brush::paint::{
-    Behaviours, DualBrush, Flip, PaperChoice, ParticleDirection, Spray, TextureChoice, TipBlend,
-    TipOrder, WatercolorEdge, key,
-};
-use sue_brush::texture::{TextureMode as PaperMode, TextureSettings};
 use sue_core::codec::{Reader, Writer};
 use sue_model::brush::{
     AntiAlias, Binding, Combine, ContentHash, EngineKind, Mixing, Pick, PictureRef, Spacing,
@@ -651,20 +646,8 @@ fn write_effector(preset: &BrushPreset, row: &mut Row, column: &str, param: &str
     row.set_blob(column, blob);
 }
 
-fn behaviours(preset: &BrushPreset) -> Behaviours {
-    Behaviours::from_preset(preset)
-}
-
-fn with_behaviours(preset: &mut BrushPreset, change: impl FnOnce(&mut Behaviours)) {
-    let mut behaviours = Behaviours::from_preset(preset);
-    change(&mut behaviours);
-    behaviours.write_to(preset);
-}
-
 fn value(preset: &BrushPreset, key: &str) -> f32 {
-    sue_brush::paint::registry()
-        .value(preset, key)
-        .unwrap_or(0.0)
+    preset.value(key).unwrap_or(0.0)
 }
 
 /// Every part of the mapping, in the order import applies them.
@@ -768,10 +751,6 @@ fn aspects() -> Vec<Aspect> {
                     None => preset.spacing,
                 };
                 read_effector(row, preset, "BrushIntervalEffector", param::SPACING);
-                if row.get("BrushAdjustFlowByInterval").is_some() {
-                    let on = row.on("BrushAdjustFlowByInterval");
-                    with_behaviours(preset, |b| b.gap_density = on);
-                }
             },
             key: |preset| {
                 format!(
@@ -780,7 +759,6 @@ fn aspects() -> Vec<Aspect> {
                         preset.value(param::SPACING),
                         preset.spacing,
                         effector_view(preset, param::SPACING),
-                        behaviours(preset).gap_density
                     )
                 )
             },
@@ -798,10 +776,6 @@ fn aspects() -> Vec<Aspect> {
                     },
                 );
                 write_effector(preset, row, "BrushIntervalEffector", param::SPACING, true);
-                row.set_int(
-                    "BrushAdjustFlowByInterval",
-                    i64::from(behaviours(preset).gap_density),
-                );
             },
         },
         // The tip's turn and what turns it.
@@ -1027,18 +1001,13 @@ fn aspects() -> Vec<Aspect> {
                 } else {
                     Vec::new()
                 };
-                let order = match row.int("BrushPatternOrderType") {
-                    Some(1) => TipOrder::BackAndForth,
-                    Some(2) => TipOrder::Clamp,
-                    Some(3) => TipOrder::Random,
-                    _ => TipOrder::Repeat,
-                };
+                let order = row.int("BrushPatternOrderType").unwrap_or(0);
                 preset.tip = if hashes.is_empty() {
                     TipSource::Round
                 } else {
                     TipSource::Images {
                         pictures: hashes.into_iter().map(PictureRef::Hash).collect(),
-                        pick: if order == TipOrder::Random {
+                        pick: if order == 3 {
                             Pick::Random
                         } else {
                             Pick::Sequence
@@ -1047,27 +1016,6 @@ fn aspects() -> Vec<Aspect> {
                             && !row.on("BrushChangePatternColor"),
                     }
                 };
-                let flip = |name: &str| {
-                    if row.on(name) {
-                        Flip::Random
-                    } else {
-                        Flip::Off
-                    }
-                };
-                let flips = [
-                    flip("BrushPatternReverseHorizontal"),
-                    flip("BrushPatternReverseVertical"),
-                ];
-                let darken = row.on("BrushBlendPatternByDarken");
-                with_behaviours(preset, |b| {
-                    b.tip_order = order;
-                    b.flip = flips;
-                    b.tip_blend = if darken {
-                        TipBlend::Darken
-                    } else {
-                        TipBlend::Over
-                    };
-                });
                 let ribbon = row.on("BrushRibbon");
                 preset.engine = match (&preset.tip, ribbon) {
                     (TipSource::Images { .. }, true) => EngineKind::Ribbon,
@@ -1082,17 +1030,7 @@ fn aspects() -> Vec<Aspect> {
                 };
             },
             key: |preset| {
-                let b = behaviours(preset);
-                format!(
-                    "{:?}",
-                    (
-                        &preset.tip,
-                        preset.engine == EngineKind::Ribbon,
-                        b.tip_order,
-                        b.flip,
-                        b.tip_blend
-                    )
-                )
+                format!("{:?}", (&preset.tip, preset.engine == EngineKind::Ribbon))
             },
             write: |preset, row, materials| {
                 let pictures: Vec<ContentHash> = match &preset.tip {
@@ -1110,28 +1048,11 @@ fn aspects() -> Vec<Aspect> {
                     let entries = material_entries(&pictures, materials);
                     row.set_blob("BrushPatternImageArray", picture_array(&entries));
                 }
-                let b = behaviours(preset);
-                row.set_int(
-                    "BrushPatternOrderType",
-                    match b.tip_order {
-                        TipOrder::Repeat => 0,
-                        TipOrder::BackAndForth => 1,
-                        TipOrder::Clamp => 2,
-                        TipOrder::Random => 3,
-                    },
-                );
-                row.set_int(
-                    "BrushPatternReverseHorizontal",
-                    i64::from(b.flip[0] != Flip::Off),
-                );
-                row.set_int(
-                    "BrushPatternReverseVertical",
-                    i64::from(b.flip[1] != Flip::Off),
-                );
-                row.set_int(
-                    "BrushBlendPatternByDarken",
-                    i64::from(b.tip_blend == TipBlend::Darken),
-                );
+                let order = match &preset.tip {
+                    TipSource::Images { pick: Pick::Random, .. } => 3,
+                    _ => 0,
+                };
+                row.set_int("BrushPatternOrderType", order);
                 let keep = matches!(
                     preset.tip,
                     TipSource::Images {
@@ -1143,94 +1064,6 @@ fn aspects() -> Vec<Aspect> {
                 row.set_int(
                     "BrushRibbon",
                     i64::from(preset.engine == EngineKind::Ribbon),
-                );
-            },
-        },
-        // The paper.
-        Aspect {
-            read: |row, preset, pictures| {
-                let hashes = pictures.of(row.blob("TextureImage"));
-                let Some(hash) = hashes.first().copied() else {
-                    if row.get("TextureImage").is_some() {
-                        with_behaviours(preset, |b| b.texture = None);
-                    }
-                    return;
-                };
-                let settings = TextureSettings {
-                    scale: (row
-                        .real("TextureScale")
-                        .or_else(|| row.real("TextureScale2"))
-                        .unwrap_or(100.0)
-                        / 100.0) as f32,
-                    rotation: row.real("TextureRotate").unwrap_or(0.0) as f32,
-                    brightness: percent(row, "TextureBrightness").unwrap_or(0.0),
-                    contrast: percent(row, "TextureContrast").unwrap_or(0.0),
-                    invert: row.on("TextureReverseDensity"),
-                    strength: percent(row, "TextureDensity").unwrap_or(1.0),
-                    mode: match row.int("TextureCompositeMode") {
-                        Some(0) | None => PaperMode::Multiply,
-                        // The others are kept in the row.
-                        Some(_) => PaperMode::Multiply,
-                    },
-                    emphasize: row.on("TextureStressDensity"),
-                    per_dab: row.on("TextureForPlot"),
-                };
-                with_behaviours(preset, |b| {
-                    b.texture = Some(TextureChoice {
-                        paper: PaperChoice::Picture(hash),
-                        settings,
-                    });
-                });
-                read_effector(
-                    row,
-                    preset,
-                    "TextureDensityEffector",
-                    param::TEXTURE_STRENGTH,
-                );
-            },
-            key: |preset| {
-                format!(
-                    "{:?}{:?}",
-                    behaviours(preset).texture,
-                    effector_view(preset, param::TEXTURE_STRENGTH)
-                )
-            },
-            write: |preset, row, materials| {
-                let Some(texture) = behaviours(preset).texture else {
-                    row.set("TextureImage", "", Value::Null);
-                    return;
-                };
-                if let PaperChoice::Picture(hash) = texture.paper {
-                    let entries = material_entries(&[hash], materials);
-                    row.set_blob("TextureImage", picture_array(&entries));
-                }
-                let s = texture.settings;
-                let scale_column = if row.get("TextureScale2").is_some() {
-                    "TextureScale2"
-                } else {
-                    "TextureScale"
-                };
-                row.set_real(scale_column, f64::from(s.scale) * 100.0);
-                row.set_real("TextureRotate", f64::from(s.rotation));
-                row.set_int("TextureBrightness", int_of(s.brightness));
-                row.set_int("TextureContrast", int_of(s.contrast));
-                row.set_int("TextureReverseDensity", i64::from(s.invert));
-                row.set_int("TextureDensity", int_of(s.strength));
-                if s.mode == PaperMode::Multiply {
-                    if row.int("TextureCompositeMode").is_none() {
-                        row.set_int("TextureCompositeMode", 0);
-                    }
-                } else {
-                    row.set_int("TextureCompositeMode", 0);
-                }
-                row.set_int("TextureStressDensity", i64::from(s.emphasize));
-                row.set_int("TextureForPlot", i64::from(s.per_dab));
-                write_effector(
-                    preset,
-                    row,
-                    "TextureDensityEffector",
-                    param::TEXTURE_STRENGTH,
-                    true,
                 );
             },
         },
@@ -1249,167 +1082,14 @@ fn aspects() -> Vec<Aspect> {
                         blur: row.real("BrushBlur").unwrap_or(0.0) as f32 / 100.0,
                     }
                 });
-                if let Some(density) = percent(row, "BrushMixAlpha") {
-                    with_behaviours(preset, |b| b.paint_density = density);
-                }
-                read_effector(row, preset, "BrushMixColorEffector", key::AMOUNT_OF_PAINT);
-                read_effector(row, preset, "BrushMixAlphaEffector", key::PAINT_DENSITY);
             },
-            key: |preset| {
-                format!(
-                    "{:?}",
-                    (
-                        preset.mix,
-                        preset.mix.map(|_| behaviours(preset).paint_density),
-                        effector_view(preset, key::AMOUNT_OF_PAINT),
-                        effector_view(preset, key::PAINT_DENSITY)
-                    )
-                )
-            },
+            key: |preset| format!("{:?}", preset.mix),
             write: |preset, row, _| {
                 row.set_int("BrushUseWaterColor", i64::from(preset.mix.is_some()));
                 if let Some(mix) = preset.mix {
                     row.set_int("BrushMixColor", int_of(mix.load));
                     row.set_int("BrushMixColorExtension", int_of(mix.pull));
                     row.set_real("BrushBlur", f64::from(mix.blur) * 100.0);
-                    row.set_int("BrushMixAlpha", int_of(behaviours(preset).paint_density));
-                }
-                write_effector(
-                    preset,
-                    row,
-                    "BrushMixColorEffector",
-                    key::AMOUNT_OF_PAINT,
-                    true,
-                );
-                write_effector(
-                    preset,
-                    row,
-                    "BrushMixAlphaEffector",
-                    key::PAINT_DENSITY,
-                    true,
-                );
-            },
-        },
-        // The spraying effect.
-        Aspect {
-            read: |row, preset, _| {
-                if row.get("BrushUseSpray").is_none() {
-                    return;
-                }
-                let spray = row.on("BrushUseSpray").then(|| {
-                    let linked = row.on("BrushSpraySizeSyncBrushSize");
-                    let size = row.real("BrushSpraySize").unwrap_or(0.0);
-                    let rotation = row.int("BrushRotationEffectorInSpray").unwrap_or(0);
-                    Spray {
-                        size: if linked {
-                            (size / 100.0) as f32
-                        } else {
-                            pixels(size, row.int("BrushSpraySizeUnit"))
-                        },
-                        linked,
-                        density: row.int("BrushSprayDensity").unwrap_or(12).max(1) as f32,
-                        deviation: (row.int("BrushSprayBias").unwrap_or(0).clamp(0, 100) as f32)
-                            / 100.0,
-                        direction: if rotation & 128 != 0 {
-                            ParticleDirection::Random
-                        } else if rotation & 32 != 0 {
-                            ParticleDirection::Line
-                        } else {
-                            ParticleDirection::Brush
-                        },
-                    }
-                });
-                with_behaviours(preset, |b| b.spray = spray);
-                read_effector(row, preset, "BrushSpraySizeEffector", key::PARTICLE_SIZE);
-                read_effector(
-                    row,
-                    preset,
-                    "BrushSprayDensityEffector",
-                    key::PARTICLE_DENSITY,
-                );
-            },
-            key: |preset| {
-                format!(
-                    "{:?}",
-                    (
-                        behaviours(preset).spray,
-                        effector_view(preset, key::PARTICLE_SIZE),
-                        effector_view(preset, key::PARTICLE_DENSITY)
-                    )
-                )
-            },
-            write: |preset, row, _| {
-                let spray = behaviours(preset).spray;
-                row.set_int("BrushUseSpray", i64::from(spray.is_some()));
-                if let Some(spray) = spray {
-                    row.set_int("BrushSpraySizeSyncBrushSize", i64::from(spray.linked));
-                    if spray.linked {
-                        row.set_real("BrushSpraySize", f64::from(spray.size) * 100.0);
-                    } else {
-                        row.set_real("BrushSpraySize", f64::from(spray.size));
-                        row.set_int("BrushSpraySizeUnit", 0);
-                    }
-                    row.set_int("BrushSprayDensity", spray.density.round() as i64);
-                    row.set_int("BrushSprayBias", int_of(spray.deviation));
-                    let low = row.int("BrushRotationEffectorInSpray").unwrap_or(3) & 3;
-                    row.set_int(
-                        "BrushRotationEffectorInSpray",
-                        low | match spray.direction {
-                            ParticleDirection::Brush => 0,
-                            ParticleDirection::Line => 32,
-                            ParticleDirection::Random => 128,
-                        },
-                    );
-                }
-                write_effector(
-                    preset,
-                    row,
-                    "BrushSpraySizeEffector",
-                    key::PARTICLE_SIZE,
-                    true,
-                );
-                write_effector(
-                    preset,
-                    row,
-                    "BrushSprayDensityEffector",
-                    key::PARTICLE_DENSITY,
-                    true,
-                );
-            },
-        },
-        // The watercolor edge.
-        Aspect {
-            read: |row, preset, _| {
-                if row.get("BrushUseWaterEdge").is_none() {
-                    return;
-                }
-                let edge = row.on("BrushUseWaterEdge").then(|| WatercolorEdge {
-                    range: pixels(
-                        row.real("BrushWaterEdgeRadius").unwrap_or(6.0),
-                        row.int("BrushWaterEdgeRadiusUnit"),
-                    ),
-                    opacity: 1.0 - percent(row, "BrushWaterEdgeAlphaPower").unwrap_or(0.45),
-                    darkness: percent(row, "BrushWaterEdgeValuePower").unwrap_or(0.35),
-                    blur: pixels(
-                        row.real("BrushWaterEdgeBlur").unwrap_or(1.0),
-                        row.int("BrushWaterEdgeBlurUnit"),
-                    ),
-                    after_stroke: row.on("BrushWaterEdgeAfterDrag"),
-                });
-                with_behaviours(preset, |b| b.watercolor = edge);
-            },
-            key: |preset| format!("{:?}", behaviours(preset).watercolor),
-            write: |preset, row, _| {
-                let edge = behaviours(preset).watercolor;
-                row.set_int("BrushUseWaterEdge", i64::from(edge.is_some()));
-                if let Some(edge) = edge {
-                    row.set_real("BrushWaterEdgeRadius", f64::from(edge.range));
-                    row.set_int("BrushWaterEdgeRadiusUnit", 0);
-                    row.set_int("BrushWaterEdgeAlphaPower", int_of(1.0 - edge.opacity));
-                    row.set_int("BrushWaterEdgeValuePower", int_of(edge.darkness));
-                    row.set_real("BrushWaterEdgeBlur", f64::from(edge.blur));
-                    row.set_int("BrushWaterEdgeBlurUnit", 0);
-                    row.set_int("BrushWaterEdgeAfterDrag", i64::from(edge.after_stroke));
                 }
             },
         },
@@ -1449,131 +1129,6 @@ fn aspects() -> Vec<Aspect> {
                     int_of(color.stroke_saturation),
                 );
                 row.set_int("BrushStrokeValueChange", int_of(color.stroke_luminosity));
-            },
-        },
-        // The second tip.
-        Aspect {
-            read: |row, preset, pictures| {
-                if row.get("UseDualBrush").is_none() {
-                    return;
-                }
-                let dual = if row.on("UseDualBrush") {
-                    let linked = row.on("SyncDualBrushSize");
-                    let size = row.real("DualSize").unwrap_or(50.0);
-                    let hashes = if row.on("DualUsePatternImage") {
-                        pictures.of(row.blob("DualPatternImageArray"))
-                    } else {
-                        Vec::new()
-                    };
-                    Some(DualBrush {
-                        mode: sue_brush::paint::DualMode::Multiply,
-                        size: if linked {
-                            (size / 100.0) as f32
-                        } else {
-                            pixels(size, row.int("DualSizeUnit"))
-                        },
-                        linked,
-                        spacing: (row.real("DualInterval").unwrap_or(50.0) / 100.0) as f32,
-                        scatter: DualBrush::default().scatter,
-                        hardness: percent(row, "DualHardness").unwrap_or(1.0),
-                        pictures: hashes,
-                    })
-                } else {
-                    None
-                };
-                with_behaviours(preset, |b| b.dual = dual);
-            },
-            key: |preset| {
-                let dual = behaviours(preset).dual.map(|dual| {
-                    (
-                        dual.size,
-                        dual.linked,
-                        dual.spacing,
-                        dual.hardness,
-                        dual.pictures,
-                    )
-                });
-                format!("{dual:?}")
-            },
-            write: |preset, row, materials| {
-                let dual = behaviours(preset).dual;
-                row.set_int("UseDualBrush", i64::from(dual.is_some()));
-                if let Some(dual) = dual {
-                    row.set_int("SyncDualBrushSize", i64::from(dual.linked));
-                    if dual.linked {
-                        row.set_real("DualSize", f64::from(dual.size) * 100.0);
-                    } else {
-                        row.set_real("DualSize", f64::from(dual.size));
-                        row.set_int("DualSizeUnit", 0);
-                    }
-                    row.set_real("DualInterval", f64::from(dual.spacing) * 100.0);
-                    row.set_int("DualHardness", int_of(dual.hardness));
-                    row.set_int("DualUsePatternImage", i64::from(!dual.pictures.is_empty()));
-                    if !dual.pictures.is_empty() {
-                        let entries = material_entries(&dual.pictures, materials);
-                        row.set_blob("DualPatternImageArray", picture_array(&entries));
-                    }
-                    if row.int("DualBrushCompositeMode").is_none() {
-                        row.set_int("DualBrushCompositeMode", 1);
-                    }
-                }
-            },
-        },
-        // The rest of the paint behaviours: continuous spraying, sharp
-        // corners, erasing on every layer, and how vector lines are
-        // erased.
-        Aspect {
-            read: |row, preset, _| {
-                let continuous = row.on("BrushContinuousPlot");
-                let sharp = row
-                    .get("BrushSharpenCorner")
-                    .map(|_| row.on("BrushSharpenCorner"));
-                let all = row.on("BrushEraseAllLayer");
-                with_behaviours(preset, |b| {
-                    b.continuous = continuous.then_some(b.continuous.unwrap_or(60.0));
-                    if let Some(sharp) = sharp {
-                        b.sharp_angles = sharp;
-                    }
-                    b.all_layers = all;
-                });
-                preset
-                    .extra
-                    .retain(|(key, _)| key != sue_brush::presets::field::VECTOR_ERASE);
-                if row.on("BrushUseVectorEraser") {
-                    let index = row.int("BrushVectorEraserType").unwrap_or(0).clamp(0, 2) as usize;
-                    preset.extra.push((
-                        sue_brush::presets::field::VECTOR_ERASE.to_owned(),
-                        sue_brush::presets::VECTOR_ERASE[index].as_bytes().to_vec(),
-                    ));
-                }
-            },
-            key: |preset| {
-                let b = behaviours(preset);
-                format!(
-                    "{:?}",
-                    (
-                        b.continuous.is_some(),
-                        b.sharp_angles,
-                        b.all_layers,
-                        preset.extra(sue_brush::presets::field::VECTOR_ERASE)
-                    )
-                )
-            },
-            write: |preset, row, _| {
-                let b = behaviours(preset);
-                row.set_int("BrushContinuousPlot", i64::from(b.continuous.is_some()));
-                row.set_int("BrushSharpenCorner", i64::from(b.sharp_angles));
-                row.set_int("BrushEraseAllLayer", i64::from(b.all_layers));
-                let vector = preset
-                    .extra(sue_brush::presets::field::VECTOR_ERASE)
-                    .is_some();
-                row.set_int("BrushUseVectorEraser", i64::from(vector));
-                if vector {
-                    row.set_int(
-                        "BrushVectorEraserType",
-                        i64::from(sue_brush::presets::vector_erase(preset)),
-                    );
-                }
             },
         },
     ]
@@ -1811,9 +1366,7 @@ pub fn named_pictures(preset: &BrushPreset) -> Vec<ContentHash> {
     {
         out.push(hash);
     }
-    if let Some(dual) = Behaviours::from_preset(preset).dual {
-        out.extend(dual.pictures);
-    }
+
     out.dedup();
     out
 }

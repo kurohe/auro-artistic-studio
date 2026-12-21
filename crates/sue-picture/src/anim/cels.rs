@@ -157,16 +157,7 @@ fn empty_structure(
         } else {
             let blank = RasterTile2D::blank(width, height, sue_core::PixelFormat::Rgba8)
                 .map_err(|error| error.to_string())?;
-            let class = if original.class() == crate::vector::CLASS {
-                crate::vector::CLASS
-            } else {
-                sue_model::class::LAYER
-            };
-            let mut layer = Entity::new(original.name(), blank).with_class(class);
-            if class == crate::vector::CLASS {
-                layer = layer.with_ext(sue_model::Geometry::new());
-            }
-            layer
+            Entity::new(original.name(), blank).with_class(sue_model::class::LAYER)
         }
         .with_id(new);
         for (key, value) in original.properties().iter() {

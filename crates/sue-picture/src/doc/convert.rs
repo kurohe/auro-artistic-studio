@@ -449,23 +449,6 @@ pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Resul
             };
             edit = place(mask, own, turned);
         }
-        if crate::vector::is_vector(arena, info.id) {
-            let mut lines = crate::vector::lines(&crate::vector::geometry(arena, info.id));
-            for line in &mut lines {
-                for sample in &mut line.samples {
-                    let [x, y] = sample.at;
-                    sample.at = if clockwise {
-                        [height as f32 - y, x]
-                    } else {
-                        [y, width as f32 - x]
-                    };
-                }
-            }
-            edit = edit.then(sue_core::txn::SetExtension::set(
-                info.id,
-                crate::vector::to_geometry(&lines),
-            ));
-        }
     }
     Ok(edit)
 }
@@ -573,26 +556,6 @@ pub fn flip_canvas(
             };
             edit = place(mask, own, mirrored);
         }
-        if crate::vector::is_vector(arena, info.id) {
-            // Lines are kept in the layer's own pixels: mirrored within
-            // the layer, whose place moved above.
-            let [lw, lh] = raster(arena, info.id)
-                .map_or([width, height], |pixels| [pixels.width(), pixels.height()]);
-            let mut lines = crate::vector::lines(&crate::vector::geometry(arena, info.id));
-            for line in &mut lines {
-                for sample in &mut line.samples {
-                    let [x, y] = sample.at;
-                    sample.at = [
-                        if flip_h { lw as f32 - x } else { x },
-                        if flip_v { lh as f32 - y } else { y },
-                    ];
-                }
-            }
-            edit = edit.then(sue_core::txn::SetExtension::set(
-                info.id,
-                crate::vector::to_geometry(&lines),
-            ));
-        }
     }
     Ok(edit)
 }
@@ -634,57 +597,6 @@ fn live_flipped(
     edit
 }
 
-/// The edit that turns raster `layer` into a vector layer in its place
-/// (Convert Layer): its pixels traced to center lines, its name,
-/// properties and folder kept. Returns the new layer.
-///
-/// # Errors
-/// If `layer` is not a raster layer with something on it.
-pub fn vectorize(
-    arena: &Arena,
-    picture: EntityId,
-    layer: EntityId,
-) -> Result<(Edit, EntityId), String> {
-    if crate::vector::is_vector(arena, layer) {
-        return Err(tr!("layer-vector-layer-already"));
-    }
-    let entity = arena.get_by_id(layer).map_err(|error| error.to_string())?;
-    let source = raster(arena, layer).ok_or(tr!("only-raster-layers-convert-vector"))?;
-    let bytes = source
-        .bytes()
-        .ok_or(tr!("only-rgba-layers-convert-vector"))?;
-    let [ox, oy] = LayerStyle::of(entity).offset;
-    let mut lines = crate::vector::trace(bytes, source.width(), source.height());
-    if lines.is_empty() {
-        return Err(tr!("there-nothing-layer-trace"));
-    }
-    for line in &mut lines {
-        for sample in &mut line.samples {
-            sample.at[0] += ox as f32;
-            sample.at[1] += oy as f32;
-        }
-    }
-    let [width, height] = size_of(arena, picture)?;
-    let drawn =
-        crate::vector::render(&lines, width, height).ok_or(tr!("the-lines-cannot-be-drawn"))?;
-    let mut fresh = Entity::new(entity.name(), drawn)
-        .with_class(crate::vector::CLASS)
-        .with_ext(crate::vector::to_geometry(&lines));
-    for (key, value) in entity.properties().iter() {
-        if key != picture::X && key != picture::Y {
-            fresh = fresh.with_property(key, value.clone());
-        }
-    }
-    let id = fresh.id();
-    let order = key_above(arena, picture, Some(layer));
-    let mut edit = Edit::new(tr!("convert-layer")).then(
-        SpawnEntity::new(fresh).with_relation(Relation::new(picture, CHILD, id).ordered(order)),
-    );
-    if let Some(folder) = folder_of(arena, layer) {
-        edit = edit.then(Relate::new(Relation::new(folder, MEMBER, id)));
-    }
-    Ok((edit.then(delete(layer)), id))
-}
 
 /// The cover of `mask` (placed with its top left at picture pixel `at`)
 /// over a picture of `size`, one byte a pixel: 0 where it does not reach.

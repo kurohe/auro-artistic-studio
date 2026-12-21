@@ -283,6 +283,15 @@ impl Tool {
         }
     }
 
+    /// The old brush families the Pixtor replaces: left out of the palette.
+    #[must_use]
+    pub const fn retired(self) -> bool {
+        matches!(
+            self,
+            Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush | Self::Decoration
+        )
+    }
+
     /// `true` if it works in this build.
     #[must_use]
     pub const fn available(self) -> bool {
@@ -347,7 +356,7 @@ impl Tool {
                 },
                 plain("Obtain Layer Color", 1),
             ],
-            // The brushes: Sue's built-in presets (`sue_brush::presets`).
+            // The brushes: one plain sub tool per tool for now.
             Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush | Self::Eraser => brushes(self),
             // Clip Studio Paint Ver. 4's order (A25V-22); its Lasso fill
             // is the Figure tool's, placed here by the layout.
@@ -456,17 +465,7 @@ impl Tool {
                     t.opacity = 0.6;
                     t.size_by.pressure = false;
                 });
-                // The blenders of the brush engine (`sue_brush::presets`,
-                // tool `blend`), by name: Blend first, then Sue Paint's
-                // own Blur and Finger Tip, then the painterly ones, as
-                // Clip Studio Paint lists them (crash course CC-5).
-                let blender = |name: &str| {
-                    let presets = blenders();
-                    presets
-                        .into_iter()
-                        .find(|sub| sub.name == name)
-                        .unwrap_or_else(|| SubTool::new(self, name, 0, soft))
-                };
+                let blender = |name: &str| SubTool::new(self, name, 0, soft);
                 vec![
                     blender("Blend"),
                     SubTool::new(self, "Blur", 0, soft),
@@ -764,61 +763,17 @@ fn gradients() -> Vec<SubTool> {
     ]
 }
 
-/// The Blend tool's blenders of the brush engine as sub tools: each
-/// preset's name and tip, at mode 0 (where the engine cannot run them,
-/// on a layer mask, they soften as Blur does).
-fn blenders() -> Vec<SubTool> {
-    sue_brush::presets::of_tool("blend")
-        .iter()
-        .map(|preset| {
-            let tip = Tip::of_preset(preset);
-            SubTool {
-                stabilization: preset.input.stabilization,
-                adjust_by_speed: preset.input.by_speed,
-                smart_shape: false,
-                ..SubTool::new(Tool::Blend, &preset.name, 0, tip)
-            }
-        })
-        .collect()
-}
-
 fn brushes(tool: Tool) -> Vec<SubTool> {
     let key = match tool {
-        Tool::Pen => "pen",
-        Tool::Pencil => "pencil",
-        Tool::Brush => "brush",
-        Tool::Airbrush => "airbrush",
-        Tool::Decoration => "decoration",
-        _ => "eraser",
+        Tool::Pen => "Pen",
+        Tool::Pencil => "Pencil",
+        Tool::Brush => "Brush",
+        Tool::Airbrush => "Airbrush",
+        Tool::Decoration => "Decoration",
+        _ => "Eraser",
     };
-    sue_brush::presets::of_tool(key)
-        .iter()
-        .enumerate()
-        .map(|(index, preset)| {
-            let mode = if tool == Tool::Decoration {
-                u8::try_from(index).unwrap_or(u8::MAX)
-            } else {
-                0
-            };
-            let mut tip = Tip::of_preset(preset);
-            // A tip picture is one of the decoration shapes, known by name.
-            if let sue_model::brush::TipSource::Images { pictures, .. } = &preset.tip
-                && let Some(sue_model::brush::PictureRef::Named(name)) = pictures.first()
-            {
-                tip.shape = crate::decoration::shape(name);
-            }
-            let input = &preset.input;
-            SubTool {
-                stabilization: input.stabilization,
-                adjust_by_speed: input.by_speed,
-                correction: input.post_correction,
-                flick: input.flick,
-                smart_shape: input.smart_shape,
-                kind: sue_brush::presets::vector_erase(preset),
-                ..SubTool::new(tool, &preset.name, mode, tip)
-            }
-        })
-        .collect()
+    // One plain sub tool each until painting is rebuilt on `sue-draw`.
+    vec![SubTool::new(tool, key, 0, Tip::default())]
 }
 
 /// A ready-made setting of a tool.
@@ -896,7 +851,7 @@ pub struct SubTool {
     /// nothing ([`Toolbox::settings_mut`]), and Reset leaves it.
     pub locked: bool,
     /// What a Curve Ruler lays (its kind); for an eraser, how it
-    /// erases vector lines (`vector::Erase::NAMES`).
+    /// erases vector lines (unused for now).
     pub kind: u8,
     /// A Correct Line level, 1 to 5 (Pinch level, Simplify).
     pub level: u32,
@@ -961,10 +916,6 @@ pub struct SubTool {
     /// Close and fill: which of the closed areas fill, judged on the
     /// editing layer (Target color).
     pub close_target: Target,
-    /// A brush's paint behaviours as Sub Tool Detail set them (its paper
-    /// texture, watercolor edge, dual brush and the rest), over what its
-    /// built-in brush has; `None` while they are as Sue ships them.
-    pub behaviours: Option<sue_brush::paint::Behaviours>,
     /// The brush settings its tip has no word for, and how the canvas
     /// treats its strokes (snapping, anti-overflow, post correction's
     /// kind): [`brush_rows::BrushRows`].
@@ -1145,7 +1096,6 @@ impl SubTool {
             blend: BlendMode::Normal,
             contour_width: 0.0,
             close_target: Target::All,
-            behaviours: None,
             brush_rows: brush_rows::BrushRows::default(),
             click: 0,
             drag: 0,
@@ -1442,6 +1392,7 @@ impl Toolbox {
     pub fn catalogue() -> Self {
         let slots: Vec<ToolSlot> = Tool::ALL
             .iter()
+            .filter(|tool| !tool.retired())
             .map(|tool| {
                 let name = tool.english();
                 ToolSlot::new(name, *tool, tool.key(), name, tool.sub_tools())
@@ -1449,7 +1400,7 @@ impl Toolbox {
             .collect();
         let current = slots
             .iter()
-            .position(|slot| slot.kind == Tool::Pen)
+            .position(|slot| slot.kind == Tool::Pixtor)
             .unwrap_or(0);
         Self { slots, current }
     }

@@ -17,7 +17,6 @@ use crate::doc;
 use crate::filters::Filter;
 use crate::select::Selection;
 use crate::studio::{SuePaint, mirror};
-use crate::vector::{self, Line};
 
 // How an item looks right now.
 
@@ -46,9 +45,9 @@ fn with_clipboard(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState
 }
 
 /// Works on a vector layer.
-fn on_vector(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let Basis { info, .. } = paint.basis(facts.arena);
-    when(info.is_some_and(|info| vector::is_vector(facts.arena, info.id)))
+fn on_vector(_: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
+    // There are no vector layers to work on yet.
+    when(false)
 }
 
 // What each command does.
@@ -83,66 +82,11 @@ fn copy_svg(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 /// The lines Copy vectors as SVG copies, as SVG code the size of the
 /// canvas, and how many shapes it holds; `None` when there is none.
-fn vectors_svg(paint: &SuePaint, arena: &Arena) -> Option<(String, usize)> {
-    let info = paint.layer_info(arena)?;
-    layer_svg(
-        arena,
-        paint.picture()?,
-        info.id,
-        info.style.offset,
-        paint.picked_lines.as_ref(),
-    )
+fn vectors_svg(_: &SuePaint, _: &Arena) -> Option<(String, usize)> {
+    None
 }
 
-/// The lines of the vector `layer` of `picture`, moved by the layer's
-/// `offset`, as SVG code the size of the picture: only those `picked`
-/// names when it names this layer and some of its lines. `None` when
-/// `layer` is not a vector layer or nothing on it is drawn.
-fn layer_svg(
-    arena: &Arena,
-    picture: EntityId,
-    layer: EntityId,
-    offset: [i64; 2],
-    picked: Option<&(EntityId, Vec<usize>)>,
-) -> Option<(String, usize)> {
-    if !vector::is_vector(arena, layer) {
-        return None;
-    }
-    let size = arena.get_by_id(picture).ok().and_then(picture::size)?;
-    let lines = vector::lines(&vector::geometry(arena, layer));
-    let picked = picked
-        .filter(|(on, picked)| *on == layer && !picked.is_empty())
-        .map(|(_, picked)| picked.as_slice());
-    svg_of(&lines, picked, offset.map(|value| value as f32), size)
-}
 
-/// `lines` (only those at the indices `picked` when given), moved by
-/// `offset`, as SVG code of `size` pixels, and how many shapes it holds;
-/// `None` when nothing is drawn (no line, or erasing lines only).
-fn svg_of(
-    lines: &[Line],
-    picked: Option<&[usize]>,
-    offset: [f32; 2],
-    size: [u32; 2],
-) -> Option<(String, usize)> {
-    let chosen: Vec<Line> = lines
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| picked.is_none_or(|picked| picked.contains(index)))
-        .map(|(_, line)| line.clone())
-        .collect();
-    let shapes = vector::svg_shapes(&chosen, offset);
-    if shapes.is_empty() {
-        return None;
-    }
-    let count = shapes.len();
-    let text = sue_io::svg::write_svg(&sue_io::svg::SvgDrawing {
-        width: size[0] as f32,
-        height: size[1] as f32,
-        shapes,
-    });
-    Some((text, count))
-}
 
 fn paste(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.paste(cx, &tr!("pasted"));
@@ -183,16 +127,7 @@ fn paste_here(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 /// Delete: the lines the Operation tool picked, else what is selected.
 fn clear(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.toolbox.tool() == crate::tools::Tool::Operation
-        && paint
-            .picked_lines
-            .as_ref()
-            .is_some_and(|(_, picked)| !picked.is_empty())
-    {
-        paint.delete_picked_lines(cx);
-    } else {
-        paint.run_clear(cx, false, &tr!("clear"));
-    }
+    paint.run_clear(cx, false, &tr!("clear"));
 }
 
 fn clear_outside(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -775,9 +710,8 @@ mod tests {
     use sue_wm::Flags;
     use sue_wm::icons::Icon;
 
-    use super::{COMMANDS, svg_of};
+    use super::COMMANDS;
     use crate::brush::{Finish, SAME, Sample, Tip};
-    use crate::vector::Line;
 
     #[test]
     fn every_edit_command_has_an_icon_of_the_shared_set() {
@@ -838,98 +772,5 @@ mod tests {
         }
     }
 
-    #[test]
-    fn copy_vectors_as_svg_writes_the_lines_as_svg_code() {
-        let mut red = line([10.0, 10.0], [90.0, 10.0]);
-        red.colors[0] = [1.0, 0.0, 0.0];
-        let blue = {
-            let mut blue = line([10.0, 50.0], [90.0, 80.0]);
-            blue.colors[0] = [0.0, 0.0, 1.0];
-            blue
-        };
-        let mut eraser = line([0.0, 0.0], [20.0, 20.0]);
-        eraser.tip.eraser = true;
-        let lines = [red, blue, eraser];
-        // Every drawn line, as big as the canvas, moved with its layer.
-        let (text, count) = svg_of(&lines, None, [5.0, 0.0], [200, 100]).expect("svg");
-        assert_eq!(count, 2, "an erasing line draws nothing");
-        let drawing = sue_io::svg::parse_svg(&text).expect("it reads back");
-        assert_eq!((drawing.width, drawing.height), (200.0, 100.0));
-        assert_eq!(drawing.shapes.len(), 2);
-        assert!(
-            text.contains("#ff0000") && text.contains("#0000ff"),
-            "{text}"
-        );
-        let left = drawing
-            .shapes
-            .iter()
-            .flat_map(|shape| shape.points.iter())
-            .map(|point| point[0])
-            .fold(f32::MAX, f32::min);
-        assert!(left >= 13.0, "moved by the layer's offset: {left}");
-        // Only the picked lines.
-        let (text, count) = svg_of(&lines, Some(&[1]), [0.0, 0.0], [200, 100]).expect("svg");
-        assert_eq!(count, 1);
-        assert!(text.contains("#0000ff") && !text.contains("#ff0000"));
-        // Nothing to copy: no line, or only an erasing one.
-        assert!(svg_of(&[], None, [0.0, 0.0], [200, 100]).is_none());
-        assert!(svg_of(&lines, Some(&[2]), [0.0, 0.0], [200, 100]).is_none());
-    }
 
-    #[test]
-    fn copy_vectors_as_svg_reads_the_layer_from_the_arena() {
-        use sue_core::{Arena, ReversibleTransaction};
-
-        use crate::doc;
-
-        let mut arena = Arena::new();
-        let (mut edit, picture) = doc::create(&doc::NewPicture {
-            width: 200,
-            height: 100,
-            ..doc::NewPicture::default()
-        })
-        .expect("a picture");
-        edit.apply(&mut arena).expect("made");
-        let raster = doc::layers(&arena, picture)
-            .last()
-            .map(|info| info.id)
-            .expect("a raster layer");
-        let lines = [
-            line([10.0, 10.0], [90.0, 10.0]),
-            line([10.0, 50.0], [90.0, 80.0]),
-        ];
-        let (mut spawn, ink) =
-            doc::add_vector_lines(&arena, picture, Some(raster), "Ink".to_owned(), &lines)
-                .expect("a vector layer");
-        spawn.apply(&mut arena).expect("added");
-
-        // A raster layer has no lines to copy.
-        assert!(super::layer_svg(&arena, picture, raster, [0, 0], None).is_none());
-        // Every line, as big as the picture, moved with the layer.
-        let (text, count) =
-            super::layer_svg(&arena, picture, ink, [30, 0], None).expect("the lines");
-        assert_eq!(count, 2);
-        let drawing = sue_io::svg::parse_svg(&text).expect("it reads back");
-        assert_eq!((drawing.width, drawing.height), (200.0, 100.0));
-        let left = drawing
-            .shapes
-            .iter()
-            .flat_map(|shape| shape.points.iter())
-            .map(|point| point[0])
-            .fold(f32::MAX, f32::min);
-        assert!((37.0..40.0).contains(&left), "moved by 30: {left}");
-        // Lines picked on this layer narrow it; picked on another do not.
-        let picked = (ink, vec![0]);
-        let (_, count) =
-            super::layer_svg(&arena, picture, ink, [0, 0], Some(&picked)).expect("one");
-        assert_eq!(count, 1);
-        let elsewhere = (raster, vec![0]);
-        let (_, count) =
-            super::layer_svg(&arena, picture, ink, [0, 0], Some(&elsewhere)).expect("all");
-        assert_eq!(count, 2);
-        let none_picked = (ink, Vec::new());
-        let (_, count) =
-            super::layer_svg(&arena, picture, ink, [0, 0], Some(&none_picked)).expect("all");
-        assert_eq!(count, 2);
-    }
 }

@@ -56,31 +56,6 @@ impl SuePaint {
         if self.refuse_keyframed(cx, true) {
             return;
         }
-        let Some(doc) = self.docs.get(self.active) else {
-            return;
-        };
-        if let Ok(info) = self.drawable(&cx.world.arena) {
-            let eraser = sub.tip.eraser || self.transparent;
-            if eraser && crate::vector::is_vector(&cx.world.arena, info.id) {
-                // Taking lines away works on the lines as they are kept,
-                // not where keyframes show them.
-                if self.refuse_keyframed(cx, false) {
-                    return;
-                }
-                // The eraser takes vector lines away, as its Vector
-                // setting says: on every picked vector layer when several
-                // are picked, else on this one.
-                let mut tip_size = sub.tip.size;
-                if sub.tip.screen_size {
-                    tip_size /= doc.view.zoom.max(0.01);
-                }
-                if !self.vector_erase_layers_press(press.p, tip_size, &sub, cx) {
-                    let offset = info.style.offset;
-                    self.vector_erase_press(info.id, offset, tip_size, &sub, press, cx);
-                }
-                return;
-            }
-        }
         self.engine_press(pos, &sub, modifiers, viewport, size, cx);
     }
 

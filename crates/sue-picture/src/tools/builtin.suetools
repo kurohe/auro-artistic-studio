@@ -31,75 +31,12 @@ tool	Eyedropper	eyedropper	I
 group	Eyedropper
 sub	eyedropper	Obtain Display Color
 sub	eyedropper	Obtain Layer Color
-tool	Brush	brush	B
-group	Pen
-sub	pen	G-pen
-sub	pen	Grainy G-pen
-sub	pen	Mapping pen
-sub	pen	Turnip pen
-sub	pen	Textured pen
-sub	pen	Rough pen
-sub	pen	Calligraphy
-group	Marker
-sub	pen	Fineliner
-sub	pen	Felt pen
-sub	pen	Dot pen
-sub	pen	Flat marker
-group	Pencil
-sub	pencil	Pencil
-sub	pencil	Mechanical pencil
-group	Pastel
-sub	pencil	Charcoal
-sub	pencil	Crayon
-sub	pencil	Pastel
-sub	pencil	Chalk
-group	Watercolor
-sub	brush	Round watercolor brush
-sub	brush	Flat watercolor brush
-sub	brush	Wet wash
-group	Thick paint
-sub	brush	Gouache
-sub	brush	Oil paint
-sub	brush	Thick oil paint
-group	India ink
-sub	brush	Brush pen
-sub	brush	Dry ink
-sub	brush	Watery ink
-sub	brush	Pointillism
-group	Airbrush
-sub	airbrush	Soft
-sub	airbrush	Spray
-sub	airbrush	Droplet
-sub	airbrush	Tone scraping
-group	Decoration
-sub	decoration	Stars
-sub	decoration	Hearts
-sub	decoration	Sparkles
-sub	decoration	Snow
-sub	decoration	Flowers
-sub	decoration	Leaves
-sub	decoration	Bubbles
-sub	decoration	Chain
-sub	decoration	Lace
-sub	decoration	Stitches
-sub	decoration	Dotted line
-sub	decoration	Dashed line
-group	Ribbon
-sub	decoration	Rope
-sub	decoration	Rickrack
-sub	decoration	Film strip
-sub	decoration	Checkered band
-sub	decoration	Stitched ribbon
-sub	decoration	Lace ribbon
+tool	Pixtor	pixtor	B
+group	Pixtor
+sub	pixtor	Pixtor
 tool	Eraser	eraser	E
 group	Eraser
-sub	eraser	Hard
-sub	eraser	Soft
-sub	eraser	Rough
-sub	eraser	Vector
-sub	eraser	Kneaded eraser
-sub	eraser	Multiple layers
-sub	eraser	Snap eraser
+sub	eraser	Eraser
 tool	Blend	blend	J
 group	Blend
 sub	blend	Blend
@@ -198,6 +135,3 @@ group	Remove dust
 sub	correct_line	Remove dust
 sub	correct_line	Fill leftover
 sub	correct_line	Select garbage
-tool	Pixtor	pixtor	-
-group	Pixtor
-sub	pixtor	Pixtor

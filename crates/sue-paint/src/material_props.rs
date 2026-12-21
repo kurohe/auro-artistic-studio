@@ -15,7 +15,6 @@ use std::sync::{PoisonError, RwLock};
 use sue_core::{PixelFormat, RasterTile2D};
 use sue_model::brush::ContentHash;
 
-use crate::vector::BrushPicture;
 
 /// The first line of a material's settings file.
 pub(crate) const HEADER: &str = "sue-material 1";
@@ -231,84 +230,10 @@ pub(crate) fn scaled(tile: &RasterTile2D, ratio: f32) -> Option<RasterTile2D> {
     RasterTile2D::from_bytes(nw, nh, PixelFormat::Rgba8, out).ok()
 }
 
-/// The papers registered from materials: each one's name and picture.
-fn papers_lock() -> &'static RwLock<Vec<(String, BrushPicture)>> {
-    static PAPERS: RwLock<Vec<(String, BrushPicture)>> = RwLock::new(Vec::new());
-    &PAPERS
-}
 
-/// Makes the picture `pixels` (straight RGBA8, `width` by `height`) a
-/// paper brushes can lay, named `name` (a paper of that name is
-/// replaced). Returns its hash.
-pub(crate) fn register_paper(
-    name: &str,
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-) -> Option<ContentHash> {
-    let shape = crate::brush::TipShape::from_rgba(name, pixels, width, height)?;
-    let picture = BrushPicture::of_shape(&shape)?;
-    let hash = picture.hash();
-    let mut papers = papers_lock()
-        .write()
-        .unwrap_or_else(PoisonError::into_inner);
-    papers.retain(|(known, _)| known != name);
-    papers.push((name.to_owned(), picture));
-    Some(hash)
-}
 
-/// Every paper registered from materials: its name and hash.
-pub(crate) fn papers() -> Vec<(String, ContentHash)> {
-    papers_lock()
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .map(|(name, picture)| (name.clone(), picture.hash()))
-        .collect()
-}
 
-/// The registered paper whose hash is `hash`.
-pub(crate) fn paper(hash: &ContentHash) -> Option<BrushPicture> {
-    papers_lock()
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .find(|(_, picture)| picture.hash() == *hash)
-        .map(|(_, picture)| picture.clone())
-}
 
-/// Registers as papers the materials in `folder` (a materials location)
-/// whose settings say so. Returns how many.
-pub(crate) fn load_papers(folder: &Path) -> usize {
-    let mut found = 0;
-    for keep in Keep::ALL {
-        let Ok(entries) = sue_platform::list_dir(&folder.join(keep.dir()), true) else {
-            continue;
-        };
-        for path in entries.into_iter().map(|entry| entry.path) {
-            if path.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
-                continue;
-            }
-            let png = path.with_extension("png");
-            let paper = MaterialProps::read(&png).is_some_and(|props| props.paper);
-            let name = png
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if paper
-                && let Some(decoded) = sue_platform::fs::read(&png)
-                    .ok()
-                    .and_then(|bytes| sue_io::decode_png(&bytes).ok())
-                && let Some(bytes) = decoded.tile.bytes()
-                && register_paper(&name, bytes, decoded.tile.width(), decoded.tile.height())
-                    .is_some()
-            {
-                found += 1;
-            }
-        }
-    }
-    found
-}
 
 #[cfg(test)]
 mod tests {
@@ -363,19 +288,4 @@ mod tests {
         assert_eq!(alpha(&once, 2, 2), 0, "once, in the middle");
     }
 
-    #[test]
-    fn a_paper_registers_by_name_and_is_found_by_hash() {
-        let mut bytes = vec![255_u8; 16 * 16 * 4];
-        for (i, p) in bytes.chunks_mut(4).enumerate() {
-            let v = if i % 3 == 0 { 0 } else { 255 };
-            p[..3].copy_from_slice(&[v, v, v]);
-        }
-        let hash = register_paper("test weave", &bytes, 16, 16).expect("a paper");
-        assert!(
-            papers()
-                .iter()
-                .any(|(name, h)| name == "test weave" && *h == hash)
-        );
-        assert!(paper(&hash).is_some());
-    }
 }

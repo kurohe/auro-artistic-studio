@@ -15,7 +15,6 @@ license-file.workspace = true
 # on the engine: the shell reaches pictures through the studios' hooks.
 [dependencies]
 sha2.workspace = true
-sue-brush.workspace = true
 sue-core.workspace = true
 sue-io.workspace = true
 sue-lang.workspace = true

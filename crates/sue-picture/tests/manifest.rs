@@ -39,7 +39,6 @@ fn the_engine_depends_on_no_studio_and_no_interface_crate() {
         names(manifest, "[dependencies]"),
         [
             "sha2",
-            "sue-brush",
             "sue-core",
             "sue-io",
             "sue-lang",

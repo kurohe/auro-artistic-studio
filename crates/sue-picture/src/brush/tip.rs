@@ -1,7 +1,7 @@
 //! The settings a brush keeps: [`Tip`] (what the Tool Property palette
 //! edits), its shapes, dynamics and jitter, a stroke's [`Sample`]s and
 //! how it is [`Finish`]ed. These are data only; every stroke is painted by
-//! the brush engine (`sue-brush`).
+//! the brush engine (since removed).
 
 use sue_model::{BrushPreset, Response};
 
@@ -894,7 +894,7 @@ pub struct Finish {
 /// The tip's settings map one to one onto the preset's parameters and
 /// bindings; what a tip has no field for (paint behaviours, a paper's
 /// size, how mixing drags) is the preset's own and is kept by
-/// `sue_brush::presets::keep_unsaid`.
+/// the removed brush engine.
 impl Tip {
     /// The preset this tip paints as.
     #[must_use]

@@ -539,9 +539,6 @@ impl SuePaint {
         }
         if !filled(sub) {
             // On a vector layer the figure is laid as one vector line.
-            if self.figure_on_vector(&points, sub.mode != 2, sub, cx) {
-                return;
-            }
             self.stroke_line(points, sub, cx);
             return;
         }
@@ -652,127 +649,15 @@ impl SuePaint {
     /// pixels, `[x0, y0, x1, y1]`), kept in the same undo step.
     pub(crate) fn stroke_line_over(
         &mut self,
-        points: Vec<[f32; 2]>,
-        sub: &SubTool,
-        cx: &mut AppletContext<'_>,
-        prior: Option<(sue_core::RasterTile2D, [i32; 4])>,
+        _points: Vec<[f32; 2]>,
+        _sub: &SubTool,
+        _cx: &mut AppletContext<'_>,
+        _prior: Option<(sue_core::RasterTile2D, [i32; 4])>,
     ) {
-        let info = match self.drawable(&cx.world.arena) {
-            Ok(info) => info,
-            Err(error) => {
-                cx.fail(error);
-                return;
-            }
-        };
-        let vector = crate::vector::is_vector(&cx.world.arena, info.id);
-        let rgb = color::unit(self.drawing_color());
-        let offset = info.style.offset;
-        let shifted = self
-            .doc()
-            .and_then(|doc| doc.selection.as_ref())
-            .map(|selection| {
-                if offset == [0, 0] {
-                    selection.clone()
-                } else {
-                    selection.shifted(offset)
-                }
-            });
-        let plain = crate::brush::Tip {
-            taper_start: 0.0,
-            taper_end: 0.0,
-            mix: 0.0,
-            ..sub.tip
-        };
-        let other = color::unit(if self.sub_active { self.main } else { self.sub });
-        let local: Vec<[f32; 2]> = points
-            .iter()
-            .map(|point| [point[0] - offset[0] as f32, point[1] - offset[1] as f32])
-            .collect();
-        // The figure's line on the brush engine (a vector line keeps it).
-        let line = crate::vector::figure_engine_line(&local, plain, [rgb, other], false);
-        // Vector lines are kept whole, not cut by the selection.
-        let clip = shifted
-            .filter(|_| !vector)
-            .map(|selection| std::sync::Arc::new(selection_region(&selection)));
-        let lock = info.alpha_locked && !plain.eraser && !vector;
-        let (before, earlier) = match prior {
-            Some((before, rect)) => (before, Some(rect)),
-            None => match doc::raster(&cx.world.arena, info.id).cloned() {
-                Some(before) => (before, None),
-                None => return,
-            },
-        };
-        let Some(raster) = doc::raster_mut(&mut cx.world.arena, info.id) else {
-            return;
-        };
-        let mut rects = line.paint_into(raster, lock, clip);
-        rects.extend(earlier);
-        let kept = vector.then_some(line);
-        let Some(raster) = doc::raster(&cx.world.arena, info.id) else {
-            return;
-        };
-        let edit = crate::brush::engine::edit_between(info.id, &sub.name, &before, raster, &rects);
-        drop(before);
-        if let Some(doc) = self.docs.get_mut(self.active) {
-            let rects: Vec<[u32; 4]> = rects
-                .iter()
-                .map(|r| {
-                    let at = |v: i32, by: i64| (i64::from(v) + by).max(0) as u32;
-                    [
-                        at(r[0], offset[0]),
-                        at(r[1], offset[1]),
-                        at(r[2], offset[0]),
-                        at(r[3], offset[1]),
-                    ]
-                })
-                .collect();
-            doc.compositor
-                .refresh_rects(&cx.world.arena, &rects, Some(info.id));
-        }
-        if edit.is_empty() {
-            return;
-        }
-        match kept {
-            Some(line) => {
-                // The line stays on the vector layer, in the same undo
-                // step as its pixels.
-                let old = crate::vector::geometry(&cx.world.arena, info.id);
-                let mut lines = crate::vector::lines(&old);
-                lines.push(line);
-                let edit = crate::vector::keep(
-                    &mut cx.world.arena,
-                    info.id,
-                    old,
-                    &lines,
-                    Some(edit),
-                    &sub.name,
-                );
-                cx.record(ArenaEdit(edit));
-            }
-            None => {
-                cx.record(ArenaEdit(edit));
-            }
-        }
+        // Nothing is stroked until painting is rebuilt on `sue-draw`.
     }
 }
 
-/// Where `selection` (in the layer's own pixels) lets a figure's line
-/// paint.
-fn selection_region(selection: &crate::select::Selection) -> sue_brush::paint::overflow::Region {
-    let [x0, y0, x1, y1] = selection.bounds().unwrap_or([0, 0, 0, 0]);
-    let rect = sue_brush::raster::PixelRect {
-        x0: x0 as i32,
-        y0: y0 as i32,
-        x1: x1 as i32,
-        y1: y1 as i32,
-    };
-    sue_brush::paint::overflow::Region::from_cover(rect, |x, y| {
-        match (u32::try_from(x), u32::try_from(y)) {
-            (Ok(x), Ok(y)) => selection.at(x, y),
-            _ => 0.0,
-        }
-    })
-}
 
 #[cfg(test)]
 mod tests {

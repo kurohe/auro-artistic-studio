@@ -18,11 +18,11 @@ sue-io = { path = "crates/sue-io" }
 sue-pkg = { path = "crates/sue-pkg" }
 sue-wm = { path = "crates/sue-wm" }
 sue-model = { path = "crates/sue-model" }
-sue-brush = { path = "crates/sue-brush" }
 sue-paint = { path = "crates/sue-paint" }
 sue-picture = { path = "crates/sue-picture" }
 sue-type = { path = "crates/sue-type" }
 sue-lang = { path = "crates/sue-lang" }
+sue-draw = { path = "crates/sue-draw" }
 
 ed25519-dalek = "3"
 semver = "1"
@@ -151,7 +151,8 @@ opt-level = 2
 [profile.web.package.sue-model]
 opt-level = 3
 
-[profile.web.package.sue-brush]
+
+[profile.web.package.sue-draw]
 opt-level = 3
 
 [profile.web.package.sue-core]
@@ -171,8 +172,9 @@ opt-level = 3
 [profile.dev.package.sue-model]
 opt-level = 3
 
-[profile.dev.package.sue-brush]
+[profile.dev.package.sue-draw]
 opt-level = 3
+
 
 # The interface, the project file reader and the format codecs run on every
 # click and every project opened; unoptimized, `cargo run` stalls on them.

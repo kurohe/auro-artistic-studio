@@ -74,7 +74,7 @@ pub mod view;
 pub use sue_picture::{
     anim, blend, brush, camera, color, colorize, composite, correct, decoration, doc, effects,
     figure, fill, filters, gradient, gradient_map, manga, model3d, print, proof, psd_io,
-    quick, rulers, select, story, templates, three, timelapse, tools, vector, warp,
+    quick, rulers, select, story, templates, three, timelapse, tools, warp,
 };
 // Private in Sue Paint before the move, so private here still.
 use sue_picture::{comps, smart};
@@ -94,39 +94,16 @@ use sue_wm::{AppletContext, ArenaEdit};
 use crate::brush::Tip;
 use crate::doc::NewPicture;
 
-/// Paints a stroke through `points` on `layer` with the brush engine and
-/// records it in the global history, the way a pen would: pressing in
-/// and out along the way.
+/// Would paint a stroke through `points`: nothing until painting is
+/// rebuilt on `sue-draw`.
 fn paint_path(
-    cx: &mut AppletContext<'_>,
-    layer: EntityId,
-    tip: Tip,
-    rgb: [f32; 3],
-    points: &[[f32; 2]],
-    label: &str,
+    _cx: &mut AppletContext<'_>,
+    _layer: EntityId,
+    _tip: Tip,
+    _rgb: [f32; 3],
+    _points: &[[f32; 2]],
+    _label: &str,
 ) {
-    let mut line = crate::vector::figure_engine_line(points, tip, [rgb, rgb], false);
-    if let Some(engine) = line.engine.as_mut() {
-        engine.device = sue_brush::input::Device::Pen;
-        let count = engine.pen.len().max(2) - 1;
-        for (index, part) in engine.pen.iter_mut().enumerate() {
-            let t = index as f32 / count as f32;
-            part.pressure = Some((t * std::f32::consts::PI).sin().max(0.2));
-        }
-    }
-    let Some(before) = doc::raster(&cx.world.arena, layer).cloned() else {
-        return;
-    };
-    let Some(raster) = doc::raster_mut(&mut cx.world.arena, layer) else {
-        return;
-    };
-    let rects = line.paint_into(raster, false, None);
-    if let Some(raster) = doc::raster(&cx.world.arena, layer) {
-        let edit = crate::brush::engine::edit_between(layer, label, &before, raster, &rects);
-        if !edit.is_empty() {
-            cx.record(ArenaEdit(edit));
-        }
-    }
 }
 
 /// Creates a sample illustration of `width` by `height` (a soft colored

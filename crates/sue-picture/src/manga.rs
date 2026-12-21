@@ -576,52 +576,37 @@ fn ink_path(
     rgb: [u8; 3],
     profile: impl Fn(f32) -> f32,
 ) {
-    use sue_brush::input::{Device, Kind, Sample, Settings};
-    use sue_model::brush::{Binding, input, param};
-    let mut preset = sue_model::BrushPreset::new("Pen");
-    preset.set(param::SIZE, width.max(0.5));
-    preset
-        .dynamics
-        .push(Binding::new(param::SIZE, input::PRESSURE).range(0.0, 1.0));
-    let color = rgb.map(|value| f32::from(value) / 255.0);
-    let colors = sue_brush::paint::Colors {
-        main: color,
-        sub: color,
-    };
-    let mut stroke = sue_brush::replay::StoredStroke::new(
-        sue_brush::replay::ENGINE,
-        [0; 32],
-        &Settings::new(Device::Pen),
-        colors,
-        Vec::new(),
-    );
     let length = (to[0] - from[0]).hypot(to[1] - from[1]);
-    let steps = (length / 6.0).ceil().max(2.0) as u32;
+    let steps = (length * 2.0).ceil().max(2.0) as u32;
+    let (w, h) = (raster.width(), raster.height());
+    let Some(mut pixels) = raster.bytes().map(|bytes| bytes.to_vec()) else {
+        return;
+    };
     for step in 0..=steps {
         let t = step as f32 / steps as f32;
         // The control point twice the bend off the middle puts the
         // curve's middle one bend off it.
         let off = 2.0 * bend * t * (1.0 - t) * 2.0;
-        let at = [
-            from[0] + (to[0] - from[0]) * t - (to[1] - from[1]) * off,
-            from[1] + (to[1] - from[1]) * t + (to[0] - from[0]) * off,
-        ];
-        let kind = if step == 0 { Kind::Down } else { Kind::Move };
-        stroke.samples.push(
-            Sample::new(kind, at, f64::from(step) / 200.0).pressing(profile(t).clamp(0.0, 1.0)),
-        );
+        let x = from[0] + (to[0] - from[0]) * t - (to[1] - from[1]) * off;
+        let y = from[1] + (to[1] - from[1]) * t + (to[0] - from[0]) * off;
+        // A round dab, one pixel of soft edge, kept by the strongest cover.
+        let radius = width.max(0.5) * profile(t).clamp(0.0, 1.0) / 2.0;
+        let reach = radius + 1.0;
+        for py in (y - reach).max(0.0) as u32..((y + reach).max(0.0) as u32 + 1).min(h) {
+            for px in (x - reach).max(0.0) as u32..((x + reach).max(0.0) as u32 + 1).min(w) {
+                let away = (px as f32 + 0.5 - x).hypot(py as f32 + 0.5 - y);
+                let cover = ((radius + 0.5 - away).clamp(0.0, 1.0) * 255.0) as u8;
+                let at = (py as usize * w as usize + px as usize) * 4;
+                if cover > pixels[at + 3] {
+                    pixels[at..at + 3].copy_from_slice(&rgb);
+                    pixels[at + 3] = cover;
+                }
+            }
+        }
     }
-    stroke
-        .samples
-        .push(Sample::new(Kind::Up, to, f64::from(steps + 1) / 200.0));
-    let _ = sue_brush::replay::paint(
-        &stroke,
-        &preset,
-        sue_brush::paint::Resources::default(),
-        raster,
-        [0, 0],
-        false,
-    );
+    if let Ok(painted) = RasterTile2D::from_bytes(w, h, PixelFormat::Rgba8, pixels) {
+        *raster = painted;
+    }
 }
 
 /// Paints with lines on an RGBA8 buffer through a raster.

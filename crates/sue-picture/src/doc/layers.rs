@@ -206,27 +206,6 @@ pub fn is_reference(arena: &Arena, layer: EntityId) -> bool {
         .unwrap_or(false)
 }
 
-/// A new vector layer right above `below` (or at the top): clear pixels
-/// and no lines yet.
-///
-/// # Errors
-/// If the picture has no size.
-pub fn add_vector_layer(
-    arena: &Arena,
-    picture: EntityId,
-    below: Option<EntityId>,
-    name: String,
-) -> Result<(SpawnEntity, EntityId), String> {
-    let [width, height] = size_of(arena, picture)?;
-    let raster = RasterTile2D::blank(width, height, PixelFormat::Rgba8)
-        .map_err(|error| error.to_string())?;
-    let layer = Entity::new(name, raster)
-        .with_class(crate::vector::CLASS)
-        .with_ext(sue_model::Geometry::new());
-    let id = layer.id();
-    Ok((landed(arena, picture, below, layer), id))
-}
-
 /// The edit that merges the picked `ids` of `picture` (Merge Selected
 /// Layers): what they show together, effects, masks, modes and folders
 /// baked, in the lowest picked raster layer, or with a folder picked in a
@@ -241,28 +220,6 @@ pub fn merge_layers(
     ids: &[EntityId],
 ) -> Result<(Edit, EntityId), String> {
     super::merge_picked(arena, picture, ids)
-}
-
-/// A new vector layer right above `below` (or at the top) holding
-/// `lines`, drawn (File, Import, Vector).
-///
-/// # Errors
-/// If the picture has no size.
-pub fn add_vector_lines(
-    arena: &Arena,
-    picture: EntityId,
-    below: Option<EntityId>,
-    name: String,
-    lines: &[crate::vector::Line],
-) -> Result<(SpawnEntity, EntityId), String> {
-    let [width, height] = size_of(arena, picture)?;
-    let raster =
-        crate::vector::render(lines, width, height).ok_or(tr!("the-lines-cannot-be-drawn"))?;
-    let layer = Entity::new(name, raster)
-        .with_class(crate::vector::CLASS)
-        .with_ext(crate::vector::to_geometry(lines));
-    let id = layer.id();
-    Ok((landed(arena, picture, below, layer), id))
 }
 
 /// A paper layer under every other layer.

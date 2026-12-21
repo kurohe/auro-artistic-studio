@@ -203,11 +203,7 @@ impl PresetRows {
             Gap::Normal => {}
             Gap::Narrow | Gap::Wide => {
                 // The normal gap: the engine's own where it picks one.
-                let normal = if preset.spacing == Spacing::Auto {
-                    sue_brush::paint::plan::AUTO_GAP
-                } else {
-                    preset.value(param::SPACING).unwrap_or(spacing)
-                };
+                let normal = preset.value(param::SPACING).unwrap_or(spacing);
                 preset.spacing = Spacing::Ratio;
                 preset.set(param::SPACING, normal * self.gap.factor());
             }
@@ -344,16 +340,6 @@ mod tests {
         assert!((gap(Gap::Narrow) - 0.05).abs() < 1e-6);
         assert!((gap(Gap::Normal) - 0.1).abs() < 1e-6);
         assert!((gap(Gap::Wide) - 0.2).abs() < 1e-6);
-        // A brush whose engine picks the gap: narrow is half of that.
-        let mut auto = mixing();
-        auto.spacing = Spacing::Auto;
-        PresetRows {
-            gap: Gap::Narrow,
-            ..PresetRows::of_preset(&auto)
-        }
-        .apply(&mut auto, 0.1);
-        assert_eq!(auto.spacing, Spacing::Ratio);
-        assert!(auto.value(param::SPACING).unwrap() < sue_brush::paint::plan::AUTO_GAP);
     }
 
     #[test]

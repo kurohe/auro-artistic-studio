@@ -194,6 +194,7 @@ mod tests {
         assert_eq!(placed.len(), count, "no sub tool is placed twice");
         let mut all: Vec<(Tool, String)> = Tool::ALL
             .iter()
+            .filter(|tool| !tool.retired())
             .flat_map(|tool| tool.sub_tools())
             .map(|sub| (sub.tool, sub.name))
             .collect();

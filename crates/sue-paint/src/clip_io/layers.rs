@@ -29,7 +29,6 @@ use crate::filters::Filter;
 use crate::gradient::{Edge, Look, MIN_ASPECT, Shape};
 use crate::gradient_map::{GradientMap, MAX_STOPS, Stop, StopColor};
 use crate::lettering::Lettering;
-use crate::vector::{self, CORNER, Line};
 use sue_type::raster::Justify;
 
 /// A value 0 to 1 as 0 to 255.
@@ -107,13 +106,6 @@ pub(super) fn content_out(
     if class == doc::TEXT {
         let lettering = Lettering::of(entity)?;
         return Some(text_out(&lettering, at, dpi));
-    }
-    if class == vector::CLASS {
-        let geometry = entity
-            .ext::<sue_model::Geometry>()
-            .cloned()
-            .unwrap_or_default();
-        return Some(vector_out(&vector::lines(&geometry), at));
     }
     None
 }
@@ -318,52 +310,6 @@ fn text_out(lettering: &Lettering, at: [f32; 2], dpi: f64) -> (ClipContent, bool
     (ClipContent::Text(text), lost)
 }
 
-fn vector_out(lines: &[Line], at: [f32; 2]) -> (ClipContent, bool) {
-    let mut lost = false;
-    let lines = lines
-        .iter()
-        .map(|line| {
-            // The brush engine's record of the pen (times, tilt, its own
-            // brush) and the copies a symmetry ruler made have no place:
-            // the line comes back from its points.
-            lost |= line.engine.is_some()
-                || line.copies.iter().any(|copy| *copy != SAME)
-                || line.finish != Finish::default()
-                || line.samples.iter().any(|sample| {
-                    sample.speed != 0.0 || sample.tilt != 0.0 || sample.lean != [0.0, 0.0]
-                })
-                || line.colors[1] != line.colors[0]
-                // Clip Studio draws each point at its stored width alone:
-                // what the pen's pressure and the tip's tapers add to it
-                // is Sue's, so Clip Studio shows such a line evener.
-                || line.tip.taper_start > 0.0
-                || line.tip.taper_end > 0.0
-                || line.samples.iter().any(|sample| {
-                    (line.tip.size_by.factor(sample.pressure, 0.0, 0.0, 1.0) - 1.0).abs() > 1e-3
-                });
-            let [r, g, b] = crate::color::bytes(line.colors[0]);
-            ClipLine {
-                points: line
-                    .samples
-                    .iter()
-                    .enumerate()
-                    .map(|(index, sample)| ClipPoint {
-                        at: [sample.at[0] + at[0], sample.at[1] + at[1]],
-                        pressure: sample.pressure,
-                        width: sample.width,
-                        opacity: sample.alpha,
-                        corner: line.marks.get(index).is_some_and(|mark| mark & CORNER != 0),
-                    })
-                    .collect(),
-                width: line.tip.size,
-                color: [r, g, b, byte(line.tip.opacity)],
-                brush: line.tip.to_text(),
-                closed: false,
-            }
-        })
-        .collect();
-    (ClipContent::Vector(ClipVector { lines }), lost)
-}
 
 /// The effects of `entity` that Sue keeps in the file, beyond its layer
 /// color, and whether some of its effects had no place there.
@@ -645,7 +591,6 @@ pub(super) fn on_pixels_in(
     let at = offset.map(|value| value as f32);
     match content {
         ClipContent::Text(text) => text_in(entity, text, at, dpi, redraw),
-        ClipContent::Vector(lines) => vector_in(entity, lines, at, redraw),
         _ => (entity, false),
     }
 }
@@ -720,71 +665,6 @@ fn text_in(
     (entity, lost)
 }
 
-fn vector_in(entity: Entity, vector: &ClipVector, at: [f32; 2], redraw: bool) -> (Entity, bool) {
-    let mut lost = false;
-    let lines: Vec<Line> = vector
-        .lines
-        .iter()
-        .filter(|line| !line.points.is_empty())
-        .map(|line| {
-            lost |= line.closed;
-            let mut tip = Tip::from_text(&line.brush);
-            tip.size = line.width;
-            tip.opacity = f32::from(line.color[3]) / 255.0;
-            let rgb = [line.color[0], line.color[1], line.color[2]].map(|v| f32::from(v) / 255.0);
-            let corners = line.points.iter().any(|point| point.corner);
-            Line {
-                samples: line
-                    .points
-                    .iter()
-                    .map(|point| Sample {
-                        at: [point.at[0] - at[0], point.at[1] - at[1]],
-                        pressure: point.pressure,
-                        speed: 0.0,
-                        tilt: 0.0,
-                        lean: [0.0, 0.0],
-                        width: point.width,
-                        alpha: point.opacity,
-                    })
-                    .collect(),
-                tip,
-                colors: [rgb, rgb],
-                finish: Finish::default(),
-                copies: Vec::new(),
-                marks: if corners {
-                    line.points
-                        .iter()
-                        .map(|point| {
-                            if point.corner {
-                                vector::CONTROL | CORNER
-                            } else {
-                                0
-                            }
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                engine: None,
-            }
-        })
-        .collect();
-    let mut entity = entity
-        .with_class(vector::CLASS)
-        .with_ext(vector::to_geometry(&lines));
-    if redraw {
-        let size = entity
-            .component(ComponentKind::RasterTile2D)
-            .and_then(ComponentData::as_raster)
-            .map(|raster| (raster.width(), raster.height()));
-        if let Some((width, height)) = size
-            && let Some(raster) = vector::render(&lines, width, height)
-        {
-            entity = with_pixels(entity, raster);
-        }
-    }
-    (entity, lost)
-}
 
 /// `entity` with the effects, layer color and palette color of `layer`,
 /// and whether something was lost.

@@ -823,9 +823,7 @@ fn convert_edit(
     layer: EntityId,
     convert: &ConvertDialog,
 ) -> Result<(Edit, EntityId), String> {
-    let vector = crate::vector::is_vector(arena, layer);
-    let (mut edit, id) = match (convert.kind, vector) {
-        (1, false) => doc::vectorize(arena, picture, layer)?,
+    let (mut edit, id) = match (convert.kind, false) {
         (0, true) => doc::rasterize(arena, picture, layer)?,
         _ => (Edit::new(tr!("convert-layer")), layer),
     };

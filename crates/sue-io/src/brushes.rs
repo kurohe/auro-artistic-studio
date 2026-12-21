@@ -370,7 +370,6 @@ fn from_sut(bytes: &[u8], stem: &str) -> Result<Vec<ImportedBrush>, String> {
                 })
                 .collect();
             let number = |key: &str| preset.value(key);
-            let spray = sue_brush::paint::Behaviours::from_preset(&preset).spray;
             let size = number(param::SIZE);
             ImportedBrush {
                 name: preset.name.clone(),
@@ -389,17 +388,8 @@ fn from_sut(bytes: &[u8], stem: &str) -> Result<Vec<ImportedBrush>, String> {
                         && binding.combine == Combine::Add
                         && binding.on
                 }),
-                // The old engine has no spray: it scatters the tip by the
-                // spray's size over the brush's, as 0.0.75 read it.
-                scatter: spray
-                    .map(|spray| {
-                        if spray.linked {
-                            spray.size
-                        } else {
-                            spray.size / size.unwrap_or(1.0).max(1.0)
-                        }
-                    })
-                    .filter(|scatter| *scatter > 0.0),
+                // Spray size lived in the removed `sue_brush` behaviours.
+                scatter: None,
                 ribbon: preset.engine == sue_model::brush::EngineKind::Ribbon,
                 keep_colors: matches!(
                     preset.tip,

@@ -554,7 +554,6 @@ impl SuePaint {
         // Picked vector lines from Tool Property: shown now, kept when let
         // go.
         let held = inner.ctx().input(|input| input.pointer.any_down());
-        self.line_changes(held, cx);
         // The Gradient tool's sets, and a gradient layer from Tool
         // Property: shown now, kept when let go.
         self.gradient_frame(held, cx);
@@ -761,27 +760,13 @@ impl SuePaint {
 /// at its ends and fully in its middle. `None` for a sub tool that does
 /// not paint.
 fn sample_stroke(
-    sub: &SubTool,
-    rgb: [f32; 3],
-    points: &[[f32; 2]],
-    raster: &mut sue_core::RasterTile2D,
+    _sub: &SubTool,
+    _rgb: [f32; 3],
+    _points: &[[f32; 2]],
+    _raster: &mut sue_core::RasterTile2D,
 ) -> Option<()> {
-    let mut brush = crate::canvas::engine::brush_of(sub, false, false)?;
-    // A sample is drawn as laid, not steadied or flicked.
-    brush.preset.input = sue_model::brush::InputSettings::default();
-    brush.preset.erase = sub.tip.eraser;
-    let mut line = crate::vector::figure_engine_line(points, sub.tip, [rgb, rgb], false);
-    let engine = line.engine.as_mut()?;
-    engine.brush_hash = brush.hash();
-    engine.brush = Some(std::sync::Arc::new(brush));
-    engine.device = sue_brush::input::Device::Pen;
-    let count = engine.pen.len().max(2) - 1;
-    for (index, part) in engine.pen.iter_mut().enumerate() {
-        let t = index as f32 / count as f32;
-        part.pressure = Some((t * std::f32::consts::PI).sin().max(0.05));
-    }
-    line.paint_into(raster, false, None);
-    Some(())
+    // No samples until painting is rebuilt on `sue-draw`.
+    None
 }
 
 /// The Sub Tool palette's right-click menu: Clip Studio Paint's items,

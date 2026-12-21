@@ -252,13 +252,9 @@ fn launcher_shown(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
 
 /// While the current layer is a vector layer and the canvas has a
 /// selection.
-fn vectors_and_selection(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(
-        paint.doc().is_some_and(|doc| doc.selection.is_some())
-            && paint
-                .layer()
-                .is_some_and(|layer| crate::vector::is_vector(facts.arena, layer)),
-    )
+fn vectors_and_selection(_: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
+    // There are no vector lines to pick yet.
+    when(false)
 }
 
 // What each command does.
@@ -493,37 +489,7 @@ enum Reach {
 /// as `reach` says, and takes up the Object tool, which shows them, moves
 /// them and deletes them. The selection stays; nothing in the document
 /// changes, so there is nothing to undo.
-fn pick_vectors(paint: &mut SuePaint, cx: &mut AppletContext<'_>, reach: Reach) {
-    let arena = &cx.world.arena;
-    // The item is grayed, and so never runs, unless the current layer is
-    // a vector layer and the canvas has a selection.
-    let Some(info) = paint
-        .layer_info(arena)
-        .filter(|info| crate::vector::is_vector(arena, info.id))
-    else {
-        return;
-    };
-    let Some(selection) = paint.doc().and_then(|doc| doc.selection.clone()) else {
-        return;
-    };
-    let lines = crate::vector::lines(&crate::vector::geometry(arena, info.id));
-    let offset = [info.style.offset[0] as f32, info.style.offset[1] as f32];
-    let paths: Vec<Vec<[f32; 2]>> = lines
-        .iter()
-        .map(|line| {
-            line.samples
-                .iter()
-                .map(|sample| [sample.at[0] + offset[0], sample.at[1] + offset[1]])
-                .collect()
-        })
-        .collect();
-    let picked = reached(&selection, &paths, reach);
-    if picked.is_empty() {
-        cx.notify(tr!("no-vector-line-in-the-selected-area"));
-    }
-    take_up_object(paint);
-    paint.picked_lines = Some((info.id, picked));
-}
+fn pick_vectors(_: &mut SuePaint, _: &mut AppletContext<'_>, _: Reach) {}
 
 /// The Operation tool with its Object sub tool, the one that works on
 /// picked vector lines.
@@ -695,16 +661,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn picking_lines_takes_up_the_object_tool() {
-        let mut paint = SuePaint::default();
-        paint.toolbox.pick(Tool::Operation);
-        paint.toolbox.pick_sub(Tool::Operation, 1);
-        paint.toolbox.pick(Tool::Pen);
-        take_up_object(&mut paint);
-        assert_eq!(paint.toolbox.tool(), Tool::Operation);
-        let sub = paint.toolbox.picked(Tool::Operation);
-        assert_eq!(paint.toolbox.subs(Tool::Operation)[sub].mode, 0);
-        assert!(paint.picked_lines.is_none(), "nothing picked yet");
-    }
 }

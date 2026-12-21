@@ -615,7 +615,7 @@ impl SuePaint {
         &mut self,
         cx: &mut AppletContext<'_>,
         layer: EntityId,
-        vector: bool,
+        _vector: bool,
     ) {
         let Some(picture) = self.picture() else {
             return;
@@ -660,27 +660,11 @@ impl SuePaint {
                 pixels,
             )
         };
-        // As vector lines: the drawn lines traced to their middles, each
-        // an editable stroke on a vector layer.
-        let traced = if vector {
-            let traced = crate::vector::trace(&lines, size[0], size[1]);
-            if traced.is_empty() {
-                cx.fail(tr!("there-nothing-layer-trace"));
-                return;
-            }
-            Some(traced)
-        } else {
-            None
-        };
         let (Ok(lines), Ok(tones)) = (tile(lines), tile(tones)) else {
             return;
         };
-        let rasters = if traced.is_some() {
-            vec![(tr!("tones"), tones)]
-        } else {
-            vec![(tr!("tones"), tones), (tr!("lines"), lines)]
-        };
-        let Ok((spawns, mut ids)) =
+        let rasters = vec![(tr!("tones"), tones), (tr!("lines"), lines)];
+        let Ok((spawns, ids)) =
             doc::add_layers_pixels(&cx.world.arena, picture, Some(layer), rasters)
         else {
             return;
@@ -688,19 +672,6 @@ impl SuePaint {
         let mut edit = doc::Edit::new(tr!("convert-to-lines-and-tones"));
         for spawn in spawns {
             edit = edit.then(spawn);
-        }
-        if let Some(traced) = traced {
-            let Ok((spawn, id)) = doc::add_vector_lines(
-                &cx.world.arena,
-                picture,
-                Some(ids[0]),
-                tr!("lines"),
-                &traced,
-            ) else {
-                return;
-            };
-            edit = edit.then(spawn);
-            ids.push(id);
         }
         let edit = edit
             .then(SetProperty::new(ids[0], crate::effects::TONE, true))

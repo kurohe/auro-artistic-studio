@@ -984,7 +984,6 @@ impl SuePaint {
                 info.kind == sue_model::picture::LayerKind::Raster
                     && !info.locked
                     && info.style.visible
-                    && !crate::vector::is_vector(arena, info.id)
                     && doc::raster(arena, info.id)
                         .is_some_and(|raster| raster.format() == sue_core::PixelFormat::Rgba8)
             })

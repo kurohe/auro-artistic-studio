@@ -200,40 +200,6 @@ impl SuePaint {
                 }
             };
             let line = Stroke::new(1.0, theme.border_active);
-            for layer in layers {
-                if !crate::vector::is_vector(arena, layer) {
-                    continue;
-                }
-                let offset = arena
-                    .get_by_id(layer)
-                    .map_or([0, 0], |entity| picture::LayerStyle::of(entity).offset);
-                let shift = |[x, y]: [f32; 2]| screen([x + offset[0] as f32, y + offset[1] as f32]);
-                for vector in crate::vector::lines(&crate::vector::geometry(arena, layer)) {
-                    let points: Vec<Pos2> = vector
-                        .samples
-                        .iter()
-                        .map(|sample| shift(sample.at))
-                        .collect();
-                    if points.len() > 1 {
-                        painter.add(Shape::line(points, line));
-                    }
-                    let marks: Vec<usize> = match self.view_marks.points {
-                        PointsOn::Off => Vec::new(),
-                        PointsOn::Ends => match vector.samples.len() {
-                            0 => Vec::new(),
-                            1 => vec![0],
-                            n => vec![0, n - 1],
-                        },
-                        PointsOn::All => vector.controls(),
-                    };
-                    for index in marks {
-                        let at = shift(vector.samples[index].at);
-                        let rect = Rect::from_center_size(at, vec2(5.0, 5.0));
-                        painter.rect_filled(rect, 0.0, theme.panel);
-                        painter.rect_stroke(rect, 0.0, line, egui::StrokeKind::Inside);
-                    }
-                }
-            }
         }
         let playing = doc.playing.map(|_| doc.frame);
         self.view_marks.note(cx.view.now, playing);

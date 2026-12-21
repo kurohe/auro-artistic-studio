@@ -364,40 +364,8 @@ impl SuePaint {
 
     /// Writes the lines of the picture's visible vector layers to `path`
     /// as an SVG drawing, bottom layer first.
-    pub(super) fn export_vectors(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let arena = &cx.world.arena;
-        let Some([width, height]) = arena.get_by_id(picture).ok().and_then(picture::size) else {
-            return;
-        };
-        if let Some(dir) = path.parent() {
-            self.last_dir = Some(dir.to_path_buf());
-        }
-        let mut shapes = Vec::new();
-        for info in doc::layers(arena, picture) {
-            if !info.style.visible || !crate::vector::is_vector(arena, info.id) {
-                continue;
-            }
-            let lines = crate::vector::lines(&crate::vector::geometry(arena, info.id));
-            let offset = info.style.offset.map(|value| value as f32);
-            shapes.extend(crate::vector::svg_shapes(&lines, offset));
-        }
-        if shapes.is_empty() {
-            cx.notify(tr!("no-vector-lines-to-export"));
-            return;
-        }
-        let count = shapes.len();
-        let text = sue_io::svg::write_svg(&sue_io::svg::SvgDrawing {
-            width: width as f32,
-            height: height as f32,
-            shapes,
-        });
-        match write_atomic(path, text.as_bytes()) {
-            Ok(()) => cx.saved(path, tr!("vector-lines-count", count = count)),
-            Err(error) => cx.fail(tr!("cannot-export", error = error.to_string())),
-        }
+    pub(super) fn export_vectors(&mut self, cx: &mut AppletContext<'_>, _path: &Path) {
+        cx.notify(tr!("no-vector-lines-to-export"));
     }
 
     /// Writes the picture to numbered files next to `path`, scaled to the

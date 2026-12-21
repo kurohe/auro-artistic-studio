@@ -133,7 +133,6 @@ impl SuePaint {
         if form.props.paper
             && let Some((bytes, w, h)) = pixels
         {
-            crate::material_props::register_paper(&stem, bytes, w, h);
         }
         self.hub.materials_changed();
         // Its tags, on every place it was kept.
