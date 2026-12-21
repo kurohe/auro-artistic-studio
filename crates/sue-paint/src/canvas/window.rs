@@ -41,7 +41,7 @@ pub(crate) struct Chrome {
 }
 
 /// What the view of canvas window `id` is called: `canvas:<id>`.
-fn view_name(id: u64) -> String {
+pub(crate) fn view_name(id: u64) -> String {
     format!("canvas:{id}")
 }
 

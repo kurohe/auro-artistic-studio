@@ -794,6 +794,11 @@ impl Shell {
                 self.toggle_hub_panel(&name["hub-panel:".len()..], &mut io.world.rice);
                 return None;
             }
+            // A studio's default arrangement of its views on Home.
+            ShellRequest::Command(name) if name.starts_with("hub-arrange:") => {
+                self.hub.arrange = Some(name["hub-arrange:".len()..].to_owned());
+                return None;
+            }
             ShellRequest::OpenSettings(page) => {
                 let id = io
                     .applets
@@ -1119,7 +1124,7 @@ impl Shell {
         // The picture behind the main interface, in the padding.
         self.wallpaper_ui(root, layout.page, io, &theme);
         // The main interface: the Hub, or the page over it.
-        let main = window::main_tile(layout.page, &theme);
+        let main = window::main_tile(layout.page);
         // The Hub, unless a page covers it whole.
         if !settled {
             self.hub_ui(root, main, io, &theme, now, dt);

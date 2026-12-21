@@ -11,7 +11,7 @@ use egui::{Align, Layout, Rect, StrokeKind, Ui, UiBuilder, Vec2, pos2};
 use sue_rice::{RiceSchema, RiceValue};
 
 use crate::dock::{
-    Column, DockLayout, DockPanel, GROUP_INSET, Group, LaidGroup, LayoutStyle, TAB_STRIP,
+    Column, DockLayout, DockPanel, Group, LaidGroup, LayoutStyle, TAB_STRIP,
     TabFace,
 };
 use crate::icons::Icon;
@@ -27,6 +27,55 @@ pub(super) type Board = DockLayout<HubPanel>;
 /// The rice key that keeps where the panels are between runs: the
 /// layout's lines, one to a line.
 pub const HUB_LAYOUT_KEY: &str = "display.hub_layout";
+
+/// The height of an arrangement's top row, in points.
+const ARRANGED_TOP: f32 = 127.0;
+
+/// The gap between the top row and the main row.
+const ARRANGED_GAP: f32 = 12.0;
+
+/// A board from an arrangement: `applet|top row/main row`, a row's groups
+/// split by `;`, each `weight@active=view,view`. `slot_of` finds the place
+/// of an open view; views not open are left out. Also returns the views
+/// placed.
+fn arranged_board(
+    spec: &str,
+    height: f32,
+    slot_of: impl Fn(&str, &str) -> Option<u8>,
+) -> Option<(Board, Vec<(u8, String)>)> {
+    let (applet, rows) = spec.split_once('|')?;
+    let (top, main) = rows.split_once('/')?;
+    let mut placed = Vec::new();
+    let mut row = |text: &str| -> Vec<Group<HubPanel>> {
+        text.split(';')
+            .filter_map(|group| {
+                let (head, views) = group.split_once('=')?;
+                let (weight, active) = head.split_once('@')?;
+                let tabs: Vec<HubPanel> = views
+                    .split(',')
+                    .filter_map(|view| {
+                        let slot = slot_of(applet, view)?;
+                        placed.push((slot, view.to_owned()));
+                        Some(HubPanel::View(slot))
+                    })
+                    .collect();
+                (!tabs.is_empty()).then(|| Group {
+                    active: active.parse().unwrap_or(0).min(tabs.len() - 1),
+                    tabs,
+                    weight: weight.parse().unwrap_or(1.0),
+                })
+            })
+            .collect()
+    };
+    let mut board = Board::empty();
+    board.top = row(top);
+    board.top_height = ARRANGED_TOP;
+    let groups = row(main);
+    if !groups.is_empty() {
+        board.right = vec![Column { groups, width: height }];
+    }
+    Some((board, placed))
+}
 
 /// A panel of the Hub's Home: one of the dockable boxes of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -337,6 +386,9 @@ impl Shell {
         acts: &mut Vec<HubAct>,
     ) {
         self.read_board(&io.world.rice);
+        let before = self.hub.board.to_lines();
+        let body = pane;
+        self.arrange_board(body.height());
         // Every add-on window and every open view is on the page, as a tab
         // beside Jump Back In until it is moved (a window closed on purpose
         // stays closed; the place of a view that is gone is free again).
@@ -349,8 +401,6 @@ impl Shell {
                 self.hub.board.dock(panel, crate::dock::Side::Right);
             }
         }
-        let before = self.hub.board.to_lines();
-        let body = pane.shrink(GROUP_INSET);
         let live: Vec<HubPanel> = HubPanel::all()
             .iter()
             .copied()
@@ -421,6 +471,49 @@ impl Shell {
                 .world
                 .rice
                 .set(HUB_LAYOUT_KEY, RiceValue::Text(after.join("\n")));
+        }
+    }
+
+    /// Applies a waiting arrangement, keeps its main row as tall as the
+    /// window, and brings Home's panels back once its views are closed.
+    fn arrange_board(&mut self, body_height: f32) {
+        let height = (body_height - ARRANGED_TOP - ARRANGED_GAP).max(1.0);
+        if let Some(spec) = self.hub.arrange.take() {
+            let views = &self.views;
+            let slot_of = |applet: &str, view: &str| {
+                let key = format!("{applet}/{view}");
+                views
+                    .iter()
+                    .position(|open| open.as_ref().is_some_and(|open| open.key() == key))
+                    .map(|slot| slot as u8)
+            };
+            if let Some((board, placed)) = arranged_board(&spec, height, slot_of) {
+                self.hub.arranged = placed
+                    .iter()
+                    .filter_map(|(slot, _)| views[usize::from(*slot)].as_ref())
+                    .map(|open| open.key())
+                    .collect();
+                self.hub.board = board;
+                self.hub.board_scroll = 0.0;
+                self.hub.fitted = Some(height);
+            }
+            return;
+        }
+        if let Some(column) = self.hub.board.right.first_mut()
+            && self.hub.fitted == Some(column.width)
+        {
+            column.width = height;
+            self.hub.fitted = Some(height);
+        }
+        let gone = !self.hub.arranged.is_empty()
+            && !self
+                .views
+                .iter()
+                .flatten()
+                .any(|open| open.view.starts_with("canvas:") && self.hub.arranged.contains(&open.key()));
+        if gone {
+            self.hub.arranged.clear();
+            self.hub.board.fill_missing_from(&HubPanel::default_layout());
         }
     }
 
@@ -634,6 +727,21 @@ mod tests {
         assert_eq!(HubPanel::named("hub-new-open"), Some(HubPanel::Welcome));
         assert_eq!(HubPanel::named("hub-addon-3"), Some(HubPanel::Window(3)));
         assert_eq!(HubPanel::named("hub-view-2"), Some(HubPanel::View(2)));
+    }
+
+    #[test]
+    fn an_arrangement_places_open_views_and_skips_the_rest() {
+        let slot_of = |_: &str, view: &str| match view {
+            "a" => Some(0),
+            "b" => Some(1),
+            _ => None,
+        };
+        let (board, placed) =
+            arranged_board("x|1@1=a,b/0.5@0=gone", 500.0, slot_of).expect("reads");
+        assert_eq!(board.top.len(), 1);
+        assert_eq!(board.top[0].active, 1);
+        assert!(board.right.is_empty());
+        assert_eq!(placed.len(), 2);
     }
 
     #[test]

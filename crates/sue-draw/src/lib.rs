@@ -33,6 +33,7 @@ mod handles;
 mod line;
 mod render;
 mod snap;
+mod spans;
 mod store;
 
 pub use fit::{fit, Fitter, Settings};
@@ -41,4 +42,5 @@ pub use ghost::{Dab, GhostStroke};
 pub use handles::{Handle, HandleId, HandleKind};
 pub use line::{Cubic, FittedLine, Knot, Mode};
 pub use snap::{pixel_center, Snap};
+pub use spans::Span;
 pub use store::LoadError;

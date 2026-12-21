@@ -46,7 +46,8 @@ impl SuePaint {
         let screen = |p: [f32; 2]| view.to_screen(viewport, size, pos2(p[0], p[1]));
         // The Pixtor stroke under way: the vector through a pixel filter,
         // nothing written before the pen lifts.
-        if let Some(Gesture::Draw(stroke)) = &self.gesture {
+        if let Some(Gesture::Draw(stroke)) = &mut self.gesture {
+            stroke.refresh();
             stroke.paint_preview(&painter, &screen);
         }
         // Grids.

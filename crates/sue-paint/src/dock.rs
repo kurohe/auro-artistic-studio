@@ -511,6 +511,60 @@ impl SuePaint {
         }
     }
 
+    /// Sets the default arrangement's palettes on and every other off.
+    /// Call before [`Self::sync_hub_palettes`].
+    pub(crate) fn use_default_palettes(&mut self) {
+        self.panels = Panels {
+            command_bar: false,
+            tool: true,
+            sub_tool: true,
+            tool_property: true,
+            brush_size: true,
+            color: true,
+            color_set: false,
+            navigator: false,
+            layer: true,
+            timeline: false,
+        };
+        self.panels_seen = self.panels;
+        self.hidden_all = None;
+        // The one palette shown that has no switch.
+        self.hub_extra = vec![Palette::ColorSlider];
+        self.hub_pending.clear();
+        // Nothing else is seeded from a kept or style layout.
+        self.hub_seeded = true;
+    }
+
+    /// Asks the Hub to lay the palettes and `canvases` (their views'
+    /// names) out in the default arrangement: color across the top; below
+    /// it the tools, the canvas, and the Sub Tool group.
+    pub(crate) fn arrange_default(
+        &self,
+        canvases: &[String],
+        active: usize,
+        cx: &mut AppletContext<'_>,
+    ) {
+        let view = Self::palette_view;
+        let top = format!(
+            "1@1={},{}",
+            view(Palette::ColorSlider),
+            view(Palette::Color)
+        );
+        let main = format!(
+            "0.095@0={},{};0.563@{active}={};0.342@2={},{},{}",
+            view(Palette::Tools),
+            view(Palette::BrushSize),
+            canvases.join(","),
+            view(Palette::Layer),
+            view(Palette::ToolProperty),
+            view(Palette::SubTool),
+        );
+        cx.request(sue_wm::ShellRequest::Command(format!(
+            "hub-arrange:{}|{top}/{main}",
+            crate::studio::me_id().as_str()
+        )));
+    }
+
     /// `true` when `palette` should be a panel of the Hub: a palette with a
     /// switch in [`Panels`] while its switch is on, any other once something
     /// asked for it (the Window menu, a command) and until it is closed.

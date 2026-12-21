@@ -144,6 +144,14 @@ pub(super) struct HubState {
     board_read: bool,
     /// How far Home's strip of rows is scrolled down.
     board_scroll: f32,
+    /// A studio's default arrangement waiting for the next frame.
+    pub(super) arrange: Option<String>,
+    /// The views of the last arrangement; while one is open, Home's own
+    /// panels stay out of the way.
+    arranged: Vec<String>,
+    /// The height last given to the arrangement's main row, so it follows
+    /// the window until a person drags it.
+    fitted: Option<f32>,
     /// The strip of places started on the place shown, and the place it
     /// rests on (or springs to).
     strip_ready: bool,
@@ -174,6 +182,9 @@ impl Default for HubState {
             board: board::Board::default(),
             board_read: false,
             board_scroll: 0.0,
+            arrange: None,
+            arranged: Vec::new(),
+            fitted: None,
             strip_ready: false,
             strip_focus: 0,
             wheel: 0.0,

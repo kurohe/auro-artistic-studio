@@ -2,21 +2,21 @@
 //! written to the layer as pixels when the pen lifts.
 //!
 //! Every pointer move adds dabs to a [`Fitter`] (smooth, tolerances
-//! scaled to the brush), which re-fits only the open tail of the stroke.
-//! No pixel is written, or even cut, before the pen lifts: while drawing the
-//! canvas shows the fitted line as a mesh whose vertices are snapped to the
-//! picture's pixel grid (a pixel filter on the vector, [`paint_preview`]).
-//! When the pen lifts the last span is fitted, simplified (see
-//! `dynamic_amount`) and written to the layer's raster as one undo step; no
-//! vector is kept.
+//! scaled to the brush). No pixel is written before the pen lifts: the
+//! canvas shows the simplified line, through a pixel filter for small brushes
+//! and as a plain vector from [`PIXEL_FILTER_BELOW`] up
+//! ([`paint_preview`](DrawStroke::paint_preview)). Lifting finishes
+//! and simplifies the line and writes its pixels to the layer as one undo
+//! step; no vector is kept.
 //!
 //! Left to the old engine (the press falls through to it): the eraser and
 //! the transparent color.
 
+use std::collections::HashMap;
+
 use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape};
-use sue_draw::{Coverage, Dab, FittedLine, Fitter, IRect, Mode, Settings, Vec2};
-use sue_platform::time::Instant;
+use sue_draw::{Dab, FittedLine, Fitter, IRect, Mode, Settings, Span, Vec2};
 use sue_wm::AppletContext;
 
 use crate::studio::{Gesture, SuePaint};
@@ -34,24 +34,15 @@ const MAX_DRIFT: f32 = 0.30;
 /// The most Simplify can be, in percent.
 const SIMPLIFY_MAX: f32 = 100.0;
 
-/// The Simplify of a stroke drawn with a brush `BASE_SIZE` across, slowly.
-const BASE_AMOUNT: f32 = 15.0;
-/// The brush size (picture pixels) `BASE_AMOUNT` is for.
-const BASE_SIZE: f32 = 5.0;
-/// The pen speed (picture pixels a second) that doubles the Simplify.
-const SPEED_REF: f32 = 1500.0;
-/// The most the speed adds, as a multiple of the size's Simplify: at the
-/// top a stroke is simplified three times as much as a slow one.
-const MAX_SPEED_GAIN: f32 = 2.0;
+/// Simplify percent for each pixel of brush size.
+const SIMPLIFY_PER_PIXEL: f32 = 0.75;
+/// The least and the most Simplify a brush size gives, in percent.
+const SIMPLIFY_RANGE: (f32, f32) = (15.0, 70.0);
 
-/// The Simplify (percent) a stroke is given as it is drawn: 15 for a
-/// brush 5 across drawn slowly, growing in step with the brush size and
-/// with how fast the pen went on the whole (`speed`, picture pixels a
-/// second), never above [`SIMPLIFY_MAX`].
-fn dynamic_amount(size: f32, speed: f32) -> f32 {
-    let by_size = BASE_AMOUNT * size / BASE_SIZE;
-    let by_speed = 1.0 + (speed / SPEED_REF).clamp(0.0, MAX_SPEED_GAIN);
-    (by_size * by_speed).clamp(0.0, SIMPLIFY_MAX)
+/// The Simplify (percent) for a brush `size` across: it grows with the size,
+/// within [`SIMPLIFY_RANGE`].
+fn dynamic_amount(size: f32) -> f32 {
+    (size * SIMPLIFY_PER_PIXEL).clamp(SIMPLIFY_RANGE.0, SIMPLIFY_RANGE.1)
 }
 
 /// The fit a stroke of a brush `size` across is drawn with: smooth mode,
@@ -85,6 +76,14 @@ fn simplify_line(source: &FittedLine, amount: f32) -> FittedLine {
     source.simplified_relative(2.0 * drift, drift)
 }
 
+/// Brushes under this size across are previewed through the pixel filter;
+/// from it up the preview is the plain vector.
+const PIXEL_FILTER_BELOW: f32 = 50.0;
+
+/// What a segment's pixel rows depend on: its curve, radii and whether it
+/// ends the line.
+type SegmentKey = [u32; 11];
+
 /// A Pixtor stroke under way.
 #[derive(Debug)]
 pub(crate) struct DrawStroke {
@@ -97,10 +96,17 @@ pub(crate) struct DrawStroke {
     by_pressure: bool,
     /// The last dab's place and pressure (layer pixels).
     last: Option<(Vec2, f32)>,
-    /// When the pen pressed, and how far it has gone since (layer pixels),
-    /// for the pen's speed.
-    started: Instant,
-    travelled: f32,
+    /// The layer pixels that are inside the picture.
+    clip: IRect,
+    /// The simplified line the preview draws.
+    line: FittedLine,
+    /// The pixel filter's rows for each segment of [`Self::line`] (small
+    /// brushes), so only segments that changed are worked out again.
+    rows: HashMap<SegmentKey, Vec<Span>>,
+    /// The rows of a line of one dab.
+    dot: Vec<Span>,
+    /// The stroke moved since [`Self::line`] was worked out.
+    stale: bool,
 }
 
 impl DrawStroke {
@@ -112,7 +118,6 @@ impl DrawStroke {
             self.fitter.push(Dab::from_pen(to, self.size, pressure));
             return;
         };
-        self.travelled += (to - from).len();
         let count = ((to - from).len() / STEP).ceil() as u32;
         for n in 1..=count {
             let t = n as f32 / count as f32;
@@ -122,23 +127,77 @@ impl DrawStroke {
         }
         self.last = Some((to, pressure));
     }
+
+    /// Simplifies [`Self::line`] again, at most once a frame however often
+    /// the pen reports. No pixels are worked out until the pen lifts.
+    pub(crate) fn refresh(&mut self) {
+        if std::mem::take(&mut self.stale) {
+            self.line = simplify_line(self.fitter.line(), dynamic_amount(self.size));
+            if self.size < PIXEL_FILTER_BELOW {
+                self.filter();
+            }
+        }
+    }
+
+    /// Brings [`Self::rows`] up to date with [`Self::line`].
+    fn filter(&mut self) {
+        let line = self.line.clone().with_mode(Mode::Pixel);
+        let mut old = std::mem::take(&mut self.rows);
+        for i in 0..line.segment_count() {
+            let c = line.cubic(i);
+            let mut key = [0; 11];
+            let parts = c.p.iter().flat_map(|p| [p.x, p.y]).chain(c.r);
+            for (slot, value) in key.iter_mut().zip(parts) {
+                *slot = value.to_bits();
+            }
+            key[10] = u32::from(i + 1 == line.segment_count());
+            let rows = old
+                .remove(&key)
+                .unwrap_or_else(|| line.segment_spans(i, self.clip));
+            self.rows.insert(key, rows);
+        }
+        self.dot = if line.segment_count() == 0 {
+            line.pixel_spans(self.clip)
+        } else {
+            Vec::new()
+        };
+    }
 }
 
 impl DrawStroke {
-    /// The stroke under way, shown through the pixel filter: the fine line
-    /// as a mesh of solid triangles, every vertex snapped to a corner of the
+    /// The stroke under way, shown through the pixel filter: the simplified
+    /// line as a mesh of solid triangles, every vertex snapped to a corner of the
     /// picture's pixel grid. Nothing is cut into pixels or sent to a
     /// texture, so the cost follows the knots, not the brush size. `screen`
     /// takes a picture point to the screen.
     pub(crate) fn paint_preview(&self, painter: &Painter, screen: &impl Fn([f32; 2]) -> Pos2) {
         let color = Color32::from_rgb(self.color[0], self.color[1], self.color[2]);
         let (ox, oy) = (self.offset[0] as f32, self.offset[1] as f32);
-        let snap = |p: Vec2| screen([(p.x + ox).round(), (p.y + oy).round()]);
         let mut mesh = Mesh::default();
+        // Small brushes: the true pixel filter, flat rectangles over the
+        // very pixels lifting will write.
+        if self.size < PIXEL_FILTER_BELOW {
+            for span in self.rows.values().flatten().chain(&self.dot) {
+                let (x0, x1) = (span.x0 as f32 + ox, span.x1 as f32 + ox);
+                let (y0, y1) = (span.y as f32 + oy, span.y as f32 + 1.0 + oy);
+                let base = mesh.vertices.len() as u32;
+                for corner in [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] {
+                    mesh.colored_vertex(screen(corner), color);
+                }
+                mesh.add_triangle(base, base + 1, base + 2);
+                mesh.add_triangle(base, base + 2, base + 3);
+            }
+            if !mesh.is_empty() {
+                painter.add(Shape::mesh(mesh));
+            }
+            return;
+        }
+        // Big brushes: the vector as it is, no filter.
+        let place = |p: Vec2| screen([p.x + ox, p.y + oy]);
         let quad = |mesh: &mut Mesh, p: [Vec2; 4]| {
             let base = mesh.vertices.len() as u32;
             for v in p {
-                mesh.colored_vertex(snap(v), color);
+                mesh.colored_vertex(place(v), color);
             }
             mesh.add_triangle(base, base + 1, base + 2);
             mesh.add_triangle(base, base + 2, base + 3);
@@ -146,10 +205,10 @@ impl DrawStroke {
         let disc = |mesh: &mut Mesh, c: Vec2, r: f32| {
             let n = (r.ceil() as usize).clamp(8, 40);
             let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(snap(c), color);
+            mesh.colored_vertex(place(c), color);
             for k in 0..n {
                 let a = k as f32 / n as f32 * std::f32::consts::TAU;
-                mesh.colored_vertex(snap(Vec2::new(c.x + r * a.cos(), c.y + r * a.sin())), color);
+                mesh.colored_vertex(place(Vec2::new(c.x + r * a.cos(), c.y + r * a.sin())), color);
             }
             for k in 0..n as u32 {
                 mesh.add_triangle(base, base + 1 + k, base + 1 + (k + 1) % n as u32);
@@ -157,7 +216,7 @@ impl DrawStroke {
         };
         // A pixel line never thins below half a pixel across.
         let rad = |r: f32| r.max(0.5);
-        let pieces = self.fitter.line().polyline((self.size * 0.05).clamp(0.5, 2.0));
+        let pieces = self.line.polyline((self.size * 0.05).clamp(0.5, 2.0));
         let mut prev: Option<Vec2> = None;
         for (a, ra, b, rb) in &pieces {
             let (ra, rb) = (rad(*ra), rad(*rb));
@@ -170,16 +229,27 @@ impl DrawStroke {
             let dir = d * (1.0 / len);
             let n = Vec2::new(-dir.y, dir.x);
             quad(&mut mesh, [*a + n * ra, *b + n * rb, *b + n * -rb, *a + n * -ra]);
-            // Round the joins that turn, and the start; the nearly straight
-            // ones need no disc.
-            if prev.map_or(true, |p| p.x * dir.x + p.y * dir.y < 0.97) {
-                disc(&mut mesh, *a, ra);
+            // Two slabs that turn leave a wedge open between them, wide on a
+            // big brush: round the start and the sharp turns, and close
+            // every gentler join with a triangle on each side.
+            match prev {
+                Some(p) if p.x * dir.x + p.y * dir.y >= 0.97 => {
+                    let m = Vec2::new(-p.y, p.x);
+                    for side in [ra, -ra] {
+                        let base = mesh.vertices.len() as u32;
+                        for v in [*a, *a + m * side, *a + n * side] {
+                            mesh.colored_vertex(place(v), color);
+                        }
+                        mesh.add_triangle(base, base + 1, base + 2);
+                    }
+                }
+                _ => disc(&mut mesh, *a, ra),
             }
             prev = Some(dir);
         }
         if let Some((_, _, b, rb)) = pieces.last() {
             disc(&mut mesh, *b, rad(*rb));
-        } else if let Some(k) = self.fitter.line().knots().first() {
+        } else if let Some(k) = self.line.knots().first() {
             disc(&mut mesh, k.pos, rad(k.radius));
         }
         if !mesh.is_empty() {
@@ -223,8 +293,16 @@ impl SuePaint {
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
             last: None,
-            started: Instant::now(),
-            travelled: 0.0,
+            clip: IRect::new(
+                (-info.style.offset[0]).max(0) as i32,
+                (-info.style.offset[1]).max(0) as i32,
+                (i64::from(size[0]) - info.style.offset[0]) as i32,
+                (i64::from(size[1]) - info.style.offset[1]) as i32,
+            ),
+            line: FittedLine::new(Mode::Smooth, 0.25, 0.25),
+            rows: HashMap::new(),
+            dot: Vec::new(),
+            stale: false,
         })));
         self.draw_drag(pos, viewport, size);
         true
@@ -242,36 +320,32 @@ impl SuePaint {
             return;
         };
         let at = Vec2::new(p.x - stroke.offset[0] as f32, p.y - stroke.offset[1] as f32);
+        // A pen resting in place changes nothing.
+        if stroke.last.is_some_and(|(last, _)| (at - last).len() < 1e-3) {
+            return;
+        }
         stroke.feed(at, pressure);
-        // Nothing else: the canvas paints the fine line itself, every
-        // frame, through the pixel filter (`paint_preview`).
+        stroke.stale = true;
     }
 
-    /// The Pixtor lifted: the last span is fitted, and the stroke's pixels
-    /// are written to the layer's raster as one undo step. Nothing of the
-    /// vector is kept.
+    /// The Pixtor lifted: the runs the preview showed are written to the
+    /// layer's raster as one undo step. Nothing of the vector is kept.
     pub(super) fn draw_release(&mut self, mut stroke: DrawStroke, cx: &mut AppletContext<'_>) {
         stroke.fitter.finish();
-        let seconds = stroke.started.elapsed().as_secs_f32().max(0.05);
-        let amount = dynamic_amount(stroke.size, stroke.travelled / seconds).round();
-        // Written by the rules of pixel mode: a pixel is on when its center
-        // is within the stroke.
-        let line = simplify_line(stroke.fitter.line(), amount).with_mode(Mode::Pixel);
+        // By the rules of pixel mode: a pixel is on when its center is
+        // within the stroke.
+        let line = simplify_line(stroke.fitter.line(), dynamic_amount(stroke.size))
+            .with_mode(Mode::Pixel);
+        let spans = line.pixel_spans(stroke.clip);
         let [r, g, b] = stroke.color;
         self.rewrite(cx, &tr!("tool-pixtor"), |pixels, width, height| {
-            let layer = IRect::new(0, 0, width as i32, height as i32);
-            let rect = layer.intersect(line.bounds());
-            if rect.is_empty() {
-                return;
-            }
-            let mut cov = Coverage::new(rect);
-            line.render(rect, &mut cov);
-            for y in rect.y0..rect.y1 {
-                for x in rect.x0..rect.x1 {
-                    if cov.get(x, y) > 0.5 {
-                        let at = ((y as u32 * width + x as u32) * 4) as usize;
-                        pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
-                    }
+            for span in &spans {
+                if span.y < 0 || span.y as u32 >= height {
+                    continue;
+                }
+                for x in span.x0.max(0) as u32..(span.x1.max(0) as u32).min(width) {
+                    let at = ((span.y as u32 * width + x) * 4) as usize;
+                    pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
                 }
             }
         });

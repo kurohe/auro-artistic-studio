@@ -141,8 +141,10 @@ impl View {
 
 /// Where the main interface (the Hub, or the page over it) is: the page less
 /// the padding all around, with the wallpaper showing in it.
-pub(super) fn main_tile(page: Rect, theme: &Theme) -> Rect {
-    let pad = theme.space(Space::S7);
+pub(super) fn main_tile(page: Rect) -> Rect {
+    // 1% of the page's shorter side; with the dock's own group inset the
+    // visible edge comes to about 1% of a desktop window's width.
+    let pad = (page.width().min(page.height()) * 0.01).max(2.0);
     Rect::from_min_size(
         pos2(page.left() + pad, page.top() + pad),
         vec2((page.width() - 2.0 * pad).max(1.0), (page.height() - 2.0 * pad).max(1.0)),

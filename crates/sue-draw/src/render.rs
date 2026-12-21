@@ -97,15 +97,22 @@ pub(crate) fn paint_piece(cov: &mut Coverage, clip: IRect, a: Vec2, ra: f32, b: 
 /// the half-open run of pixel centers from their start to their end, so a
 /// join never lights a column twice; the end of the whole line is closed.
 fn paint_thin(cov: &mut Coverage, clip: IRect, a: Vec2, b: Vec2, closed_end: bool) {
+    thin_pixels(a, b, closed_end, |x, y| {
+        if clip.contains(x, y) {
+            cov.raise(x, y, 1.0);
+        }
+    });
+}
+
+/// The pixels [`paint_thin`] lights, given to `lit` one at a time.
+pub(crate) fn thin_pixels(a: Vec2, b: Vec2, closed_end: bool, mut lit: impl FnMut(i32, i32)) {
     let d = b - a;
     let steep = d.y.abs() > d.x.abs();
     let (au, av, bu, bv) = if steep { (a.y, a.x, b.y, b.x) } else { (a.x, a.y, b.x, b.y) };
     let (du, dv) = (bu - au, bv - av);
     let mut put = |u: i32, v: i32| {
         let (x, y) = if steep { (v, u) } else { (u, v) };
-        if clip.contains(x, y) {
-            cov.raise(x, y, 1.0);
-        }
+        lit(x, y);
     };
     if du.abs() < 1e-9 {
         put(au.floor() as i32, av.floor() as i32);

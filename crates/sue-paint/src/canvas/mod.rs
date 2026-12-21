@@ -39,7 +39,7 @@ mod status;
 mod tabs;
 mod tools;
 mod view;
-mod window;
+pub(crate) mod window;
 
 /// What surrounds the view in the canvas column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

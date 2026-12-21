@@ -232,6 +232,16 @@ impl SuePaint {
         if !self.docs.is_empty() {
             self.studio_shown = true;
         }
+        // A canvas about to get its window (New, a project opened) brings
+        // the default arrangement with it.
+        let opening = form == sue_platform::FormFactor::Desktop
+            && self
+                .docs
+                .iter()
+                .any(|doc| doc.window.is_none() && !self.hub_floated.contains(&doc.picture));
+        if opening {
+            self.use_default_palettes();
+        }
         // BISECT 2: SUE_NO_HUB_PALETTES=1 opens no palette panels in the Hub.
         if std::env::var_os("SUE_NO_HUB_PALETTES").is_none() {
             self.sync_hub_palettes(cx);
@@ -251,6 +261,20 @@ impl SuePaint {
         for index in fresh {
             self.hub_floated.push(self.docs[index].picture);
             self.float_canvas(index, cx);
+        }
+        if opening {
+            let canvases: Vec<String> = self
+                .docs
+                .iter()
+                .filter_map(|doc| doc.window)
+                .map(crate::canvas::window::view_name)
+                .collect();
+            let active = self.docs.get(self.active).and_then(|doc| doc.window);
+            let active = active
+                .map(crate::canvas::window::view_name)
+                .and_then(|name| canvases.iter().position(|view| *view == name))
+                .unwrap_or(0);
+            self.arrange_default(&canvases, active, cx);
         }
         let ctx = ui.ctx().clone();
         let theme = cx.theme.clone();
