@@ -1,7 +1,7 @@
-//! Rendering a fitted line into a coverage buffer.
+//! Cutting curves into straight pieces and one-pixel lines into pixels.
 
-use crate::geom::{Coverage, IRect, Vec2};
-use crate::line::{Cubic, FittedLine, Mode};
+use crate::geom::Vec2;
+use crate::line::Cubic;
 
 /// The most straight pieces one segment is cut into.
 const MAX_STEPS: u32 = 1024;
@@ -52,59 +52,10 @@ pub(crate) fn for_each_piece(c: &Cubic, tol: f32, mut f: impl FnMut(Vec2, f32, V
     }
 }
 
-/// Paints one straight piece with its two radii (a capsule).
-pub(crate) fn paint_piece(cov: &mut Coverage, clip: IRect, a: Vec2, ra: f32, b: Vec2, rb: f32, mode: Mode, closed_end: bool) {
-    let rmax = ra.max(rb).max(0.0);
-    if mode == Mode::Pixel && rmax <= 0.5 + 1e-4 {
-        paint_thin(cov, clip, a, b, closed_end);
-        return;
-    }
-    let lo = Vec2::new(a.x.min(b.x), a.y.min(b.y));
-    let hi = Vec2::new(a.x.max(b.x), a.y.max(b.y));
-    let bb = IRect::from_bounds(lo, hi, rmax + 1.0).intersect(clip).intersect(cov.rect());
-    let d = b - a;
-    let len2 = d.len2();
-    let inv = if len2 > 1e-12 { 1.0 / len2 } else { 0.0 };
-    for y in bb.y0..bb.y1 {
-        let cy = y as f32 + 0.5;
-        for x in bb.x0..bb.x1 {
-            let c = Vec2::new(x as f32 + 0.5, cy);
-            let t = ((c - a).dot(d) * inv).clamp(0.0, 1.0);
-            let e = c - (a + d * t);
-            let r = ra + (rb - ra) * t;
-            let d2 = e.len2();
-            match mode {
-                Mode::Pixel => {
-                    if d2 <= r * r {
-                        cov.raise(x, y, 1.0);
-                    }
-                }
-                Mode::Smooth => {
-                    let v = (r - d2.sqrt() + 0.5).clamp(0.0, 1.0);
-                    if v > 0.0 {
-                        cov.raise(x, y, v);
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The rule of the minor axis, for lines of one pixel width or less. A
-/// mostly horizontal piece measures the vertical distance only, a mostly
-/// vertical one the horizontal distance only, so each step along the major
-/// axis lights exactly one pixel, as in a classic integer line. Pieces own
-/// the half-open run of pixel centers from their start to their end, so a
-/// join never lights a column twice; the end of the whole line is closed.
-fn paint_thin(cov: &mut Coverage, clip: IRect, a: Vec2, b: Vec2, closed_end: bool) {
-    thin_pixels(a, b, closed_end, |x, y| {
-        if clip.contains(x, y) {
-            cov.raise(x, y, 1.0);
-        }
-    });
-}
-
-/// The pixels [`paint_thin`] lights, given to `lit` one at a time.
+/// The rule of the minor axis, for lines of one pixel width or less: each
+/// step along the major axis lights exactly one pixel, given to `lit`.
+/// Pieces own the half-open run of pixel centers from their start to their
+/// end, so a join never lights a column twice; `closed_end` closes the run.
 pub(crate) fn thin_pixels(a: Vec2, b: Vec2, closed_end: bool, mut lit: impl FnMut(i32, i32)) {
     let d = b - a;
     let steep = d.y.abs() > d.x.abs();
@@ -129,46 +80,5 @@ pub(crate) fn thin_pixels(a: Vec2, b: Vec2, closed_end: bool, mut lit: impl FnMu
     for k in k0..=k1 {
         let v = av + (k as f32 + 0.5 - au) * slope;
         put(k, v.floor() as i32);
-    }
-}
-
-impl FittedLine {
-    /// Paints segments `first..last` (last exclusive) into `cov`, inside `clip`.
-    pub fn render_segments(&self, first: usize, last: usize, clip: IRect, cov: &mut Coverage) {
-        let n = self.segment_count();
-        let clip = clip.intersect(cov.rect());
-        if clip.is_empty() {
-            return;
-        }
-        if self.knots.len() == 1 {
-            let k = &self.knots[0];
-            paint_piece(cov, clip, k.pos, k.radius, k.pos, k.radius, self.mode, true);
-            return;
-        }
-        for i in first..last.min(n) {
-            let c = self.cubic(i);
-            if c.bounds().intersect(clip).is_empty() {
-                continue;
-            }
-            let closed = i + 1 == n;
-            for_each_piece(&c, self.pos_tol, |a, ra, b, rb, end| {
-                paint_piece(cov, clip, a, ra, b, rb, self.mode, closed && end);
-            });
-        }
-    }
-
-    /// Paints the part of the line inside `rect` into `cov`. To redraw an
-    /// edit, clear the dirty rectangle in `cov` and render it again.
-    pub fn render(&self, rect: IRect, cov: &mut Coverage) {
-        self.render_segments(0, self.segment_count(), rect, cov);
-    }
-
-    /// The line as straight pieces `(a, ra, b, rb)` within `tol` of the curve.
-    pub fn polyline(&self, tol: f32) -> Vec<(Vec2, f32, Vec2, f32)> {
-        let mut out = Vec::new();
-        for i in 0..self.segment_count() {
-            for_each_piece(&self.cubic(i), tol, |a, ra, b, rb, _| out.push((a, ra, b, rb)));
-        }
-        out
     }
 }

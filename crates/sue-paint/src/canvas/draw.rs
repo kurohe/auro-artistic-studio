@@ -13,6 +13,7 @@
 //! the transparent color.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape};
@@ -22,7 +23,7 @@ use sue_model::BrushPreset;
 use sue_model::brush::{BrushRegistry, param};
 use sue_wm::AppletContext;
 
-use crate::studio::{Gesture, SuePaint};
+use crate::studio::{Gesture, SuePaint, TextureTile};
 use crate::tools::SubTool;
 
 /// The distance between the dabs laid along a move, in picture pixels.
@@ -50,10 +51,7 @@ fn dynamic_amount(size: f32) -> f32 {
 
 /// The fit a stroke of a brush `size` across is drawn with: smooth mode,
 /// and position and radius may be off by a share of the brush's radius
-/// (never under the pixel accuracy a thin line needs). Pixel mode checked
-/// every re-fit by stamping the span's dabs and comparing pixels, a cost
-/// that grows with the brush's area; smooth mode checks each dab against
-/// the curve, whatever the brush. The pixels are made at lift (see
+/// (never under the pixel accuracy a thin line needs). The pixels are made at lift (see
 /// `draw_release`), by the same rule.
 ///
 /// `steady` is Stabilization, 0 (keeps to what was drawn) to 1.
@@ -135,18 +133,18 @@ fn lay_over(pixel: &mut [u8], color: [u8; 3], opacity: f32) {
 /// ends the line.
 type SegmentKey = [u32; 11];
 
+/// How much of each pixel in a box the stroke covers, 0 to 1.
+struct Coverage {
+    x0: usize,
+    y0: usize,
+    w: usize,
+    h: usize,
+    mask: Vec<f32>,
+}
+
 /// The stroke's runs as a coverage mask with its edge softened by `blur`
-/// pixels and speckled by `grain` (0 to 1), laid over `pixels`.
-#[allow(clippy::too_many_arguments)]
-fn lay_soft(
-    pixels: &mut [u8],
-    [width, height]: [u32; 2],
-    spans: &[Span],
-    color: [u8; 3],
-    opacity: f32,
-    blur: f32,
-    grain: f32,
-) {
+/// pixels.
+fn coverage([width, height]: [u32; 2], spans: &[Span], blur: f32) -> Option<Coverage> {
     // Two box passes of this radius reach about `blur` pixels.
     let r = (blur / 2.0).round() as i64;
     let pad = 2 * r;
@@ -157,7 +155,7 @@ fn lay_soft(
     let y1 = edge(spans.iter().map(|s| i64::from(s.y) + 1 + pad).max(), height);
     let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
     if w == 0 || h == 0 {
-        return;
+        return None;
     }
     let mut mask = vec![0.0_f32; w * h];
     for span in spans {
@@ -191,16 +189,100 @@ fn lay_soft(
             }
         }
     }
-    for (i, cover) in mask.into_iter().enumerate() {
-        if cover <= 1e-3 {
+    Some(Coverage { x0: x0 as usize, y0: y0 as usize, w, h, mask })
+}
+
+/// `color` at `opacity` laid over `pixels` where `cover` says.
+fn lay_soft(pixels: &mut [u8], width: u32, cover: &Coverage, color: [u8; 3], opacity: f32) {
+    for (i, &c) in cover.mask.iter().enumerate() {
+        if c <= 1e-3 {
             continue;
         }
-        let (x, y) = (x0 as usize + i % w, y0 as usize + i / w);
-        // A fixed speckle per picture place, so strokes share one paper.
-        let hash = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
-        let noise = (hash.wrapping_mul(0x2C1B_3C6D) >> 24) as f32 / 255.0;
-        let alpha = opacity * cover.min(1.0) * (1.0 - grain * noise);
+        let (x, y) = (cover.x0 + i % cover.w, cover.y0 + i / cover.w);
         let at = (y * width as usize + x) * 4;
+        lay_over(&mut pixels[at..at + 4], color, opacity * c.min(1.0));
+    }
+}
+
+/// Lays `tile` on top of what the stroke painted, tiled along the line: a
+/// pixel's place on the tile is how far along the line its nearest point
+/// is (arc length) and how far to its side, so the picture turns with the
+/// stroke. One tile is `scale` pixels across. Where the picture is clear
+/// the stroke shows through; where it is not it is laid over the stroke
+/// by its own color, as much as the stroke covers there and `opacity`.
+fn lay_texture(
+    pixels: &mut [u8],
+    width: u32,
+    cover: &Coverage,
+    line: &FittedLine,
+    tile: &TextureTile,
+    scale: f32,
+    opacity: f32,
+) {
+    let (w, h) = (cover.w, cover.h);
+    let scale = scale.max(1.0);
+    let (ox, oy) = (cover.x0 as f32, cover.y0 as f32);
+    // For each pixel: the squared distance to the line's nearest piece, and
+    // where along it and aside it that is.
+    let mut best = vec![f32::INFINITY; w * h];
+    let mut along = vec![0.0_f32; w * h];
+    let mut aside = vec![0.0_f32; w * h];
+    let mut walked = 0.0_f32;
+    let mut pieces = line.polyline(0.25);
+    if pieces.is_empty() {
+        // A dot: one piece of no length at its knot.
+        if let Some(k) = line.knots().first() {
+            pieces.push((k.pos, k.radius, k.pos, k.radius));
+        }
+    }
+    for (a, ra, b, rb) in pieces {
+        let d = b - a;
+        let len2 = d.len2();
+        let len = len2.sqrt();
+        let reach = ra.max(rb) + 2.0;
+        let lo = |v: f32, o: f32| (v - reach - o).floor().max(0.0) as usize;
+        let hi = |v: f32, o: f32, max: usize| ((v + reach - o).ceil().max(0.0) as usize + 1).min(max);
+        let (px0, px1) = (lo(a.x.min(b.x), ox), hi(a.x.max(b.x), ox, w));
+        let (py0, py1) = (lo(a.y.min(b.y), oy), hi(a.y.max(b.y), oy, h));
+        for py in py0..py1 {
+            for px in px0..px1 {
+                let i = py * w + px;
+                if cover.mask[i] <= 1e-3 {
+                    continue;
+                }
+                let p = Vec2::new(ox + px as f32 + 0.5, oy + py as f32 + 0.5);
+                let t = if len2 > 1e-8 { (d.dot(p - a) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let near = a + d * t;
+                let gap = p - near;
+                let d2 = gap.len2();
+                if d2 >= best[i] {
+                    continue;
+                }
+                best[i] = d2;
+                along[i] = walked + t * len;
+                // Which side of the line: the sign of the cross product.
+                let side = if len > 1e-4 && d.x * (p.y - a.y) - d.y * (p.x - a.x) < 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                aside[i] = side * d2.sqrt();
+            }
+        }
+        walked += len;
+    }
+    for (i, &c) in cover.mask.iter().enumerate() {
+        if c <= 1e-3 || !best[i].is_finite() {
+            continue;
+        }
+        let [r, g, b, a] = tile.sample(along[i] / scale, aside[i] / scale + 0.5);
+        let alpha = opacity * c.min(1.0) * a;
+        if alpha <= 0.0 {
+            continue;
+        }
+        let (x, y) = (cover.x0 + i % w, cover.y0 + i / w);
+        let at = (y * width as usize + x) * 4;
+        let color = [r.round() as u8, g.round() as u8, b.round() as u8];
         lay_over(&mut pixels[at..at + 4], color, alpha);
     }
 }
@@ -214,9 +296,8 @@ pub(crate) struct DrawStroke {
     color: [u8; 3],
     /// How much the stroke covers what is under it, 0 to 1.
     opacity: f32,
-    /// How soft the edge is (pixels) and how grainy (0 to 1).
+    /// How soft the edge is (pixels).
     blur: f32,
-    grain: f32,
     /// The brush size across, and whether pressure changes it.
     size: f32,
     by_pressure: bool,
@@ -239,6 +320,9 @@ pub(crate) struct DrawStroke {
     steady: f32,
     /// The stroke moved since [`Self::line`] was worked out.
     stale: bool,
+    /// The picture in the Texture box when the pen came down, laid on top
+    /// of the stroke when it lifts.
+    texture: Option<Arc<TextureTile>>,
 }
 
 impl DrawStroke {
@@ -480,7 +564,6 @@ impl SuePaint {
             // Hardness softens up to half the brush; Blur edge adds to it.
             blur: (1.0 - sub.tip.hardness.clamp(0.0, 1.0)) * size_across * 0.5
                 + sub.tip.blur,
-            grain: sub.tip.grain.clamp(0.0, 1.0),
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
             // No pressure reported: a mouse.
@@ -493,11 +576,12 @@ impl SuePaint {
                 (i64::from(size[0]) - info.style.offset[0]) as i32,
                 (i64::from(size[1]) - info.style.offset[1]) as i32,
             ),
-            line: FittedLine::new(Mode::Smooth, 0.25, 0.25),
+            line: FittedLine::new(Mode::Smooth, 0.25),
             rows: HashMap::new(),
             dot: Vec::new(),
             steady,
             stale: false,
+            texture: self.texture_box.tile(),
         })));
         self.draw_drag(pos, viewport, size);
         true
@@ -542,9 +626,16 @@ impl SuePaint {
         let line = stroke.steadied().with_mode(Mode::Pixel);
         let spans = line.pixel_spans(stroke.clip);
         let (color, opacity) = (stroke.color, stroke.opacity);
-        let (blur, grain) = (stroke.blur, stroke.grain);
+        let blur = stroke.blur;
+        let (texture, scale) = (stroke.texture.take(), stroke.size);
         self.rewrite(cx, &tr!("tool-pixtor"), |pixels, width, height| {
-            lay_soft(pixels, [width, height], &spans, color, opacity, blur, grain);
+            let Some(cover) = coverage([width, height], &spans, blur) else {
+                return;
+            };
+            lay_soft(pixels, width, &cover, color, opacity);
+            if let Some(tile) = texture {
+                lay_texture(pixels, width, &cover, &line, &tile, scale, opacity);
+            }
         });
     }
 }

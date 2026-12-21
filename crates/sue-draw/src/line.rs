@@ -1,7 +1,7 @@
 //! The fitted line: a short list of knots with one cubic between neighbors.
 
-use crate::geom::{IRect, Vec2};
-use crate::snap::pixel_center;
+use crate::geom::{pixel_center, IRect, Vec2};
+use crate::render::for_each_piece;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -9,22 +9,19 @@ pub enum Mode {
     Pixel,
 }
 
-/// One knot of a fitted line. Tangent offsets are relative to the knot:
-/// `tan_out` points forward (it is the first handle of the next segment),
-/// `tan_in` points backward (it is the second handle of the previous one).
-/// `None` means automatic. A stored offset is always the snapped number.
+/// One knot of a fitted line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Knot {
     pub pos: Vec2,
     pub radius: f32,
-    pub corner: bool,
-    pub tan_in: Option<Vec2>,
-    pub tan_out: Option<Vec2>,
+    /// Set at a sharp turn: the outgoing knob, relative to the knot (the
+    /// incoming one then has no length). `None` means both are automatic.
+    pub turn: Option<Vec2>,
 }
 
 impl Knot {
     pub fn new(pos: Vec2, radius: f32) -> Self {
-        Self { pos, radius, corner: false, tan_in: None, tan_out: None }
+        Self { pos, radius, turn: None }
     }
 }
 
@@ -66,22 +63,12 @@ pub(crate) fn unit(v: Vec2) -> (Vec2, f32) {
 pub struct FittedLine {
     pub(crate) mode: Mode,
     pub(crate) pos_tol: f32,
-    pub(crate) rad_tol: f32,
     pub(crate) knots: Vec<Knot>,
 }
 
 impl FittedLine {
-    pub fn new(mode: Mode, pos_tol: f32, rad_tol: f32) -> Self {
-        Self { mode, pos_tol, rad_tol, knots: Vec::new() }
-    }
-    pub fn mode(&self) -> Mode {
-        self.mode
-    }
-    pub fn pos_tol(&self) -> f32 {
-        self.pos_tol
-    }
-    pub fn rad_tol(&self) -> f32 {
-        self.rad_tol
+    pub fn new(mode: Mode, pos_tol: f32) -> Self {
+        Self { mode, pos_tol, knots: Vec::new() }
     }
     pub fn knots(&self) -> &[Knot] {
         &self.knots
@@ -90,20 +77,20 @@ impl FittedLine {
         self.knots.len().saturating_sub(1)
     }
 
-    /// The handle offsets of knot `i` as drawn: `(in, out)`. Automatic ones
-    /// follow section 2.5 of the plan: at a smooth knot the tangent is the
-    /// normalized sum of the unit incoming and outgoing chords, at a corner
-    /// or an end each side follows its own chord, and each handle is a third
-    /// of its chord. In pixel mode the handle's end point snaps to a pixel
-    /// center, so all four control points of every segment lie on centers.
-    pub fn offsets(&self, i: usize) -> (Vec2, Vec2) {
+    /// The handle offsets of knot `i` as drawn: `(in, out)`. At a smooth
+    /// knot the tangent is the normalized sum of the unit incoming and
+    /// outgoing chords, at an end it follows its own chord, and each handle
+    /// is a third of its chord. In pixel mode the handle's end point snaps
+    /// to a pixel center.
+    fn offsets(&self, i: usize) -> (Vec2, Vec2) {
         let n = self.knots.len();
         let k = &self.knots[i];
+        if let Some(out) = k.turn {
+            return (Vec2::ZERO, out);
+        }
         let (u_in, l_in) = if i > 0 { unit(k.pos - self.knots[i - 1].pos) } else { (Vec2::ZERO, 0.0) };
         let (u_out, l_out) = if i + 1 < n { unit(self.knots[i + 1].pos - k.pos) } else { (Vec2::ZERO, 0.0) };
-        // Handles never make an angle: both lie on one line through the
-        // knot (the tangent), so there are no sharp spikes. A knot flagged
-        // as a corner (older files) is drawn smooth too.
+        // Both handles lie on one line through the knot (the tangent).
         let (t_in, t_out) = if l_in > 0.0 && l_out > 0.0 {
             let s = u_in + u_out;
             let l = s.len();
@@ -125,62 +112,7 @@ impl FittedLine {
             o_in = pixel_center(k.pos + o_in) - k.pos;
             o_out = pixel_center(k.pos + o_out) - k.pos;
         }
-        // Stored knobs may differ in length but never in direction: the
-        // in knob is kept on the line opposite the out knob.
-        // A knob of length 0 (or close to it) is allowed: it makes a sharp
-        // turn while the handles stay on one line. It has no direction, so
-        // the other knob then follows its automatic one.
-        match (k.tan_in, k.tan_out) {
-            (Some(i_), Some(o_)) => {
-                let (d, lo) = unit(o_);
-                if lo > 0.0 {
-                    (-d * i_.len(), o_)
-                } else {
-                    (i_, o_)
-                }
-            }
-            (Some(i_), None) => {
-                let (d, li) = unit(i_);
-                if li > 0.0 {
-                    (i_, -d * o_out.len())
-                } else {
-                    (i_, o_out)
-                }
-            }
-            (None, Some(o_)) => {
-                let (d, lo) = unit(o_);
-                if lo > 0.0 {
-                    (-d * o_in.len(), o_)
-                } else {
-                    (o_in, o_)
-                }
-            }
-            (None, None) => (o_in, o_out),
-        }
-    }
-
-    /// The part of the line from knot `first` to knot `last`, as a line of
-    /// its own.
-    pub fn span(&self, first: usize, last: usize) -> FittedLine {
-        let last = last.min(self.knots.len().saturating_sub(1));
-        let first = first.min(last);
-        let knots = if self.knots.is_empty() { Vec::new() } else { self.knots[first..=last].to_vec() };
-        FittedLine { mode: self.mode, pos_tol: self.pos_tol, rad_tol: self.rad_tol, knots }
-    }
-
-    /// A copy with fewer knots (Douglas-Peucker over the knots, worked with
-    /// a stack so a long stroke cannot overflow it). Every knot that is
-    /// dropped lies within `pos_tol` pixels of the kept line and its radius
-    /// within `rad_tol` of the kept line's radius there, so those two are
-    /// the most the copy can stray from `self`. Sharp turns stay: they are
-    /// the knots that stray most. Sharp turns are marked again on the kept
-    /// knots, as the fitter does. A pixel line keeps the knots it had, which
-    /// are on pixel centers, and its marked knobs land on pixel centers too.
-    pub fn simplified(&self, pos_tol: f32, rad_tol: f32) -> FittedLine {
-        if pos_tol <= 0.0 || rad_tol <= 0.0 {
-            return self.clone();
-        }
-        self.simplify_by(|_| (pos_tol, rad_tol))
+        (o_in, o_out)
     }
 
     /// The same line rendered by the rules of `mode`. A line fitted in
@@ -191,8 +123,9 @@ impl FittedLine {
         FittedLine { mode, ..self.clone() }
     }
 
-    /// [`FittedLine::simplified`] with the tolerances relative to the
-    /// brush: a knot may be dropped when it is within `pos_frac` of its own
+    /// A copy with fewer knots (Douglas-Peucker over the knots, worked with
+    /// a stack so a long stroke cannot overflow it), sharp turns kept: a
+    /// knot may be dropped when it is within `pos_frac` of its own
     /// radius from the kept line, and its radius within `rad_frac` of its
     /// own radius from the kept line's (a radius counts as at least half a
     /// pixel). A thick stroke is simplified by more pixels than a thin one,
@@ -259,24 +192,10 @@ impl FittedLine {
                 if self.mode == Mode::Pixel {
                     out = pixel_center(p1 + out) - p1;
                 }
-                knots[k].tan_in = Some(Vec2::ZERO);
-                knots[k].tan_out = Some(out);
+                knots[k].turn = Some(out);
             }
         }
-        FittedLine { mode: self.mode, pos_tol: self.pos_tol, rad_tol: self.rad_tol, knots }
-    }
-
-    /// The last knot that lies at least `behind` back from the end of the
-    /// line, measured along it (the chords), if there is one.
-    pub fn settled(&self, behind: f32) -> Option<usize> {
-        let mut walked = 0.0;
-        for i in (1..self.knots.len()).rev() {
-            walked += (self.knots[i].pos - self.knots[i - 1].pos).len();
-            if walked >= behind {
-                return Some(i - 1);
-            }
-        }
-        None
+        FittedLine { mode: self.mode, pos_tol: self.pos_tol, knots }
     }
 
     /// Segment `i`, between knots `i` and `i + 1`.
@@ -287,26 +206,13 @@ impl FittedLine {
         Cubic { p: [a.pos, a.pos + out_a, b.pos + in_b, b.pos], r: [a.radius, b.radius] }
     }
 
-    /// Bounds of the paint of segments `first..=last` (clamped); for a line
-    /// of one knot, of its dab.
-    pub fn range_bounds(&self, first: usize, last: usize) -> IRect {
-        if self.knots.len() == 1 {
-            let k = &self.knots[0];
-            let r = Vec2::new(k.radius, k.radius);
-            return IRect::from_bounds(k.pos - r, k.pos + r, 1.0);
-        }
-        let n = self.segment_count();
-        let mut out = IRect::EMPTY;
-        let mut i = first;
-        while i <= last && i < n {
-            out = out.union(self.cubic(i).bounds());
-            i += 1;
+    /// The line as straight pieces `(a, ra, b, rb)` within `tol` of the curve.
+    pub fn polyline(&self, tol: f32) -> Vec<(Vec2, f32, Vec2, f32)> {
+        let mut out = Vec::new();
+        for i in 0..self.segment_count() {
+            for_each_piece(&self.cubic(i), tol, |a, ra, b, rb, _| out.push((a, ra, b, rb)));
         }
         out
-    }
-
-    pub fn bounds(&self) -> IRect {
-        self.range_bounds(0, usize::MAX - 1)
     }
 }
 
@@ -315,7 +221,7 @@ mod simplify_tests {
     use super::*;
 
     fn line(points: &[(f32, f32)]) -> FittedLine {
-        let mut l = FittedLine::new(Mode::Smooth, 0.25, 0.25);
+        let mut l = FittedLine::new(Mode::Smooth, 0.25);
         for &(x, y) in points {
             l.knots.push(Knot::new(Vec2::new(x, y), 2.0));
         }
@@ -325,29 +231,29 @@ mod simplify_tests {
     #[test]
     fn a_straight_run_keeps_its_two_ends() {
         let pts: Vec<(f32, f32)> = (0..50).map(|i| (i as f32, 0.01 * (i % 2) as f32)).collect();
-        assert_eq!(line(&pts).simplified(0.5, 0.5).knots().len(), 2);
+        assert_eq!(line(&pts).simplified_relative(0.25, 0.25).knots().len(), 2);
     }
 
     #[test]
     fn a_sharp_turn_is_kept_and_marked() {
         let pts = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (20.0, 20.0)];
-        let out = line(&pts).simplified(0.5, 0.5);
+        let out = line(&pts).simplified_relative(0.25, 0.25);
         assert_eq!(out.knots().len(), 3);
-        assert_eq!(out.knots()[1].tan_in, Some(Vec2::ZERO));
+        assert!(out.knots()[1].turn.is_some());
     }
 
     #[test]
     fn a_pixel_line_keeps_its_knots_on_pixel_centers() {
-        let mut l = FittedLine::new(Mode::Pixel, 0.25, 0.25);
+        let mut l = FittedLine::new(Mode::Pixel, 0.25);
         for &(x, y) in &[(0.5, 0.5), (10.5, 0.5), (20.5, 0.5), (20.5, 10.5), (20.5, 20.5)] {
             l.knots.push(Knot::new(Vec2::new(x, y), 1.5));
         }
-        let out = l.simplified(0.5, 0.5);
+        let out = l.simplified_relative(0.25, 0.25);
         assert_eq!(out.knots().len(), 3);
         for k in out.knots() {
             assert_eq!(k.pos, pixel_center(k.pos));
         }
-        let knob = out.knots()[1].tan_out.unwrap();
+        let knob = out.knots()[1].turn.unwrap();
         let end = out.knots()[1].pos + knob;
         assert_eq!(end, pixel_center(end));
     }
@@ -372,11 +278,5 @@ mod simplify_tests {
     fn no_relative_tolerance_changes_nothing() {
         let l = line(&[(0.0, 0.0), (5.0, 1.0), (9.0, 0.0)]);
         assert_eq!(l.simplified_relative(0.0, 0.3), l);
-    }
-
-    #[test]
-    fn no_tolerance_changes_nothing() {
-        let l = line(&[(0.0, 0.0), (5.0, 1.0), (9.0, 0.0)]);
-        assert_eq!(l.simplified(0.0, 0.5), l);
     }
 }

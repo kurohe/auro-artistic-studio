@@ -194,12 +194,12 @@ pub(crate) const THEME_DENSITY: &str = "sue_paint.theme_density";
 pub(crate) const FILE_OBJECT: &str = "sue_paint.file_object";
 
 /// The picture files a File Object layer can show.
-const FILE_OBJECT_TYPES: [&str; 11] = [
+pub(super) const FILE_OBJECT_TYPES: [&str; 11] = [
     "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "jxl", "qoi", "tga", "gif",
 ];
 
 /// The pixels of the picture file `bytes` (read from `path`), as RGBA8.
-fn decode_file(path: &Path, bytes: &[u8]) -> Result<sue_core::RasterTile2D, String> {
+pub(super) fn decode_file(path: &Path, bytes: &[u8]) -> Result<sue_core::RasterTile2D, String> {
     use sue_core::ComponentKind;
     let file = path
         .file_name()

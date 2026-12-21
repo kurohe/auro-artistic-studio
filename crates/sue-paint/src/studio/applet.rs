@@ -781,6 +781,9 @@ impl SuePaint {
         match pick.purpose.as_str() {
             "new-from-movie" => self.new_from_movie(path, cx),
             "open" => self.open_picked(cx, path, false),
+            // A picture dropped on the Texture box goes into it.
+            "import" if self.texture_box.take_drop(path) => self.set_texture(cx, path),
+            "pixtor-texture" => self.set_texture(cx, path),
             // A picture dropped on a canvas becomes its layer.
             "import" if self.take_canvas_drop(path) => {
                 // Several dropped together ask what they become.

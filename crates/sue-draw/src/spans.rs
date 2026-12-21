@@ -1,6 +1,6 @@
 //! A fitted line as runs of pixels, worked out from its geometry: no
-//! coverage buffer and no image. A pixel is in a run by the rules of
-//! [`Mode::Pixel`] rendering.
+//! coverage buffer and no image. A pixel is in a run when its center is
+//! within the stroke.
 
 use crate::geom::{IRect, Vec2};
 use crate::line::FittedLine;
@@ -175,38 +175,22 @@ fn piece_spans(out: &mut Vec<Span>, clip: IRect, a: Vec2, ra: f32, b: Vec2, rb: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::Coverage;
     use crate::line::{Knot, Mode};
 
     #[test]
-    fn spans_are_the_pixels_the_renderer_lights() {
-        let mut seed = 7u32;
-        let mut next = move |most: f32| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (seed >> 16) as f32 / 65_536.0 * most
-        };
-        let clip = IRect::new(0, 0, 120, 90);
-        let (mut differ, mut lit) = (0, 0);
-        for round in 0..400 {
-            let mut line = FittedLine::new(Mode::Pixel, TOL, TOL);
-            let most = [0.5, 2.0, 8.0, 30.0][round % 4];
-            for _ in 0..1 + round % 5 {
-                let at = Vec2::new(next(120.0), next(90.0));
-                line.knots.push(Knot::new(at, 0.3 + next(most)));
-            }
-            let mut cov = Coverage::new(clip);
-            line.render(clip, &mut cov);
-            let spans = line.pixel_spans(clip);
-            for y in clip.y0..clip.y1 {
-                for x in clip.x0..clip.x1 {
-                    let ours = spans.iter().any(|s| s.y == y && x >= s.x0 && x < s.x1);
-                    let theirs = cov.get(x, y) > 0.5;
-                    lit += usize::from(theirs);
-                    differ += usize::from(ours != theirs);
-                }
+    fn spans_are_the_pixels_within_the_stroke() {
+        let mut line = FittedLine::new(Mode::Pixel, TOL);
+        line.knots.push(Knot::new(Vec2::new(5.0, 10.0), 3.0));
+        line.knots.push(Knot::new(Vec2::new(25.0, 10.0), 3.0));
+        let spans = line.pixel_spans(IRect::new(0, 0, 40, 20));
+        for y in 0..20 {
+            for x in 0..40 {
+                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let near = Vec2::new(cx.clamp(5.0, 25.0), 10.0);
+                let inside = (Vec2::new(cx, cy) - near).len() <= 3.0;
+                let lit = spans.iter().any(|s| s.y == y && x >= s.x0 && x < s.x1);
+                assert_eq!(lit, inside, "pixel ({x}, {y})");
             }
         }
-        // Only centers that sit on the very edge may round apart.
-        assert!(differ * 10_000 <= lit, "{differ} of {lit} differ");
     }
 }

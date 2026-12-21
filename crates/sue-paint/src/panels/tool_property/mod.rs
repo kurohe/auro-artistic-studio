@@ -762,7 +762,12 @@ impl SuePaint {
                 // The Pixtor lists its own checklist: it is fitted and
                 // written as plain pixels, so most brush rows do nothing.
                 if tool == Tool::Pixtor {
-                    paint::pixtor_properties(ui, rows, self.toolbox.current_mut());
+                    paint::pixtor_properties(
+                        ui,
+                        rows,
+                        self.toolbox.current_mut(),
+                        &mut self.texture_box,
+                    );
                     return None;
                 }
                 // Vector magnet is a correction of the line: in Sub Tool

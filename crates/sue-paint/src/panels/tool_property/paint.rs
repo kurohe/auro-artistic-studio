@@ -122,8 +122,13 @@ pub(super) fn paint_properties(
 }
 
 /// The Pixtor's settings: its checklist, then Stabilization.
-pub(super) fn pixtor_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTool) {
-    option_rows::sections(ui, rows, sue_draw::PIXTOR, sub);
+pub(super) fn pixtor_properties(
+    ui: &mut Ui,
+    rows: &mut Rows<'_>,
+    sub: &mut SubTool,
+    texture: &mut crate::studio::TextureBox,
+) {
+    option_rows::sections(ui, rows, sue_draw::PIXTOR, sub, texture);
     rows.slider_u32(
         ui,
         "stabilization",

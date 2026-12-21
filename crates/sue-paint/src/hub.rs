@@ -212,6 +212,7 @@ impl SuePaint {
         self.load_recent(cx);
         self.load_extras(cx);
         self.upkeep(ui, cx, true);
+        self.texture_box_upkeep(cx);
         // What the studio's page set up each frame besides laying out the
         // dock, which the palettes and the canvas read: the interface, the
         // layout for the device and whether Simple Mode shows.

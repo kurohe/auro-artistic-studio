@@ -5,10 +5,17 @@ use sue_draw::{BrushOption, Section, SectionKind};
 use sue_wm::ui::{Density, Space};
 
 use super::{Category, Rows, brush::dynamic_row, field_room};
+use crate::studio::TextureBox;
 use crate::tools::SubTool;
 
 /// Draws `sections`, each a check box that shows or hides its options.
-pub(super) fn sections(ui: &mut Ui, rows: &mut Rows<'_>, sections: &[Section], sub: &mut SubTool) {
+pub(super) fn sections(
+    ui: &mut Ui,
+    rows: &mut Rows<'_>,
+    sections: &[Section],
+    sub: &mut SubTool,
+    texture: &mut TextureBox,
+) {
     for section in sections {
         let (id, label) = match section.kind {
             SectionKind::Basic => ("basic", tr!("basic-section")),
@@ -47,7 +54,11 @@ pub(super) fn sections(ui: &mut Ui, rows: &mut Rows<'_>, sections: &[Section], s
         ui.data_mut(|data| data.insert_temp(key, open));
         if open {
             for option in section.options {
-                draw(ui, rows, *option, sub);
+                if *option == BrushOption::Texture {
+                    texture.row(ui, rows);
+                } else {
+                    draw(ui, rows, *option, sub);
+                }
             }
         }
     }
@@ -97,12 +108,8 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
                 100.0,
             );
         }
-        BrushOption::Texture => {
-            let mut on = tip.grain > 0.0;
-            if rows.check(ui, "texture", Category::BrushTip, &tr!("texture"), None, &mut on) {
-                tip.grain = if on { 0.5 } else { 0.0 };
-            }
-        }
+        // A box of its own, drawn by `sections`.
+        BrushOption::Texture => {}
         BrushOption::BlurEdge => blur_edge_row(ui, rows, &mut tip.blur, &mut tip.blur_knobs),
     }
 }

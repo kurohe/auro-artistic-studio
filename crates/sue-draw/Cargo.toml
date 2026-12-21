@@ -1,6 +1,6 @@
 [package]
 name = "sue-draw"
-description = "Sue's ghost-stroke drawing: strokes that are pixels while the pen is down and become editable fitted lines afterward. Standard library only, no interface, no platform code."
+description = "Sue's stroke fitting. Standard library only, no interface, no platform code."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

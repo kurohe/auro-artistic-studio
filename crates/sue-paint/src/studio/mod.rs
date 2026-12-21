@@ -40,6 +40,8 @@ mod media;
 mod rulers;
 mod selection_mode;
 mod saving;
+mod texture_box;
+pub(crate) use texture_box::{TextureBox, TextureTile};
 mod three;
 
 /// Fingers on the canvas since the first came down: whether, when they
@@ -937,6 +939,8 @@ pub struct SuePaint {
     /// The sub tools saved as defaults, the brush shapes registered and
     /// the brush tip picker (`brush_rows`).
     pub(crate) brush_work: crate::brush_rows::BrushWork,
+    /// The Pixtor's Texture box: the picture in it.
+    pub(crate) texture_box: TextureBox,
     /// File, New's template, put on the new canvas on the next frame, so
     /// it is a step of that canvas's own history.
     pub(crate) pending_template: Option<String>,
@@ -1165,6 +1169,7 @@ impl Default for SuePaint {
             edited_cel_only: false,
             cel_peek: None,
             brush_work: crate::brush_rows::BrushWork::default(),
+            texture_box: TextureBox::default(),
             pending_template: None,
         }
     }

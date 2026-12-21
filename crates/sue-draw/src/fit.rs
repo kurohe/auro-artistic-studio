@@ -1,38 +1,38 @@
 //! Fitting the ghost stroke: one forward pass, constant work per dab.
 
-use crate::geom::{Coverage, IRect, Vec2};
-use crate::ghost::{Dab, GhostStroke};
+use crate::geom::Vec2;
 use crate::line::{unit, FittedLine, Knot, Mode};
 use crate::render::for_each_piece;
-use crate::snap::{pixel_center, Snap};
 
-/// Settings of the drawing tool (section 2.3).
+/// One stamp of the brush.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dab {
+    pub center: Vec2,
+    pub radius: f32,
+}
+
+impl Dab {
+    /// A dab from the brush diameter and the pen pressure (`0.0..=1.0`).
+    pub fn from_pen(center: Vec2, brush_size: f32, pressure: f32) -> Self {
+        Self { center, radius: 0.5 * brush_size * pressure.clamp(0.0, 1.0) }
+    }
+}
+
+/// How closely a stroke is fitted.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
-    pub mode: Mode,
     /// Position tolerance in pixels.
     pub pos_tol: f32,
     /// Radius tolerance in pixels.
     pub rad_tol: f32,
     /// A knot is a corner when the cosine of the turn between its incoming
-    /// and outgoing chords is below this. `0.5` is a turn of sixty degrees;
-    /// the cosine is kept so that no trigonometry is needed.
+    /// and outgoing chords is below this. `0.5` is a turn of sixty degrees.
     pub corner_cos: f32,
-    /// How knobs snap when edited.
-    pub snap: Snap,
-    /// Pixel mode only: how many pixels per span the fitted line may differ
-    /// from the ghost before the repair step adds a knot. `0` (the default)
-    /// reproduces the ghost pixels exactly, at the price of more knots on a
-    /// jagged stroke; a few pixels buys far fewer knots.
-    pub pixel_slack: u32,
 }
 
 impl Settings {
     pub fn smooth() -> Self {
-        Self { mode: Mode::Smooth, pos_tol: 0.25, rad_tol: 0.25, corner_cos: 0.5, snap: Snap::Off, pixel_slack: 0 }
-    }
-    pub fn pixel() -> Self {
-        Self { mode: Mode::Pixel, snap: Snap::Pixel, ..Self::smooth() }
+        Self { pos_tol: 0.25, rad_tol: 0.25, corner_cos: 0.5 }
     }
 }
 
@@ -47,16 +47,16 @@ struct Cone {
 
 const EPS: f32 = 1e-6;
 
-/// Builds a ghost stroke dab by dab and keeps its fitted line up to date.
-/// Only the open tail is ever re-fitted: a span that has closed keeps its
-/// knots (the repair step may still add knots to the spans next to the
-/// tail, and the tangent at the anchor follows the tail).
+/// Fits a stroke dab by dab. Only the open tail is ever re-fitted: a span
+/// that has closed keeps its knots (the repair step may still add knots to
+/// the spans next to the tail).
 #[derive(Clone, Debug)]
 pub struct Fitter {
     s: Settings,
-    ghost: GhostStroke,
+    /// The dabs as drawn.
+    dabs: Vec<Dab>,
     line: FittedLine,
-    /// The ghost dab each knot came from, parallel to the knots.
+    /// The dab each knot came from, parallel to the knots.
     knot_dab: Vec<u32>,
     /// The last closed knot. Any knot after it is the tentative end of the tail.
     anchor: usize,
@@ -68,8 +68,8 @@ impl Fitter {
     pub fn new(s: Settings) -> Self {
         Self {
             s,
-            ghost: GhostStroke::new(),
-            line: FittedLine::new(s.mode, s.pos_tol, s.rad_tol),
+            dabs: Vec::new(),
+            line: FittedLine::new(Mode::Smooth, s.pos_tol),
             knot_dab: Vec::new(),
             anchor: 0,
             cone: None,
@@ -80,25 +80,8 @@ impl Fitter {
     pub fn settings(&self) -> &Settings {
         &self.s
     }
-    pub fn ghost(&self) -> &GhostStroke {
-        &self.ghost
-    }
     pub fn line(&self) -> &FittedLine {
         &self.line
-    }
-
-    /// Ends the stroke: fits the last span, drops the ghost and returns the
-    /// fitted line alone, which is all that is stored from here on.
-    pub fn commit(mut self) -> FittedLine {
-        self.finish();
-        self.line
-    }
-
-    fn make_knot(&self, d: &Dab) -> Knot {
-        match self.s.mode {
-            Mode::Smooth => Knot::new(d.center, d.radius),
-            Mode::Pixel => Knot::new(pixel_center(d.center), Snap::Pixel.radius(d.radius)),
-        }
     }
 
     /// Does dab `i` keep the open span going? If so the running cone and
@@ -108,8 +91,8 @@ impl Fitter {
     /// gets half the position tolerance; the rest is the room that the
     /// curve and the repair step have.
     fn try_extend(&mut self, i: usize) -> bool {
-        let a = self.ghost.dabs[self.knot_dab[self.anchor] as usize];
-        let d = self.ghost.dabs[i];
+        let a = self.dabs[self.knot_dab[self.anchor] as usize];
+        let d = self.dabs[i];
         let v = d.center - a.center;
         let l2 = v.len2();
         let tol = 0.5 * self.s.pos_tol;
@@ -163,43 +146,22 @@ impl Fitter {
         // out knob follows the outgoing chord, so the turn stays sharp.
         // Elsewhere the knobs are automatic.
         let sharp = l_in > 0.0 && l_out > 0.0 && u_in.dot(u_out) < self.s.corner_cos;
-        let pixel = self.s.mode == Mode::Pixel;
-        let knot = &mut self.line.knots[k];
-        knot.corner = false;
-        if sharp {
-            let mut out = u_out * (l_out / 3.0);
-            if pixel {
-                out = pixel_center(knot.pos + out) - knot.pos;
-            }
-            knot.tan_in = Some(Vec2::ZERO);
-            knot.tan_out = Some(out);
-        } else {
-            knot.tan_in = None;
-            knot.tan_out = None;
-        }
+        self.line.knots[k].turn = sharp.then(|| u_out * (l_out / 3.0));
     }
 
-    fn bounds_from(&self, first_seg: usize) -> IRect {
-        self.line.range_bounds(first_seg, usize::MAX - 1)
-    }
-
-    /// Adds one dab and re-fits the open tail only. Returns the rectangle
-    /// of pixels whose fitted rendering may have changed.
-    pub fn push(&mut self, dab: Dab) -> IRect {
-        self.ghost.push(dab);
-        let i = self.ghost.len() - 1;
+    /// Adds one dab and re-fits the open tail only.
+    pub fn push(&mut self, dab: Dab) {
+        self.dabs.push(dab);
+        let i = self.dabs.len() - 1;
         if i == 0 {
-            let k = self.make_knot(&dab);
-            self.line.knots.push(k);
+            self.line.knots.push(Knot::new(dab.center, dab.radius));
             self.knot_dab.push(0);
             self.anchor = 0;
-            return self.line.range_bounds(0, 0);
+            return;
         }
         let old_anchor = self.anchor;
-        let from = old_anchor.saturating_sub(2);
-        let before = self.bounds_from(from);
         if self.try_extend(i) {
-            let k = self.make_knot(&dab);
+            let k = Knot::new(dab.center, dab.radius);
             if self.line.knots.len() > self.anchor + 1 {
                 if let (Some(last), Some(d)) = (self.line.knots.last_mut(), self.knot_dab.last_mut()) {
                     *last = k;
@@ -216,43 +178,35 @@ impl Fitter {
             self.cone = None;
             self.slope = None;
             let _ = self.try_extend(i);
-            let k = self.make_knot(&dab);
-            self.line.knots.push(k);
+            self.line.knots.push(Knot::new(dab.center, dab.radius));
             self.knot_dab.push(i as u32);
             let added = self.repair(old_anchor.saturating_sub(1), old_anchor);
             self.anchor += added;
         }
         self.refresh_corner(self.anchor);
-        before.union(self.bounds_from(from))
     }
 
     /// Ends the stroke's last span (it always ends on the last dab) and
-    /// repairs the spans of the tail. Returns the dirty rectangle.
-    pub fn finish(&mut self) -> IRect {
+    /// repairs the spans of the tail.
+    pub fn finish(&mut self) {
         let n = self.line.knots.len();
         if n < 2 {
-            return self.line.bounds();
+            return;
         }
-        let from = self.anchor.saturating_sub(2);
-        let before = self.bounds_from(from);
         let added = self.repair(self.anchor.saturating_sub(1), n - 2);
         self.anchor += added;
-        before.union(self.bounds_from(from))
     }
 
     /// Repair step. For spans `lo..=hi` (span `k` runs from knot `k` to
-    /// knot `k + 1`): where the fitted line disagrees with the ghost, put a
-    /// knot at the worst interior dab and look again. Smooth mode asks that
-    /// every dab lies within both tolerances of the curve; pixel mode asks
-    /// that the rendered pixels equal the ghost pixels. It ends: each knot
-    /// uses up an interior dab, and a span with none left is accepted.
-    /// Returns how many knots it added.
+    /// knot `k + 1`): where a dab lies outside the tolerances of the curve,
+    /// put a knot at the worst one and look again. It ends: each knot uses
+    /// up an interior dab. Returns how many knots it added.
     fn repair(&mut self, lo: usize, mut hi: usize) -> usize {
         let mut k = lo;
         let mut added = 0;
         while k <= hi && k + 1 < self.line.knots.len() {
             if let Some(j) = self.worst_dab(k) {
-                let knot = self.make_knot(&self.ghost.dabs[j]);
+                let knot = Knot::new(self.dabs[j].center, self.dabs[j].radius);
                 self.line.knots.insert(k + 1, knot);
                 self.knot_dab.insert(k + 1, j as u32);
                 self.refresh_corner(k);
@@ -272,10 +226,7 @@ impl Fitter {
         if d1 <= d0 + 1 {
             return None;
         }
-        match self.s.mode {
-            Mode::Smooth => self.worst_smooth(k, d0, d1),
-            Mode::Pixel => self.worst_pixel(k, d0, d1),
-        }
+        self.worst_smooth(k, d0, d1)
     }
 
     /// The segments that the span's dabs may be nearest to: `k - 1..=k + 1`.
@@ -292,7 +243,7 @@ impl Fitter {
         }
         let mut worst = (1.0_f32, None);
         for j in d0 + 1..d1 {
-            let d = &self.ghost.dabs[j];
+            let d = &self.dabs[j];
             let mut best = (f32::MAX, 0.0_f32);
             for &(a, ra, b, rb) in &pieces {
                 let ab = b - a;
@@ -311,47 +262,4 @@ impl Fitter {
         worst.1
     }
 
-    fn worst_pixel(&self, k: usize, d0: usize, d1: usize) -> Option<usize> {
-        let (s0, s1) = self.window(k);
-        let rect = self.ghost.bounds(d0..d1 + 1, 1.0);
-        let mut fitted = Coverage::new(rect);
-        let mut ghost = Coverage::new(rect);
-        self.line.render_segments(s0, s1, rect, &mut fitted);
-        let g0 = self.knot_dab[s0] as usize;
-        let g1 = self.knot_dab[(s1).min(self.knot_dab.len() - 1)] as usize;
-        self.ghost.stamp(g0..g1 + 1, Mode::Pixel, &mut ghost);
-        let mut first = None;
-        let mut count = 0u32;
-        for y in rect.y0..rect.y1 {
-            for x in rect.x0..rect.x1 {
-                if (fitted.get(x, y) > 0.5) != (ghost.get(x, y) > 0.5) {
-                    count += 1;
-                    first.get_or_insert((x, y));
-                }
-            }
-        }
-        let (x, y) = first?;
-        if count <= self.s.pixel_slack {
-            return None;
-        }
-        // The worst dab of the span: the one nearest the first pixel that differs.
-        let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-        let mut best = (f32::MAX, d0 + 1);
-        for j in d0 + 1..d1 {
-            let e = (self.ghost.dabs[j].center - c).len2();
-            if e < best.0 {
-                best = (e, j);
-            }
-        }
-        Some(best.1)
-    }
-}
-
-/// Fits a whole ghost stroke in one go.
-pub fn fit(ghost: &GhostStroke, s: Settings) -> FittedLine {
-    let mut f = Fitter::new(s);
-    for d in ghost.dabs() {
-        f.push(*d);
-    }
-    f.commit()
 }
