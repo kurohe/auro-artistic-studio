@@ -94,7 +94,7 @@ sue_paint {
   smart_shape_hold: true;           /* Holding the pen still at the end of a stroke makes the figure it was meant to be */
   smart_shape_hold_seconds: 0.7;    /* [0.1..5.0] How long the pen is held before the figure is made (seconds; Preferences, Tools, Smart Shape) */
   rotate_step: 15;                  /* [1..90] How far Rotate Left and Rotate Right turn the view (degrees; Preferences, Canvas) */
-  layout_style: "classic";          /* {classic|sue_paint} How Sue Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style) */
+  layout_style: "sue_paint";        /* {sue_paint} How Sue Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style) */
   remember_layout: true;            /* Sue Paint opens with its palettes where they were left (Window, Workspace) */
   tool_color_icon: true;            /* The Tool palette shows the main and sub colors under its tools (Tool palette menu, Show Color Icon) */
   language: "sue";                  /* @text Language: sue follows Sue's language, a language tag sets this one apart */

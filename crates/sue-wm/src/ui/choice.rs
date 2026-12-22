@@ -1254,7 +1254,7 @@ mod tests {
     use egui::{Event, FullOutput, Ui};
 
     use super::super::button::testkit::{
-        Bench, default_theme, key, moving, node, over, presets, ring_around,
+        Bench, default_theme, key, moving, node, over, presets,
     };
     use super::*;
     use crate::ui::contrast;

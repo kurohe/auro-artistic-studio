@@ -1671,17 +1671,6 @@ pub(super) mod testkit {
         out
     }
 
-    /// Whether a frame drew a focus ring (a rectangle with no fill and the
-    /// focus stroke's width) around all of `around`.
-    pub fn ring_around(output: &FullOutput, around: Rect) -> bool {
-        rects(output).into_iter().any(|(drawn, fill, stroke)| {
-            fill == egui::Color32::TRANSPARENT
-                && stroke.width == Theme::STRONG_STROKE
-                && stroke.color.a() > 0
-                && drawn.expand(0.5).contains_rect(around)
-        })
-    }
-
     /// Whether a frame asks for another one soon: something is moving.
     pub fn moving(output: &FullOutput) -> bool {
         output
@@ -1694,9 +1683,9 @@ pub(super) mod testkit {
 #[cfg(test)]
 mod tests {
     use egui::accesskit::{Role as NodeRole, Toggled};
-    use egui::{FullOutput, Key, Ui, pos2};
+    use egui::{FullOutput, Ui, pos2};
 
-    use super::testkit::{Bench, key, moving, node, over, presets, rects, ring_around};
+    use super::testkit::{Bench, moving, node, over, presets, rects};
     use super::*;
 
     /// The colors of a button whose fill lies over `surface`, settled in

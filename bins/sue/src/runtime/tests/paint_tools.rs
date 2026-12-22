@@ -311,16 +311,6 @@ fn a_brush_file_let_go_on_sue_paint_lands_in_the_group_shown_and_is_picked() {
     );
 }
 
-/// The texts the last frame drew inside `area`.
-fn texts_inside(driver: &PaintDriver, area: egui::Rect) -> Vec<String> {
-    driver
-        .texts
-        .iter()
-        .filter(|(_, rect)| area.contains(rect.center()))
-        .map(|(text, _)| text.clone())
-        .collect()
-}
-
 #[test]
 fn a_locked_sub_tool_keeps_its_settings() {
     let mut driver = PaintDriver::fresh("paint-tools-lock");

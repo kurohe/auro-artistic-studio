@@ -12,7 +12,6 @@ use sue_core::Arena;
 use sue_model::picture::LayerKind;
 use sue_wm::{AppletContext, Call, CommandRegistry, Facts, ItemState};
 
-use crate::doc;
 use crate::studio::{KEYS_SECTION, SuePaint};
 
 mod anim;
@@ -37,7 +36,7 @@ mod view;
 mod window;
 
 pub(crate) use assets::{
-    FOLDER_PREFIX, MOVE_BY_PREFIX, PALETTE_IN_FOLDER, PALETTE_ON_CANVAS, STROKE_PREFIX,
+    FOLDER_PREFIX, MOVE_BY_PREFIX, PALETTE_IN_FOLDER, PALETTE_ON_CANVAS,
 };
 pub(crate) use story::{WEBTOON_READING, webtoon_right_to_left};
 pub(crate) use view::{ViewMarks, special_snaps};
@@ -267,8 +266,6 @@ impl SuePaint {
 pub(super) struct Basis {
     /// A canvas is open.
     pub has_doc: bool,
-    /// The current layer.
-    pub info: Option<doc::LayerInfo>,
     /// The current layer is a raster layer.
     pub raster: bool,
     /// The canvas has a selection.
@@ -286,7 +283,6 @@ impl SuePaint {
         let selection = self.doc().is_some_and(|doc| doc.selection.is_some());
         Basis {
             has_doc,
-            info,
             raster,
             selection,
         }

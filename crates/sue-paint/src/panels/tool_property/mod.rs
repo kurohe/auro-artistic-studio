@@ -329,19 +329,6 @@ impl<'h> Rows<'h> {
         }
     }
 
-    /// `false` when this view would leave the row `id` of `category` out,
-    /// so a row whose choices cost something to gather can skip them;
-    /// the census counts every row.
-    pub(crate) fn draws(&self, id: &str, category: Category) -> bool {
-        match &self.view {
-            View::Property { hidden, .. } => !left_out(hidden, id),
-            View::Detail {
-                category: chosen, ..
-            } => *chosen == category,
-            View::Census(_) => true,
-        }
-    }
-
     /// The width of a row's name, so the controls of a column line up.
     fn label_width(&self) -> f32 {
         name_width(self.theme)

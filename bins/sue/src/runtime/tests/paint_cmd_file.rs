@@ -212,7 +212,7 @@ fn manage_fonts_opens_the_shared_font_list_and_closes() {
         |texts: &[(String, egui::Rect)], text: &str| texts.iter().any(|(found, _)| found == text);
     assert!(shown(&texts, "Manage Fonts"), "the title: {texts:?}");
     // The bundled families are always in the list, each in its own font.
-    assert!(shown(&texts, "Hack"), "{texts:?}");
+    assert!(shown(&texts, "System Mono"), "{texts:?}");
     assert!(
         texts
             .iter()
@@ -229,12 +229,12 @@ fn manage_fonts_opens_the_shared_font_list_and_closes() {
         texts.iter().filter(|(found, _)| found == text).count()
     };
     assert!(sample(&texts), "{texts:?}");
-    assert_eq!(times(&texts, "Hack"), 1, "Hack only in the list");
+    assert_eq!(times(&texts, "System Mono"), 1, "System Mono only in the list");
     // Picking another names it over the sample too.
-    paint.click_text("Hack");
+    paint.click_text("System Mono");
     let texts = paint.settle(4);
     assert!(sample(&texts), "{texts:?}");
-    assert_eq!(times(&texts, "Hack"), 2, "Hack in the list and picked");
+    assert_eq!(times(&texts, "System Mono"), 2, "System Mono in the list and picked");
     // Close closes it, and nothing in the document changed.
     paint.click_text("Close");
     let texts = paint.settle(4);

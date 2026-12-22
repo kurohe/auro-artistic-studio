@@ -17,7 +17,7 @@ use std::path::Path;
 use sue_core::{Arena, CHILD, Entity, EntityId, Relation};
 use sue_model::brush::{PictureRef, TipSource};
 use sue_model::{BrushPreset, class};
-use sue_picture::tools::brush_rows::{BrushRows, PresetRows};
+use sue_picture::tools::brush_rows::BrushRows;
 
 use crate::brush::Tip;
 use crate::tools::{SubTool, Tool};
@@ -51,15 +51,6 @@ pub(crate) fn tips_of(sub: &SubTool) -> Vec<u32> {
         return Vec::new();
     }
     (sub.tip.shape..sub.tip.shape.saturating_add(sub.tip.shape_count.max(1))).collect()
-}
-
-/// The preset settings `sub` paints with now: what a person set, else
-/// its brush's own.
-pub(crate) fn preset_rows_of(sub: &SubTool) -> PresetRows {
-    sub.brush_rows
-        .preset
-        .clone()
-        .unwrap_or_else(|| PresetRows::of_preset(&sub.tip.to_preset()))
 }
 
 fn text<'p>(preset: &'p BrushPreset, key: &str) -> Option<&'p str> {
@@ -265,36 +256,6 @@ impl Kept {
     }
 }
 
-/// A brush shape: what of a sub tool's brush makes its mark (the tip and
-/// its pictures, hardness, thickness, angle and turning, the spraying
-/// effect and the gap), apart from its size, ink and correction.
-pub(crate) fn copy_shape(from: &SubTool, to: &mut SubTool) {
-    let (s, t) = (&from.tip, &mut to.tip);
-    t.shape = s.shape;
-    t.shape_count = s.shape_count;
-    t.hardness = s.hardness;
-    t.angle = s.angle;
-    t.follow = s.follow;
-    t.follow_tilt = s.follow_tilt;
-    t.spacing = s.spacing;
-    t.scatter = s.scatter;
-    t.size_jitter = s.size_jitter;
-    t.turn_jitter = s.turn_jitter;
-    t.ribbon = s.ribbon;
-    t.keep_colors = s.keep_colors;
-    let source = preset_rows_of(from);
-    let mut rows = preset_rows_of(to);
-    rows.thickness = source.thickness;
-    rows.vertical = source.vertical;
-    rows.gap = source.gap;
-    rows.fixed_gap = source.fixed_gap;
-    rows.tips = tips_of(from);
-    if rows.tips.len() < 2 {
-        rows.tips.clear();
-    }
-    to.brush_rows.preset = Some(rows);
-}
-
 /// The brush shapes to pick from for `tool`: Sue Paint's own (the shape of
 /// every built-in sub tool that paints, each once), then the ones a person
 /// registered (`kept`). Each is a sub tool to copy the shape from.
@@ -331,21 +292,6 @@ pub(crate) struct TipChoice {
     pub name: String,
     /// The words its material is tagged with.
     pub tags: Vec<String>,
-}
-
-impl TipChoice {
-    /// `true` when `query` (words, any case) finds it: every word is in
-    /// its name or one of its tags.
-    pub(crate) fn matches(&self, query: &str) -> bool {
-        query.split_whitespace().all(|word| {
-            let word = word.to_lowercase();
-            self.name.to_lowercase().contains(&word)
-                || self
-                    .tags
-                    .iter()
-                    .any(|tag| tag.to_lowercase().contains(&word))
-        })
-    }
 }
 
 /// What Sue Paint keeps of the brush rows between frames.
@@ -503,7 +449,7 @@ impl crate::studio::SuePaint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_picture::tools::brush_rows::{AntiOverflow, Gap};
+    use sue_picture::tools::brush_rows::{AntiOverflow, Gap, PresetRows};
 
     fn changed_brush() -> SubTool {
         let mut sub = Tool::Brush.sub_tools().remove(0);
@@ -518,7 +464,7 @@ mod tests {
                 vertical: true,
                 density: 0.6,
                 gap: Gap::Wide,
-                ..preset_rows_of(&sub)
+                ..PresetRows::of_preset(&sub.tip.to_preset())
             }),
             snapping: false,
             correction_by_speed: true,
@@ -560,22 +506,5 @@ mod tests {
         // Any brush library takes it in.
         let library = sue_io::brushes::library::standard();
         assert!(sue_io::brushes::library::install(&library, &bytes).is_ok());
-    }
-
-    #[test]
-    fn a_brush_shape_carries_the_tip_and_not_the_ink() {
-        let from = changed_brush();
-        let mut to = Tool::Pen.sub_tools().remove(0);
-        let size = to.tip.size;
-        copy_shape(&from, &mut to);
-        let rows = to.brush_rows.preset.clone().unwrap();
-        assert_eq!(rows.thickness, 0.4);
-        assert_eq!(rows.gap, Gap::Wide);
-        assert_eq!(
-            rows.blend,
-            sue_model::BlendMode::Normal,
-            "the pen's own ink"
-        );
-        assert_eq!(to.tip.size, size);
     }
 }

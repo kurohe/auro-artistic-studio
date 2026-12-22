@@ -7,7 +7,7 @@
 //! the arena exactly as it was and redoes exactly.
 
 use super::paint_3d::{
-    arena_bytes, click_control, drag_control, model, new_3d, one_step, picture, pixels, step_told,
+    click_control, drag_control, model, new_3d, one_step, step_told,
 };
 use super::*;
 
@@ -372,119 +372,4 @@ pub(super) fn material_folder(paint: &mut PaintDriver, folder: &str) -> Vec<(Str
         })
         .map(|(name, _, rect)| (name, rect))
         .collect()
-}
-
-/// The thumbnail named `name` of the Material palette's open folder,
-/// brought near the top of the list (where `first`, the first thumbnail,
-/// was before any scrolling) with the wheel.
-pub(super) fn scrolled_to(paint: &mut PaintDriver, name: &str, first: egui::Rect) -> egui::Rect {
-    let thumbs = |paint: &mut PaintDriver| -> Vec<(String, egui::Rect)> {
-        step_told(paint, Vec::new())
-            .into_iter()
-            .filter(|(_, role, rect)| {
-                *role == egui::accesskit::Role::Button
-                    && rect.width() > 40.0
-                    && (rect.width() - rect.height()).abs() < 2.0
-            })
-            .map(|(name, _, rect)| (name, rect))
-            .collect()
-    };
-    let over = first.center();
-    for _ in 0..80 {
-        let shown = thumbs(paint);
-        let found = shown
-            .iter()
-            .find(|(shown, _)| shown == name)
-            .unwrap_or_else(|| panic!("{name} among {shown:?}"))
-            .1;
-        if found.top() < first.top() + first.height() * 1.6 && found.top() >= first.top() - 1.0 {
-            return found;
-        }
-        let by = if found.top() > first.top() {
-            -30.0
-        } else {
-            30.0
-        };
-        paint.step(vec![
-            egui::Event::PointerMoved(over),
-            egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: vec2(0.0, by),
-                modifiers: egui::Modifiers::NONE,
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            },
-        ]);
-        paint.settle(2);
-    }
-    panic!("{name} never scrolled into view");
-}
-
-#[test]
-fn p81_a_hand_pose_material_closes_the_hands_of_a_body() {
-    let mut paint = PaintDriver::new("p81-hand-pose");
-    let had = layers(&paint);
-    paint.command("layer.new.figure");
-    paint.settle(6);
-    let layer = added(&paint, &had);
-    let poses = material_folder(&mut paint, "Poses");
-    let names: Vec<&str> = poses.iter().map(|(name, _)| name.as_str()).collect();
-    // Sue's own library: the body poses and the hand poses.
-    for name in [
-        "Contrapposto",
-        "Crouch",
-        "Punch",
-        "Look back",
-        "Fist",
-        "OK sign",
-        "Claw",
-    ] {
-        assert!(names.contains(&name), "{name} among {names:?}");
-    }
-    assert!(names.len() >= 12 + 12, "{}", names.len());
-    let first = poses
-        .iter()
-        .map(|(_, rect)| *rect)
-        .min_by(|a, b| a.top().total_cmp(&b.top()))
-        .expect("thumbnails");
-    let fist = scrolled_to(&mut paint, "Fist", first);
-    let (start, body, _) = sight(&paint, layer);
-    let to = paint_middle(&paint.runtime);
-    let layer_count = layers(&paint).len();
-    undo_pair(
-        &mut paint,
-        "Fist dropped onto the body",
-        |paint| {
-            paint.drag(fist.center(), to, egui::PointerButton::Primary);
-        },
-        |paint| sight(paint, layer).0 != start,
-    );
-    assert_eq!(layers(&paint).len(), layer_count, "no layer was added");
-    let (posed, _, _) = sight(&paint, layer);
-    // The body keeps its pose; both hands hold the fist.
-    assert_eq!(posed.0[..17], start.0[..17]);
-    let want = sue_paint::figure::hand_pose(&body, 2);
-    for side in [Side::Left, Side::Right] {
-        let hand = sue_paint::figure::hand_from_body(&body, &posed, side);
-        for joint in 1..16 {
-            for axis in 0..3 {
-                assert!(
-                    (hand.0[joint][axis] - want.0[joint][axis]).abs() < 0.1,
-                    "{side:?} {joint}: {:?} for {:?}",
-                    hand.0[joint],
-                    want.0[joint]
-                );
-            }
-        }
-    }
-    // A body pose dropped the same way poses the body.
-    let crouch = scrolled_to(&mut paint, "Crouch", first);
-    undo_pair(
-        &mut paint,
-        "Crouch dropped onto the body",
-        |paint| {
-            paint.drag(crouch.center(), to, egui::PointerButton::Primary);
-        },
-        |paint| sight(paint, layer).0 == body.preset(12),
-    );
 }

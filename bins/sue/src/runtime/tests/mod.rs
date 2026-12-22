@@ -13,7 +13,6 @@ mod p6_anim;
 mod p6_brush_engine;
 mod p6_p6_assets;
 mod p6_p6_brush_rows;
-mod p6_p6_clip;
 mod p6_p6_ui;
 mod p6_tools_a;
 mod p6_tools_b;
@@ -22,7 +21,6 @@ mod p81_figures;
 mod p81_issue12;
 mod p82_figures;
 mod p82_layers;
-mod p83_figures;
 mod paint_3d;
 mod paint_anim;
 mod paint_basics;
@@ -64,7 +62,6 @@ mod paint_polish;
 mod paint_rulers;
 mod paint_saving;
 mod paint_select;
-mod paint_theme;
 mod paint_tools;
 mod paint_touch;
 mod paint_vector_3d;
@@ -74,7 +71,6 @@ mod save;
 mod settings;
 mod settings_screens;
 mod shell;
-mod shell_polish;
 mod v83_ui;
 mod windows;
 
@@ -236,26 +232,6 @@ pub(crate) fn click_at(at: egui::Pos2) -> impl FnMut(usize) -> Vec<egui::Event> 
     }
 }
 
-/// Where the Hub drew the row (or button) that does `row`.
-pub(crate) fn hub_row(runtime: &Runtime, row: &sue_wm::HubRow) -> Option<egui::Rect> {
-    runtime
-        .shell
-        .hub_rows()
-        .iter()
-        .filter(|(what, _)| what == row)
-        .map(|(_, rect)| *rect)
-        .max_by(|a, b| a.width().total_cmp(&b.width()))
-}
-
-/// Where the Hub drew the box of the studio or tool `id`, and its pin.
-pub(crate) fn hub_box(runtime: &Runtime, id: &str) -> Option<(egui::Rect, egui::Rect)> {
-    runtime
-        .shell
-        .hub_boxes()
-        .iter()
-        .find(|(applet, _, _)| applet.as_str() == id)
-        .map(|(_, rect, pin)| (*rect, *pin))
-}
 
 /// Every piece of text one frame draws, with where it starts.
 pub(crate) fn texts_of(output: &egui::FullOutput) -> Vec<(String, Pos2)> {

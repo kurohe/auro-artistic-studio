@@ -226,27 +226,6 @@ mod tests {
     use super::*;
     use sue_io::encode_png_rgba;
 
-    /// A `width` by `height` picture, gray all over.
-    fn gray(width: u32, height: u32) -> Vec<u8> {
-        [90, 90, 90, 255].repeat((width * height) as usize)
-    }
-
-    fn set(pixels: &mut [u8], width: u32, x: u32, y: u32) {
-        let at = ((y * width + x) * 4) as usize;
-        pixels[at] = 200;
-    }
-
-    /// A fresh, empty folder for one test.
-    fn folder(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "sue-snapshot-compare-{}-{name}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn write(dir: &Path, name: &str, width: u32, height: u32, pixels: &[u8]) {
         let png = encode_png_rgba(width, height, pixels).unwrap();
         std::fs::write(dir.join(format!("{name}.png")), png).unwrap();

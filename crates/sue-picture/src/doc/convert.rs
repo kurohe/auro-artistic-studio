@@ -1,13 +1,11 @@
 //! Changing a whole picture's size, resolution and orientation, and
 //! turning a layer from one kind into another (Rasterize, Convert Layer).
 
-use sue_core::txn::{Relate, SetProperty, SpawnEntity};
-use sue_core::{Arena, CHILD, Entity, EntityId, PixelFormat, RasterTile2D, Relation, Value};
-use sue_model::picture::{self, LayerStyle};
+use sue_core::txn::SetProperty;
+use sue_core::{Arena, EntityId, PixelFormat, RasterTile2D, Value};
+use sue_model::picture;
 
-use super::{
-    Edit, MAX_SIDE, MEMBER, delete, folder_of, key_above, layers, mask_of, raster, size_of,
-};
+use super::{Edit, MAX_SIDE, layers, mask_of, raster, size_of};
 
 /// RGBA8 pixels resized to `to`: averaged over each new pixel's area when
 /// smaller, bilinear when larger, premultiplied so edges stay clean.

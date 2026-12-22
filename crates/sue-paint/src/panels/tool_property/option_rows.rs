@@ -21,7 +21,7 @@ pub(super) fn sections(
             SectionKind::Basic => ("basic", tr!("basic-section")),
             SectionKind::Shape => ("shape", tr!("shape-section")),
         };
-        let key = egui::Id::new(("sue-paint-option-section", id));
+        let key = egui::Id::unique(("sue-paint-option-section", id));
         let mut open = ui.data(|data| data.get_temp(key)).unwrap_or(true);
         // Showing a section is not a change to the sub tool, so a locked
         // one can still be looked through.

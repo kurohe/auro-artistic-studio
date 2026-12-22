@@ -770,29 +770,3 @@ impl ComponentType for Notes {
         self.notes.len() * size_of::<Note>()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-
-
-    fn edit() -> Sequence {
-        let (film, song) = (EntityId::new(), EntityId::new());
-        let mut sequence = Sequence::new(Rate::FPS_29_97, 48_000);
-        let mut video = Track::new("V1", "video");
-        let mut clip = Clip::new(film, Time::from_seconds(1.0), Time::from_seconds(4.0));
-        clip.properties.set("ve.opacity", 0.5);
-        video.insert(clip);
-        video.insert(Clip::new(
-            film,
-            Time::from_seconds(5.0),
-            Time::from_seconds(2.0),
-        ));
-        let mut audio = Track::new("A1", "audio");
-        audio.insert(Clip::new(song, Time::ZERO, Time::from_seconds(8.0)));
-        sequence.tracks.extend([video, audio]);
-        sequence
-    }
-
-}

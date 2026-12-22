@@ -127,10 +127,3 @@ pub fn registry() -> ComponentRegistry {
     register(&mut registry);
     registry
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sue_core::{Arena, CHILD, Entity, Relation, StringBuffer, SueFile, Time, Value};
-
-}

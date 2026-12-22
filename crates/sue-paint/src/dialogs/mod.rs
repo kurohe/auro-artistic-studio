@@ -67,12 +67,8 @@ pub(crate) use fill::{AdvancedFill, target_label};
 pub(crate) use filter::FilterDialog;
 pub(crate) use lines_tones::LinesTonesDialog;
 pub(crate) use modifiers::ModifiersDialog;
-#[cfg(test)]
-pub(crate) use new::SIZES;
 pub(crate) use new::{CanvasPreset, NEW_PRESET_TARGET, NewDialog, Project, new_presets};
 pub(crate) use pressure::{DEFAULT_PEN_PRESSURE, PEN_PRESSURE, PressureDialog};
-#[cfg(test)]
-pub(crate) use settings::GESTURES;
 pub(crate) use story::{PageSettings, PagesDialog, StoryInfo};
 pub(crate) use timelapse::TimelapseDialog;
 

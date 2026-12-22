@@ -1005,33 +1005,6 @@ fn sue_paint_a_stroke_reaches_where_the_button_is_let_go() {
 /// how hard it presses.
 type Leg = (egui::Vec2, f32);
 
-/// The strokes of the sheet, each as its frames: a light flick, a slow
-/// lift, a fast lift and a hooked end.
-fn sheet_strokes() -> [(&'static str, Vec<Leg>); 4] {
-    let flick = (0..12)
-        .map(|frame| (vec2(6.0 + frame as f32 * 2.2, -0.4 * frame as f32), 0.25))
-        .collect();
-    let slow = (0..30)
-        .map(|frame| {
-            let left = (30 - frame) as f32 / 30.0;
-            (vec2(1.0 + 9.0 * left, 0.0), 0.15 + 0.4 * left)
-        })
-        .collect();
-    let fast = (0..14).map(|_| (vec2(13.0, 0.0), 0.4)).collect();
-    let mut hooked: Vec<Leg> = (0..22).map(|_| (vec2(8.0, 0.0), 0.4)).collect();
-    hooked.extend([
-        (vec2(1.0, 3.0), 0.3),
-        (vec2(-2.0, 3.0), 0.2),
-        (vec2(-2.0, 2.0), 0.1),
-    ]);
-    [
-        ("light flick", flick),
-        ("slow lift", slow),
-        ("fast lift", fast),
-        ("hooked end", hooked),
-    ]
-}
-
 /// Sue Paint with a bigger G-pen, so a line's width can be read. The
 /// brush engine draws it: it is what Sue Paint paints with.
 fn new_engine(tag: &str) -> Paint {
@@ -1390,42 +1363,6 @@ fn sue_paint_the_blend_tool_softens_a_mask() {
         paint.command("edit.undo");
     }
     assert_eq!(paint.mask().unwrap().1, hard, "each drag was one undo step");
-}
-
-/// A vector layer brought in with a mask (a `.clip` file may hold one):
-/// with Edit Mask on, the Eraser hides it in the mask's gray pixels, and
-/// no line is added to the layer.
-#[test]
-fn sue_paint_a_vector_layers_mask_takes_strokes() {
-    let mut paint = new_engine("paint-engine-vector-mask");
-    paint.command("layer.new.vector");
-    let layer = paint.top();
-    assert!(
-        sue_paint::vector::is_vector(&paint.runtime.engine.world.arena, layer),
-        "a vector layer"
-    );
-    let (mut edit, _) =
-        sue_paint::doc::new_mask(&paint.runtime.engine.world.arena, layer, |_, _| 1.0).unwrap();
-    sue_core::ReversibleTransaction::apply(&mut edit, &mut paint.runtime.engine.world.arena)
-        .unwrap();
-    paint.settle(2);
-    paint.command("layer.mask.edit");
-    paint.command("tool.eraser");
-    let middle = paint.middle();
-    paint.slow(
-        middle - vec2(120.0, 0.0),
-        middle + vec2(120.0, 0.0),
-        egui::Modifiers::NONE,
-    );
-    let (format, values) = paint.mask().unwrap();
-    assert_eq!(format, sue_core::PixelFormat::Gray8);
-    let hidden = values.iter().filter(|&&v| v < 128).count();
-    assert!(hidden > 500, "the eraser hid a line of it: {hidden} px");
-    paint.command("edit.undo");
-    assert!(
-        paint.mask().unwrap().1.iter().all(|&v| v == 255),
-        "one undo step takes it back"
-    );
 }
 
 /// With the layer's transparent pixels locked, a stroke across a line

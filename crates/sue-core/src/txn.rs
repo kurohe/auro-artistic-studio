@@ -1012,7 +1012,7 @@ impl ReversibleTransaction<Arena> for RasterEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CHILD, OpaqueComponent, TimeSpan, UndoStack};
+    use crate::{CHILD, UndoStack};
 
     #[test]
     fn a_replaced_component_comes_back_exactly_under_the_same_id() {

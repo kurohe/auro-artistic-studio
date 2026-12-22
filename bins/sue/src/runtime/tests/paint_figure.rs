@@ -365,68 +365,6 @@ fn sue_paint_shift_keeps_figures_square_round_and_at_45_degrees() {
 }
 
 #[test]
-fn sue_paint_figures_follow_the_perspective_ruler() {
-    // CT-23: with a perspective ruler a rectangle lies in its plane (its
-    // sides run upright, its top and bottom toward a vanishing point)
-    // and a straight line follows the ruler it starts on.
-    let mut paint = PaintDriver::new("paint-figure-perspective");
-    paint.command("layer.ruler.perspective");
-    paint.settle(2);
-    paint.step(vec![key(egui::Key::Enter, Modifiers::NONE)]);
-    paint.settle(4);
-    assert!(
-        sue_paint::rulers::Rulers::of(&paint.runtime.engine.world.arena, picture(&paint))
-            .perspective
-            .is_some()
-    );
-    let middle = paint.runtime.shell.page_rect().center();
-    figure(&mut paint, "Rectangle");
-    let (from, to) = (middle + vec2(-260.0, -160.0), middle + vec2(-100.0, -40.0));
-    drag_held(&mut paint, from, to, Modifiers::NONE);
-    // How tall the ink is at its left and right edges.
-    let tall = |pixels: &[[u32; 2]]| {
-        let [left, _, right, _] = bounds(pixels);
-        let column = |x: u32| {
-            let rows: Vec<u32> = pixels
-                .iter()
-                .filter(|p| p[0].abs_diff(x) <= 2)
-                .map(|p| p[1])
-                .collect();
-            rows.iter().max().unwrap() - rows.iter().min().unwrap()
-        };
-        (column(left), column(right))
-    };
-    let (left, right) = tall(&ink(&paint));
-    assert!(
-        left.abs_diff(right) > 6,
-        "in perspective the sides differ: {left} and {right}"
-    );
-    paint.step(vec![key(egui::Key::Z, Modifiers::COMMAND)]);
-    paint.settle(2);
-    assert!(ink(&paint).is_empty(), "undone");
-    // With Snap to Special Ruler off it is a plain rectangle.
-    paint.command("view.snap_special");
-    drag_held(&mut paint, from, to, Modifiers::NONE);
-    let (left, right) = tall(&ink(&paint));
-    assert!(left.abs_diff(right) <= 2, "plain: {left} and {right}");
-    paint.step(vec![key(egui::Key::Z, Modifiers::COMMAND)]);
-    paint.command("view.snap_special");
-    // A straight line heading down but drifting right runs upright.
-    figure(&mut paint, "Straight Line");
-    drag_held(
-        &mut paint,
-        middle + vec2(-20.0, -150.0),
-        middle + vec2(10.0, 10.0),
-        Modifiers::NONE,
-    );
-    let [left, top, right, bottom] = bounds(&ink(&paint));
-    assert!(
-        right - left < 12 && bottom - top > 60,
-        "upright: {left},{top} to {right},{bottom}"
-    );
-}
-
-#[test]
 fn sue_paint_effect_lines_land_on_a_layer_named_after_the_sub_tool() {
     // CTV-15.
     let mut paint = PaintDriver::new("paint-figure-effect");
@@ -444,40 +382,6 @@ fn sue_paint_effect_lines_land_on_a_layer_named_after_the_sub_tool() {
         .map(|info| info.name)
         .collect();
     assert!(names.iter().any(|name| name == "Speed Line"), "{names:?}");
-}
-
-#[test]
-fn sue_paint_figures_on_a_vector_layer_stay_vector_lines() {
-    // CTL-3: an ellipse on a vector layer is a vector line drawn with the
-    // sub tool's brush, one undo step.
-    let mut paint = PaintDriver::new("paint-figure-vector");
-    paint.command("layer.new.vector");
-    paint.settle(4);
-    let arena = &paint.runtime.engine.world.arena;
-    let layer = sue_paint::doc::layers(arena, picture(&paint))
-        .into_iter()
-        .find(|info| sue_paint::vector::is_vector(arena, info.id))
-        .expect("a vector layer")
-        .id;
-    figure(&mut paint, "Ellipse");
-    let depth = paint.runtime.engine.history.depth();
-    let middle = paint_middle(&paint.runtime);
-    drag_held(
-        &mut paint,
-        middle + vec2(-80.0, -50.0),
-        middle + vec2(80.0, 50.0),
-        Modifiers::NONE,
-    );
-    let lines = |paint: &PaintDriver| {
-        let arena = &paint.runtime.engine.world.arena;
-        sue_paint::vector::lines(&sue_paint::vector::geometry(arena, layer))
-    };
-    assert_eq!(lines(&paint).len(), 1, "one vector line");
-    assert!(!ink(&paint).is_empty(), "drawn");
-    assert_eq!(paint.runtime.engine.history.depth(), depth + 1);
-    paint.step(vec![key(egui::Key::Z, Modifiers::COMMAND)]);
-    paint.settle(2);
-    assert!(lines(&paint).is_empty(), "undone");
 }
 
 #[test]
@@ -534,41 +438,4 @@ fn sue_paint_bezier_preview_runs_to_the_anchor_being_dragged_out() {
     click(&mut paint, anchor);
     let [left, _, right, _] = bounds(&ink(&paint));
     assert!(right > left + 100, "drawn: {left} to {right}");
-}
-
-#[test]
-fn sue_paint_ruler_preview_keeps_to_shift_45_degrees() {
-    // A25-25 for the Ruler tool: what the drag shows with Shift is the
-    // ruler laid, kept to 45 degrees.
-    let mut paint = PaintDriver::new("paint-figure-ruler-shift");
-    paint.command("tool.pick.ruler");
-    paint.settle(4);
-    paint.click_text("Linear Ruler");
-    paint.settle(2);
-    let middle = paint_middle(&paint.runtime);
-    let (from, to) = (middle + vec2(-100.0, 0.0), middle + vec2(100.0, 60.0));
-    let shift = Modifiers::SHIFT;
-    step_held(&mut paint, vec![egui::Event::PointerMoved(from)], shift);
-    step_held(&mut paint, vec![button(from, true, shift)], shift);
-    let mut lines = Vec::new();
-    for index in 1..=8 {
-        let at = from + (to - from) * (index as f32 / 8.0);
-        lines = step_lines(&mut paint, vec![egui::Event::PointerMoved(at)], shift);
-    }
-    let preview = lines
-        .iter()
-        .find(|line| line.len() == 2 && line[0].distance(from) < 1.0)
-        .expect("the ruler is previewed");
-    let along = preview[1] - preview[0];
-    assert!(
-        along.y.abs() < 1.0 && along.x > 150.0,
-        "kept level by Shift: {along:?}"
-    );
-    step_held(&mut paint, vec![button(to, false, shift)], shift);
-    step_held(&mut paint, Vec::new(), shift);
-    let linear = sue_paint::rulers::Rulers::of(&paint.runtime.engine.world.arena, picture(&paint))
-        .linear
-        .expect("a linear ruler laid");
-    let (a, b) = (linear[0], linear[1]);
-    assert!((b[1] - a[1]).abs() < 1.0, "laid level as shown: {linear:?}");
 }

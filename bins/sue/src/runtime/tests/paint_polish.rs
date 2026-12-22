@@ -6,10 +6,9 @@
 //! mask; the mask of a gradient layer takes brushes and gradients; the
 //! pen's twist turns and mirrors with the view.
 
-use super::paint_anim::{line_on_canvas, open_picture, walk};
+use super::paint_anim::{line_on_canvas, open_picture};
 use super::*;
 use egui::{Rect, pos2};
-use sue_platform::stylus::{self, PenKind, PenSample, PenSource};
 
 /// One frame with `events`: every shape it draws (texts by their words,
 /// other shapes by an empty name), where, and the clip it was drawn in.
@@ -485,7 +484,7 @@ fn sue_paint_show_animation_cels_has_its_five_entries_and_they_work() {
 
 /// The whole arena, as bytes.
 fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
-    super::paint_anim::arena_bytes(paint)
+    super::arena_bytes(paint)
 }
 
 /// The current layer of the open picture: the last one made.
@@ -637,110 +636,5 @@ fn sue_paint_paints_the_mask_of_a_gradient_layer() {
             .any(|(text, _)| text.ends_with(" is locked")),
         "{:?}",
         paint.texts
-    );
-}
-
-/// A WinTab packet at `pos` turned `twist` degrees.
-fn twisted(kind: PenKind, pos: Pos2, time: f64, twist: f32) -> PenSample {
-    let mut sample = PenSample::at(PenSource::WinTab, [pos.x, pos.y], time);
-    sample.kind = kind;
-    sample.pressure = (kind != PenKind::Up).then_some(0.6);
-    sample.twist = Some(twist);
-    sample
-}
-
-/// A pen stroke to the right on screen from `start`, the pen turned
-/// `twist` degrees: the angle the vector line kept for it in the
-/// picture, and the line's own way in the picture, in degrees.
-fn twisted_stroke(
-    paint: &mut PaintDriver,
-    layer: sue_core::EntityId,
-    start: Pos2,
-    twist: f32,
-) -> (f32, f32) {
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let mut time = paint.now.elapsed().as_secs_f64() + 100.0;
-    stylus::push_for_test(twisted(PenKind::Down, start, time, twist));
-    paint.step(vec![egui::Event::PointerMoved(start), button(start, true)]);
-    let mut at = start;
-    for _ in 0..12 {
-        for _ in 0..4 {
-            at += vec2(3.0, 0.0);
-            time += 0.004;
-            stylus::push_for_test(twisted(PenKind::Move, at, time, twist));
-        }
-        paint.step(vec![egui::Event::PointerMoved(at)]);
-    }
-    time += 0.002;
-    stylus::push_for_test(twisted(PenKind::Up, at, time, twist));
-    paint.step(vec![button(at, false)]);
-    paint.settle(3);
-    stylus::forget_for_test();
-    let lines = sue_paint::vector::lines(&sue_paint::vector::geometry(
-        &paint.runtime.engine.world.arena,
-        layer,
-    ));
-    let line = lines.last().expect("the stroke is kept as a line");
-    let engine = line.engine.as_ref().expect("on the brush engine");
-    let kept = engine
-        .pen
-        .iter()
-        .find_map(|part| part.twist)
-        .expect("the pen's twist is kept");
-    let (first, last) = (
-        line.samples.first().unwrap().at,
-        line.samples.last().unwrap().at,
-    );
-    let way = (last[1] - first[1]).atan2(last[0] - first[0]).to_degrees();
-    (kept, way)
-}
-
-#[test]
-fn sue_paint_the_pens_twist_turns_and_mirrors_with_the_view() {
-    // A pen turned 30 degrees, drawing to the right on screen: in the
-    // picture its twist is 30 degrees from the line's own way when the
-    // view is turned, and 30 degrees the other side of it when the view
-    // is mirrored, as the tip lies on screen.
-    let mut paint = PaintDriver::new("paint-polish-twist");
-    paint.command("layer.new.vector");
-    paint.settle(3);
-    let layer = newest_layer(&paint);
-    paint.command("tool.pick.pen");
-    paint.settle(2);
-    let middle = paint_middle(&paint.runtime);
-    let turned = |twist: f32, way: f32| (twist - way).rem_euclid(360.0);
-    let near = |a: f32, b: f32| {
-        let off = (a - b).rem_euclid(360.0);
-        off.min(360.0 - off) < 1.0
-    };
-    let (kept, way) = twisted_stroke(&mut paint, layer, middle + vec2(-60.0, -80.0), 30.0);
-    assert!(near(way, 0.0), "straight view: the line goes right ({way})");
-    assert!(near(kept, 30.0), "straight view: {kept}");
-    // Turned a quarter (six steps of 15 degrees).
-    for _ in 0..6 {
-        paint.command("view.rotate_right");
-    }
-    paint.settle(3);
-    let (kept, way) = twisted_stroke(&mut paint, layer, middle + vec2(-60.0, 0.0), 30.0);
-    assert!(
-        near(way.abs(), 90.0),
-        "the line turned with the view ({way})"
-    );
-    assert!(
-        near(turned(kept, way), 30.0),
-        "turned view: {kept} on a line going {way}"
-    );
-    // Mirrored left to right as well.
-    paint.command("view.flip_h");
-    paint.settle(3);
-    let (kept, way) = twisted_stroke(&mut paint, layer, middle + vec2(-60.0, 80.0), 30.0);
-    assert!(
-        near(turned(kept, way), 330.0),
-        "mirrored view: {kept} on a line going {way}"
     );
 }

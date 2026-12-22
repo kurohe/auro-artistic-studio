@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use sue_core::codec::Writer;
 use sue_core::txn::{RasterEdit, RasterPatch};
 use sue_core::{
-    Arena, AssetHandle, ComponentData, ComponentKind, ComponentRegistry, Entity, EntityId,
-    PixelFormat, RasterTile2D, SueFile, UndoStack, shared_copies,
+    Arena, AssetHandle, ComponentData, ComponentKind, ComponentRegistry, EntityId,
+    PixelFormat, RasterTile2D, SueFile, shared_copies,
 };
 
 const WIDTH: u32 = 8;

@@ -721,14 +721,6 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn pen(kind: PenKind, x: f32, time: f64, pressure: Option<f32>) -> PenSample {
-        PenSample {
-            kind,
-            pressure,
-            ..PenSample::at(PenSource::WaylandTablet, [x, 2.0], time)
-        }
-    }
-
     #[test]
     fn the_pens_pressure_reads_back_until_it_lifts() {
         let _alone = alone();

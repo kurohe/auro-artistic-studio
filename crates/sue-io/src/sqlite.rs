@@ -1212,15 +1212,4 @@ mod tests {
         assert!(read(&broken).is_err());
     }
 
-    /// The eager value a lazy one stands for.
-    fn full(database: &Database<'_>, value: &LazyValue) -> Value {
-        match value {
-            LazyValue::Null => Value::Null,
-            LazyValue::Integer(value) => Value::Integer(*value),
-            LazyValue::Real(value) => Value::Real(*value),
-            LazyValue::Text(text) => Value::Text(text.clone()),
-            LazyValue::Blob(blob) => Value::Blob(database.blob(blob).unwrap()),
-        }
-    }
-
 }

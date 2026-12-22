@@ -95,12 +95,14 @@ fn catalog_fingerprint(rice: &RiceSchema) -> String {
         "display.gpu_preference",
         "profile.hardware",
         "display.frame_rate_cap",
+        "typography.ui_font",
     ]
     .iter()
     .map(|path| {
         rice.get(path)
             .map_or_else(String::new, |value| value.to_string())
     })
+    .chain([sue_lang::generation().to_string()])
     // The pages read in Sue's language and name each studio's own.
     .chain(
         rice.entries()

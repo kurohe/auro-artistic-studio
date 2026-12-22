@@ -280,40 +280,6 @@ fn t50_02_a_color_dragged_onto_the_command_bar() {
     );
 }
 
-/// Sue Paint's applet, as the shell holds it.
-fn applet(ui: &Polish) -> &dyn sue_wm::SueApplet {
-    ui.driver
-        .runtime
-        .applets
-        .get(&AppletId::new(sue_paint::ID).unwrap())
-        .expect("Sue Paint runs")
-}
-
-/// The picture's top layer.
-fn top_layer(ui: &Polish) -> sue_core::EntityId {
-    let arena = &ui.driver.runtime.engine.world.arena;
-    let picture = applet(ui).focus().expect("a picture is open");
-    sue_paint::doc::layers(arena, picture)
-        .last()
-        .expect("a layer")
-        .id
-}
-
-/// How many pixels of `layer` hold paint.
-fn painted(ui: &Polish, layer: sue_core::EntityId) -> usize {
-    let arena = &ui.driver.runtime.engine.world.arena;
-    sue_paint::doc::raster(arena, layer).map_or(0, |raster| {
-        raster
-            .bytes()
-            .unwrap()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|pixel| pixel[3] > 0)
-            .count()
-    })
-}
-
 /// The integration report: the default layout's Sub Tool showed three
 /// rows where Clip Studio Paint shows about seven. On a 1440 by 900
 /// window it now lists five of the Pen's sub tools whole, each one

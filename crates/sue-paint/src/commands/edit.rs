@@ -711,7 +711,6 @@ mod tests {
     use sue_wm::icons::Icon;
 
     use super::COMMANDS;
-    use crate::brush::{Finish, SAME, Sample, Tip};
 
     #[test]
     fn every_edit_command_has_an_icon_of_the_shared_set() {
@@ -736,39 +735,6 @@ mod tests {
                 "{} stays on the canvas",
                 command.name
             );
-        }
-    }
-
-    /// A line of 21 samples from `from` to `to`, 4 pixels wide.
-    fn line(from: [f32; 2], to: [f32; 2]) -> Line {
-        let samples = (0..=20)
-            .map(|step| {
-                let t = step as f32 / 20.0;
-                Sample {
-                    at: [
-                        from[0] + (to[0] - from[0]) * t,
-                        from[1] + (to[1] - from[1]) * t,
-                    ],
-                    pressure: 1.0,
-                    speed: 0.2,
-                    tilt: 0.0,
-                    lean: [0.0, 0.0],
-                    width: 1.0,
-                    alpha: 1.0,
-                }
-            })
-            .collect();
-        Line {
-            samples,
-            tip: Tip {
-                size: 4.0,
-                ..Tip::default()
-            },
-            colors: [[0.0; 3], [1.0; 3]],
-            finish: Finish::default(),
-            copies: vec![SAME],
-            marks: Vec::new(),
-            engine: None,
         }
     }
 

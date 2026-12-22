@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::paint_anim::{arena_bytes, line_on_canvas, open_picture};
+use super::paint_anim::{line_on_canvas, open_picture};
 use super::*;
 
 fn arena(paint: &PaintDriver) -> &sue_core::Arena {

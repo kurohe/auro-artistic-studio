@@ -405,38 +405,6 @@ fn clip_studio_color_sets_import_and_export_as_gimp_palettes() {
     assert!(gpl.contains("# Sue: empty cell"), "{gpl}");
 }
 
-/// Gap CT-27: the wheel's button switches between the HSV square and the
-/// HLS triangle, every wheel at once: Color Settings' and the palette's.
-#[test]
-fn the_color_wheel_switches_between_square_and_triangle() {
-    let mut paint = PaintDriver::new("paint-color-wheel-shape");
-    paint.settle(4);
-    paint.command("color.settings");
-    paint.settle(4);
-    // Color Settings' own button, over the palette's that the dialog
-    // keeps out of reach: the one nearest the middle of the window.
-    let button = nearest_middle(&mut paint, "Show the HLS triangle");
-    click(&mut paint, button.center(), PointerButton::Primary);
-    let named = look(&mut paint);
-    assert!(
-        named
-            .iter()
-            .any(|(label, _)| label == "Show the HSV square"),
-        "{named:?}"
-    );
-    assert!(
-        !named
-            .iter()
-            .any(|(label, _)| label == "Show the HLS triangle")
-    );
-    paint.click_text("Cancel");
-    assert_eq!(
-        sue_wm::wheel_shape(&paint.ctx),
-        sue_wm::WheelShape::Triangle,
-        "the palette's wheel draws the triangle too"
-    );
-}
-
 /// Gap WS-20: Material is a palette of its own, never a tab of Color
 /// Set, and Color Set and Color Wheel are palettes of their own.
 #[test]

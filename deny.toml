@@ -49,8 +49,6 @@ ignore = [
 # few ask something of Sue's releases:
 # - IJG (jpeg-encoder): the release's documentation says that "this
 #   software is based in part on the work of the Independent JPEG Group".
-# - OFL-1.1 and Ubuntu-font-1.0 (egui's built-in fonts): the fonts' licenses
-#   go with the program.
 # - MPL-2.0 (symphonia's audio decoders, audio_thread_priority): their source
 #   stays available (it is, on crates.io) and changes to their files would
 #   be shared under MPL-2.0.
@@ -70,7 +68,6 @@ allow = [
     "MIT",
     "MPL-2.0",
     "OFL-1.1",
-    "Ubuntu-font-1.0",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

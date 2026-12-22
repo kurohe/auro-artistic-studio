@@ -110,18 +110,3 @@ fn plain(query: &Query, text: &str) -> Vec<Range<usize>> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn query(text: &str, case: bool, words: bool, regex: bool) -> Query {
-        Query {
-            text: text.to_owned(),
-            case,
-            words,
-            regex,
-        }
-    }
-
-}

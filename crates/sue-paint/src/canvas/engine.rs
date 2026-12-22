@@ -12,10 +12,6 @@ pub(crate) const SMART_HOLD: &str = "sue_paint.smart_shape_hold";
 /// How long to hold still for it.
 pub(crate) const SMART_HOLD_SECONDS: &str = "sue_paint.smart_shape_hold_seconds";
 
-/// A stroke being painted: none can be, for now.
-#[derive(Debug)]
-pub(crate) enum EngineStroke {}
-
 /// No blender can run without a painting engine.
 pub(crate) fn is_blender(_sub: &SubTool) -> bool {
     false
@@ -38,8 +34,6 @@ impl SuePaint {
         false
     }
 
-    pub(super) fn engine_drag(&mut self, _pos: Pos2, _viewport: Rect, _size: [u32; 2]) {}
-
     pub(super) fn engine_frame(
         &mut self,
         _viewport: Rect,
@@ -52,20 +46,7 @@ impl SuePaint {
         false
     }
 
-    pub(super) fn engine_release(
-        &mut self,
-        _pos: Pos2,
-        _viewport: Rect,
-        _size: [u32; 2],
-        _cx: &mut AppletContext<'_>,
-    ) {
-    }
-
     pub(crate) fn engine_replay(&mut self, _points: &[[f32; 3]], _cx: &mut AppletContext<'_>) {}
 
-    pub(super) fn engine_abandon(&mut self, _cx: &mut AppletContext<'_>) {}
-
     pub(crate) fn engine_settle(&mut self, _cx: &mut AppletContext<'_>) {}
-
-    pub(crate) fn engine_smart(&mut self, _ctx: &egui::Context, _cx: &mut AppletContext<'_>) {}
 }

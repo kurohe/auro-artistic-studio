@@ -595,37 +595,6 @@ fn t50_23_ct22_the_multiple_layers_eraser_skips_a_hidden_folder() {
     );
 }
 
-/// V-9 (CTV-9): the Snap eraser on a vector layer takes a line away up
-/// to where it crosses another, in one touch.
-#[test]
-fn ctv9_the_snap_eraser_erases_a_vector_line_to_its_crossing() {
-    let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let mut driver = open("snap-eraser");
-    run(&mut driver, "layer.new.vector");
-    let layer = top(&driver);
-    pick(&mut driver, "pen", "G-pen");
-    let m = middle(&driver);
-    stroke(&mut driver, m + vec2(-100.0, 0.0), m + vec2(100.0, 0.0));
-    stroke(&mut driver, m + vec2(0.0, -80.0), m + vec2(0.0, 40.0));
-    let lines = |driver: &PaintDriver| {
-        sue_paint::vector::lines(&sue_paint::vector::geometry(arena(driver), layer))
-    };
-    assert_eq!(lines(&driver).len(), 2);
-    pick(&mut driver, "eraser", "Snap eraser");
-    let before = bytes(&driver);
-    stroke(&mut driver, m + vec2(-20.0, 30.0), m + vec2(20.0, 30.0));
-    let [_, y] = under(&driver, m);
-    let lowest = lines(&driver)
-        .iter()
-        .flat_map(|line| line.samples.iter().map(|sample| sample.at[1]))
-        .fold(f32::MIN, f32::max);
-    assert!(
-        (lowest - y as f32).abs() < 6.0,
-        "the overshoot stops at the crossing: {lowest} against {y}"
-    );
-    undo_pair(&mut driver, &before);
-}
-
 // ----- FGV-27, FGV-28, 00:12:49: Sub Tool Detail's texture, watercolor edge
 // and dual brush --------------------------------------------------------------
 

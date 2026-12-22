@@ -965,7 +965,6 @@ mod tests {
     use super::*;
     use egui::Pos2;
     use sue_wm::dock::GROUP_INSET;
-    use sue_wm::dock::Target;
 
     fn all(_: Palette) -> bool {
         true

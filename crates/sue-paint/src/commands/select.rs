@@ -11,7 +11,6 @@ use crate::dialogs::Dialog;
 use crate::doc;
 use crate::select::{Op, Selection};
 use crate::studio::{SELECTION_LAYER, SuePaint};
-use crate::tools::Tool;
 
 /// The commands of this group that Auto Actions may record: all of them.
 /// Auto Actions keep the name and run it again later.
@@ -491,121 +490,9 @@ enum Reach {
 /// changes, so there is nothing to undo.
 fn pick_vectors(_: &mut SuePaint, _: &mut AppletContext<'_>, _: Reach) {}
 
-/// The Operation tool with its Object sub tool, the one that works on
-/// picked vector lines.
-fn take_up_object(paint: &mut SuePaint) {
-    paint.toolbox.pick(Tool::Operation);
-    if let Some(object) = paint
-        .toolbox
-        .subs(Tool::Operation)
-        .iter()
-        .position(|sub| sub.mode == 0)
-    {
-        paint.toolbox.pick_sub(Tool::Operation, object);
-    }
-}
-
-/// The indices of the `paths` (in canvas pixels) that `selection` reaches
-/// as `reach` says. A path is followed point by point at most half a
-/// pixel apart, so a line that only crosses a thin selected area between
-/// two of its samples is found too; a point counts as selected where the
-/// selection is at least half on.
-fn reached(selection: &Selection, paths: &[Vec<[f32; 2]>], reach: Reach) -> Vec<usize> {
-    let [width, height] = selection.size();
-    let selected = |[x, y]: [f32; 2]| {
-        let (x, y) = (x.floor(), y.floor());
-        x >= 0.0
-            && y >= 0.0
-            && x < width as f32
-            && y < height as f32
-            && selection.at(x as u32, y as u32) >= 0.5
-    };
-    paths
-        .iter()
-        .enumerate()
-        .filter(|(_, path)| {
-            let mut points = along(path);
-            match reach {
-                Reach::Overlapping => points.any(selected),
-                Reach::Within => !path.is_empty() && points.all(selected),
-            }
-        })
-        .map(|(index, _)| index)
-        .collect()
-}
-
-/// The points of `path`, with points put in between so that no two in a
-/// row are more than half a pixel apart.
-fn along(path: &[[f32; 2]]) -> impl Iterator<Item = [f32; 2]> + '_ {
-    let first = path.first().copied().into_iter();
-    first.chain(path.windows(2).flat_map(|pair| {
-        let ([x0, y0], [x1, y1]) = (pair[0], pair[1]);
-        let length = (x1 - x0).hypot(y1 - y0);
-        let steps = (length * 2.0).ceil().max(1.0) as usize;
-        (1..=steps).map(move |step| {
-            let t = step as f32 / steps as f32;
-            [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]
-        })
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A 20 by 10 selection with the box from (5, 2) to (15, 8) selected.
-    fn boxed() -> Selection {
-        let mut selection = Selection::new(20, 10);
-        selection.rect([5, 2, 15, 8], Op::Add);
-        selection
-    }
-
-    #[test]
-    fn overlapping_takes_a_line_that_touches_within_one_wholly_inside() {
-        let selection = boxed();
-        let paths = vec![
-            // Wholly inside.
-            vec![[6.0, 4.0], [12.0, 4.0]],
-            // In and out.
-            vec![[1.0, 5.0], [10.0, 5.0]],
-            // Wholly outside.
-            vec![[0.5, 0.5], [19.0, 0.5]],
-            // Its two samples outside, its middle across the box.
-            vec![[0.0, 6.0], [19.5, 6.0]],
-            // A single point inside.
-            vec![[8.0, 3.0]],
-            // No samples at all.
-            Vec::new(),
-        ];
-        assert_eq!(
-            reached(&selection, &paths, Reach::Overlapping),
-            [0, 1, 3, 4]
-        );
-        assert_eq!(reached(&selection, &paths, Reach::Within), [0, 4]);
-    }
-
-    #[test]
-    fn a_line_off_the_canvas_is_never_within() {
-        let selection = Selection::all(10, 10);
-        let paths = vec![vec![[2.0, 2.0], [14.0, 2.0]], vec![[-3.0, 5.0], [5.0, 5.0]]];
-        assert_eq!(
-            reached(&selection, &paths, Reach::Within),
-            Vec::<usize>::new()
-        );
-        assert_eq!(reached(&selection, &paths, Reach::Overlapping), [0, 1]);
-    }
-
-    #[test]
-    fn a_path_is_followed_at_most_half_a_pixel_apart() {
-        let points: Vec<[f32; 2]> = along(&[[0.0, 0.0], [3.0, 0.0], [3.0, 1.0]]).collect();
-        assert_eq!(points.first(), Some(&[0.0, 0.0]));
-        assert_eq!(points.last(), Some(&[3.0, 1.0]));
-        assert_eq!(points.len(), 1 + 6 + 2);
-        for pair in points.windows(2) {
-            let gap = (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
-            assert!(gap <= 0.5 + 1e-6, "{pair:?}");
-        }
-    }
 
     #[test]
     fn the_lists_name_commands_of_this_group_and_set_their_flags() {

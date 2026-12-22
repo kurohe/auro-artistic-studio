@@ -225,22 +225,6 @@ fn a_new_moving_illustration_opens_draws_saves_and_reopens() {
     });
 }
 
-/// The raster layers of `page` that nothing is drawn on.
-fn blank_layers(driver: &PaintDriver, page: EntityId) -> Vec<sue_core::RasterTile2D> {
-    let arena = &driver.runtime.engine.world.arena;
-    sue_model::picture::layers(arena, page)
-        .into_iter()
-        .filter_map(|layer| {
-            arena
-                .get_by_id(layer)
-                .ok()?
-                .component(sue_core::ComponentKind::RasterTile2D)?
-                .as_raster()
-                .cloned()
-        })
-        .collect()
-}
-
 #[test]
 fn a_new_webtoon_opens_draws_saves_and_reopens() {
     new_work_round_trip("p81-bugs-webtoon", "Webtoon", |_| {});

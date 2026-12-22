@@ -3,7 +3,6 @@
 //! New Window as a tab of its own (CC-6), pictures dropped on the canvas
 //! (X-7, H-7), the status strip and the scroll bars.
 
-use std::sync::Arc;
 
 use super::*;
 use sue_platform::WindowSupport;
@@ -24,33 +23,6 @@ impl egui::DroppedFile for Dropped {
     fn bytes(&self) -> Result<Vec<u8>, String> {
         std::fs::read(&self.0).map_err(|error| error.to_string())
     }
-}
-
-/// One frame of Sue's main window with `events` and the files `dropped`;
-/// the whole of what it drew. The driver's texts follow it.
-fn main_frame(
-    driver: &mut PaintDriver,
-    events: Vec<egui::Event>,
-    dropped: &[PathBuf],
-) -> egui::FullOutput {
-    let raw = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
-        events,
-        dropped_files: dropped
-            .iter()
-            .map(|path| Arc::new(Dropped(path.clone())) as egui::DroppedFileHandle)
-            .collect(),
-        time: Some(driver.ctx.input(|input| input.time) + 0.016),
-        ..egui::RawInput::default()
-    };
-    driver.now += Duration::from_millis(16);
-    let (runtime, now) = (&mut driver.runtime, driver.now);
-    let mut output = driver
-        .ctx
-        .run_ui(raw, |ui| runtime.ui(ui, &mut NoTextures, now));
-    output.textures_delta.clear();
-    driver.texts = text_rects(&output);
-    output
 }
 
 /// One frame of the window of the view named `key`, 960 by 640 points,
@@ -90,39 +62,6 @@ fn click_in_view(driver: &mut PaintDriver, key: &str, at: Pos2) {
     view_frame(driver, key, vec![press(true)]);
     view_frame(driver, key, vec![press(false)]);
     view_frame(driver, key, Vec::new());
-}
-
-/// The pictures drawn as pictures this frame: without textures (as in
-/// these tests) the view fills the picture's quad with one light gray
-/// (faded with what it is drawn in), so each such quad is a canvas on
-/// screen. Their rects.
-fn pictures_drawn(output: &egui::FullOutput) -> Vec<egui::Rect> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
-        match shape {
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            egui::Shape::Path(path)
-                if path.closed && path.points.len() == 4 && is_ground(path.fill) =>
-            {
-                found.push(egui::Rect::from_points(&path.points));
-            }
-            _ => {}
-        }
-    }
-    /// The light gray of a picture without its texture, at any opacity.
-    fn is_ground(fill: egui::Color32) -> bool {
-        let [r, g, b, a] = fill.to_array();
-        let gray = f32::from(r) * 255.0 / f32::from(a.max(1));
-        a > 0 && r == g && g == b && (gray - 235.0).abs() < 2.5
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
 }
 
 /// The canvas Sue Paint works on now.
@@ -165,16 +104,6 @@ fn tabs_named(driver: &PaintDriver, name: &str) -> Vec<egui::Rect> {
     found.retain(|rect| (rect.top() - top).abs() < 2.0);
     found.sort_by(|a, b| a.left().total_cmp(&b.left()));
     found
-}
-
-/// The window title Sue Paint asks for now (with the zoom in it).
-fn title(driver: &PaintDriver) -> String {
-    driver
-        .runtime
-        .applets
-        .get(&paint_id())
-        .and_then(|applet| applet.window_title(&driver.runtime.engine.world.arena))
-        .unwrap_or_default()
 }
 
 /// A second canvas, made with Ctrl+N; it is current. Its id.
@@ -244,15 +173,6 @@ fn a_tabs_menu_moves_its_canvas_into_a_window_and_closing_the_canvas_closes_it()
     );
 }
 
-/// A 4 by 4 picture file in `dir`, named `name`.
-fn picture_file(dir: &std::path::Path, name: &str) -> PathBuf {
-    let pixels: Vec<u8> = (0..16).flat_map(|_| [200, 40, 40, 255]).collect();
-    let png = sue_io::encode_png_rgba(4, 4, &pixels).unwrap();
-    let path = dir.join(name);
-    std::fs::write(&path, png).unwrap();
-    path
-}
-
 #[test]
 fn a_canvas_windows_button_puts_it_back_in_the_tabs() {
     let mut driver = PaintDriver::new("chrome-back");
@@ -288,15 +208,6 @@ fn a_canvas_windows_button_puts_it_back_in_the_tabs() {
     assert!(driver.runtime.windows().is_empty(), "the window closed");
     assert!(canvas_views(&driver).is_empty());
     assert_eq!(current(&driver), second, "back in the tabs, current");
-}
-
-/// Where the last frame of the main window laid the scroll bar `salt`.
-fn bar_rect(driver: &PaintDriver, salt: &str) -> egui::Rect {
-    driver
-        .ctx
-        .read_response(egui::Id::unique(salt))
-        .unwrap_or_else(|| panic!("{salt} was drawn"))
-        .rect
 }
 
 #[test]

@@ -393,9 +393,3 @@ pub fn size_of(arena: &Arena, id: EntityId) -> (usize, usize) {
             (rows as usize, columns as usize)
         })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

@@ -963,7 +963,7 @@ impl Arena {
 mod tests {
     use super::*;
     use crate::{
-        CHILD, MeshBuffer3D, OpaqueComponent, PCMFloat1D, PixelFormat, RasterTile2D, TimeSpan,
+        CHILD, MeshBuffer3D, OpaqueComponent, PixelFormat, RasterTile2D, TimeSpan,
     };
 
     #[test]

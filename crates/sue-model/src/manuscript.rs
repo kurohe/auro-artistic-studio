@@ -94,24 +94,3 @@ pub fn words(arena: &Arena, id: EntityId) -> usize {
         .and_then(Entity::string_buffer)
         .map_or(0, |text| crate::text::word_count(text.as_str()))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sue_core::{Relation, StringBuffer};
-
-    fn add(arena: &mut Arena, parent: EntityId, entity: Entity) -> EntityId {
-        let id = entity.id();
-        arena.insert_keep_id(entity).unwrap();
-        let order = arena.relations().next_order(parent, CHILD);
-        arena
-            .relate(Relation::new(parent, CHILD, id).ordered(order))
-            .unwrap();
-        id
-    }
-
-    fn text(name: &str, body: &str) -> Entity {
-        Entity::new(name, StringBuffer::from(body)).with_class(class::DOCUMENT)
-    }
-
-}

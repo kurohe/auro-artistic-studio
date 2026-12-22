@@ -273,15 +273,6 @@ pub(crate) fn choices() -> Vec<(String, Vec<Choice>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_wm::SueApplet;
-
-    fn declared() -> Vec<String> {
-        crate::SuePaint::default()
-            .rice_declarations()
-            .iter()
-            .map(|declaration| declaration.path.clone())
-            .collect()
-    }
 
     #[test]
     fn every_clip_studio_name_finds_a_setting_sue_ships() {

@@ -32,19 +32,6 @@ impl SuePaint {
             })
     }
 
-    /// `true` while the Omni Ruler's radial lines copy strokes (Symmetry on,
-    /// Perspective off, Radial copies).
-    pub(crate) fn ruler_symmetry(&self) -> bool {
-        Self::omni_sub(&self.toolbox)
-            .is_some_and(|sub| {
-                sub.omni_symmetry
-                    && !sub.omni_quad
-                    && !sub.omni_perspective
-                    && crate::rulers::CopyKind::from_index(sub.omni_copy_kind)
-                        == crate::rulers::CopyKind::Radial
-            })
-    }
-
     /// The Ruler tool pressed.
     pub(super) fn ruler_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
         let Press {

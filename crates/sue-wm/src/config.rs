@@ -275,8 +275,10 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
         ),
         declare(
             "typography.ui_font",
-            choice("Ubuntu Light", &["Ubuntu Light", "Hack"]),
-            "Interface font (bundled)",
+            RiceParameter::Text {
+                value: String::new(),
+            },
+            "Interface font",
         ),
         declare(
             "typography.ui_size",

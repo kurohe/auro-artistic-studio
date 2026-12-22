@@ -4,7 +4,7 @@
 //! that drives real frames of the running Sue Paint. Nothing of the
 //! videos is quoted here (rule 10).
 
-use super::paint_anim::{arena_bytes, click_at, line_on_canvas, open_picture};
+use super::paint_anim::{click_at, line_on_canvas, open_picture};
 use super::*;
 
 // What the tests read of the document.

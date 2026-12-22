@@ -389,20 +389,7 @@ impl CameraSource for FakeCamera {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
-
-    fn wait_for(what: &str, done: impl Fn() -> bool) {
-        let started = Instant::now();
-        while !done() {
-            assert!(
-                started.elapsed().as_secs() < 10,
-                "waited too long for {what}"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 
     #[test]
     fn every_error_reads_as_a_sentence() {

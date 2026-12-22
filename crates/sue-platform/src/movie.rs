@@ -10,7 +10,7 @@
 //! - Android (P7-3 of the v0.0.8 plan) and the other systems (Phase 8)
 //!   have no MP4 route yet: they offer the AVI.
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 use sue_core::RasterTile2D;
 use sue_io::{MjpegAvi, MovieError, MovieFormat, MovieSettings, MovieSink};
 
@@ -225,17 +225,6 @@ mod windows_mp4 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_core::PixelFormat;
-
-    fn frame(width: u32, height: u32, rgba: [u8; 4]) -> RasterTile2D {
-        RasterTile2D::from_bytes(
-            width,
-            height,
-            PixelFormat::Rgba8,
-            rgba.repeat((width * height) as usize),
-        )
-        .unwrap()
-    }
 
     #[test]
     fn to_pcm16_clamps_and_rounds() {
@@ -249,6 +238,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     mod on_windows {
         use super::*;
+        use sue_core::PixelFormat;
         use sue_io::{MovieQuality, MovieSound, rgba_to_nv12};
         use sue_windows::media::read_mp4;
 

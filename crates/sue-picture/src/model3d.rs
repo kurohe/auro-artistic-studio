@@ -1488,38 +1488,3 @@ pub mod sample {
         .unwrap()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use super::sample::post_gltf;
-
-    /// The mean color of the model's pixels as `view` draws it.
-    fn drawn(model: &Entity) -> [f32; 3] {
-        let view = crate::three::View3D {
-            yaw: 0.0,
-            pitch: 0.0,
-            style: 0,
-            ambient: 1.0,
-            ..crate::three::View3D::default()
-        };
-        let buffers =
-            crate::three::render_model(model, &view, [64, 64], &Placement::default()).unwrap();
-        let tile = crate::three::draw(&buffers, &view).unwrap();
-        let mut sum = [0.0_f32; 3];
-        let mut count = 0.0;
-        for pixel in tile.bytes().unwrap().as_chunks::<4>().0 {
-            if pixel[3] == 255 {
-                for k in 0..3 {
-                    sum[k] += f32::from(pixel[k]);
-                }
-                count += 1.0;
-            }
-        }
-        assert!(count > 100.0, "the model shows: {count}");
-        sum.map(|value| value / count / 255.0)
-    }
-
-
-}

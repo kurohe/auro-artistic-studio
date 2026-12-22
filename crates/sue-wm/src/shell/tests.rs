@@ -209,14 +209,6 @@ impl Rig {
             });
         }
     }
-
-    fn pick(&mut self, shell: &mut Shell, path: &[&str]) {
-        self.with(|io| {
-            shell.open_sue_menu(io);
-            assert!(shell.sue_menu_pick(path, io, Instant::now()), "{path:?}");
-        });
-        self.frames(shell);
-    }
 }
 
 #[test]

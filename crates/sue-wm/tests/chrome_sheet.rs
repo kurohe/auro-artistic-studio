@@ -211,7 +211,7 @@ impl Sheet {
                             ui.set_max_height(200.0);
                             density.scope(ui, |ui| {
                                 ui.set_width(178.0);
-                                let _ = sue_wm::fonts::list_ui(ui, "Hack", "");
+                                let _ = sue_wm::fonts::list_ui(ui, "System Mono", "");
                             });
                         },
                     );

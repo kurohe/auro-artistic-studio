@@ -177,7 +177,7 @@ impl Theme {
             shadow_blur: number("layout.shadow_blur", 18.0),
             ui_font: rice
                 .get_str("typography.ui_font")
-                .unwrap_or("Ubuntu Light")
+                .unwrap_or("")
                 .to_owned(),
             ui_size: number("typography.ui_size", 13.0),
             small_size: number("typography.small_size", 11.0),
@@ -355,9 +355,11 @@ impl Theme {
             spacing.slider_width = 160.0;
         });
         if previous.is_none_or(|old| old.ui_font != self.ui_font) {
-            // The bundled fonts, with the interface font first, and every
+            // The system fonts, with the interface font first, and every
             // font a studio has installed so far.
             ctx.set_fonts(crate::fonts::definitions(&self.ui_font));
+            // egui takes them at the next frame.
+            ctx.request_repaint();
         }
     }
 }

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use sue_core::codec::{Reader, Writer};
 use sue_core::file::{ARENA, PIXELS};
-use sue_core::pixels::{HASH_SHA256, KEY_WIDTH, PixelOptions, TILE_SIZE, TILED};
+use sue_core::pixels::{HASH_SHA256, TILED};
 use sue_core::{
     Arena, Chunk, ComponentKind, ComponentRegistry, Entity, PixelFormat, RasterTile2D,
     StringBuffer, SueFile,

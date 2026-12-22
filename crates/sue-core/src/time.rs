@@ -228,9 +228,3 @@ impl FromStr for Timecode {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

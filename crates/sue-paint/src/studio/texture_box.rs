@@ -24,11 +24,6 @@ pub(crate) struct TextureTile {
 }
 
 impl TextureTile {
-    /// How many pixels a side is.
-    pub(crate) fn side(&self) -> usize {
-        self.side
-    }
-
     /// The picture at `(x, y)`, each `0..1` across the tile and tiled both
     /// ways, blended between the four nearest pixels. Gives straight
     /// `[r, g, b]` in `0..255` and alpha in `0..1`.

@@ -327,7 +327,8 @@ pub(crate) fn borrowed_name(tool: Tool, mode: Option<u8>) -> String {
 /// otherwise: the ones that lay color (Clip Studio Paint's, with Fill and
 /// Gradient as its own captions show). The others have a use of their own
 /// for Alt (a selection takes away, Zoom goes the other way) or none.
-const ALT_PICKS: [Tool; 7] = [
+const ALT_PICKS: [Tool; 8] = [
+    Tool::Pixtor,
     Tool::Pen,
     Tool::Pencil,
     Tool::Brush,

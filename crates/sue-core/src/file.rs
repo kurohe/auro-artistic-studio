@@ -712,7 +712,6 @@ impl SueFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CHILD, Entity, Preset, Relation, StringBuffer};
 
     #[test]
     fn damage_and_strangers_are_reported() {

@@ -1026,7 +1026,7 @@ fn language_files_hold_no_font_characters_as_icons() {
     }
     let root = repository();
     let mut files = Vec::new();
-    ftl_files(&root.join("crates/sue-lang/locales"), &mut files);
+    ftl_files(&root.join("sue-lang-files"), &mut files);
     files.sort();
     assert!(files.len() > 10, "the language files are where they were");
     let mut found = Vec::new();

@@ -1,13 +1,9 @@
 //! # sue-lang: Sue's language database
 //!
 //! Every string Sue shows lives here, in every language, as
-//! [Project Fluent](https://projectfluent.org) messages. The database is one
-//! for the whole app: each part of Sue reads its own namespace (`sue`, `wm`,
-//! `paint`, `writer` and so on), and each language is a folder of `.ftl`
-//! files under `crates/sue-lang/locales/<tag>/`, one file per namespace.
-//! The build finds the folders, so adding a language is adding a folder
-//! (no list in the code names them), and plug-ins add their own messages,
-//! or whole languages, at runtime with [`add_resource`].
+//! [Project Fluent](https://projectfluent.org) messages. None are built
+//! in. One file holds one language: every `.ftl` file in `sue/` in the
+//! user's config folder is read, or only `SUE_LANG_FILE` when it is set.
 //!
 //! English (`en`) is the source language and the fallback: a message a
 //! language lacks is read in English, never shown blank or as its key.
@@ -31,6 +27,7 @@ mod check;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -40,8 +37,6 @@ use intl_memoizer::concurrent::IntlLangMemoizer;
 use unic_langid::LanguageIdentifier;
 
 pub use check::{Report, VariableMismatch, check, english_keys, variables_of};
-
-include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
 /// The source language and the fallback.
 pub const ENGLISH: &str = "en";
@@ -157,25 +152,69 @@ struct Database {
     global: String,
     /// The best language for the system's own, else English.
     system: String,
-    /// Parse errors of the built-in files (the tests require none).
+    /// The system's languages, most preferred first.
+    system_tags: Vec<String>,
+    /// The tags of the languages read by [`Database::imported`].
+    imported: Vec<String>,
+    /// Parse errors of the imported files (the tests require none).
     errors: Vec<String>,
 }
 
 impl Database {
-    fn built_in() -> Self {
+    /// Reads every language file in `files`. Nothing is built in: with no
+    /// file there are no messages. `### language: <tag>` names a file's
+    /// language (else its file name does) and each `### namespace: <name>`
+    /// line starts that part's messages. Files of one language add up.
+    fn imported(files: &[PathBuf]) -> Self {
         let mut database = Self {
             languages: Vec::new(),
             global: ENGLISH.to_owned(),
             system: ENGLISH.to_owned(),
+            system_tags: Vec::new(),
+            imported: Vec::new(),
             errors: Vec::new(),
         };
-        for (tag, namespace, source) in BUILT_IN {
-            let errors = database.language_mut(tag).add(namespace, source);
-            database.errors.extend(errors);
+        for file in files {
+            database.read_file(file);
         }
         database.sort();
+        database.pick_system();
+        database.global.clone_from(&database.system);
         database.refresh_numbers();
         database
+    }
+
+    fn read_file(&mut self, file: &Path) {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            return;
+        };
+        let tag = text
+            .lines()
+            .find_map(|line| line.strip_prefix("### language:"))
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_owned)
+            .or_else(|| file.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| ENGLISH.to_owned());
+        for part in text.split("\n### namespace:").skip(1) {
+            let (namespace, source) = part.split_once('\n').unwrap_or((part, ""));
+            let errors = self.language_mut(&tag).add(namespace.trim(), source);
+            self.errors.extend(errors);
+            if !self.imported.contains(&tag) {
+                self.imported.push(tag.clone());
+            }
+        }
+    }
+
+    /// The system's language among the imported ones, else the first of
+    /// them (English sorts first).
+    fn pick_system(&mut self) {
+        self.system = self
+            .system_tags
+            .iter()
+            .find_map(|tag| self.best(tag))
+            .or_else(|| self.languages.first().map(|language| language.tag.clone()))
+            .unwrap_or_else(|| ENGLISH.to_owned());
     }
 
     fn sort(&mut self) {
@@ -337,7 +376,38 @@ fn words_of(key: &str) -> String {
     })
 }
 
-static DATABASE: LazyLock<RwLock<Database>> = LazyLock::new(|| RwLock::new(Database::built_in()));
+static DATABASE: LazyLock<RwLock<Database>> = LazyLock::new(|| RwLock::new(Database::imported(&stored())));
+
+fn var(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(name).filter(|value| !value.is_empty())
+}
+
+/// Sue's folder in the user's config folder.
+fn folder() -> Option<PathBuf> {
+    let config = var("XDG_CONFIG_HOME")
+        .or_else(|| var("APPDATA"))
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config.join("sue"))
+}
+
+/// The language files to read: `SUE_LANG_FILE` alone, else every `.ftl`
+/// file in [`folder`], by name.
+fn stored() -> Vec<PathBuf> {
+    if let Some(file) = var("SUE_LANG_FILE") {
+        return vec![file.into()];
+    }
+    let Some(entries) = folder().and_then(|folder| std::fs::read_dir(folder).ok()) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ftl"))
+        .collect();
+    files.sort();
+    files
+}
 
 /// Bumped whenever the global language or the messages change.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -698,11 +768,8 @@ pub fn set_language(setting: &str) {
 /// [`SYSTEM`] means; with none, English.
 pub fn set_system<S: AsRef<str>>(tags: &[S]) {
     let mut database = write();
-    let found = tags
-        .iter()
-        .find_map(|tag| database.best(tag.as_ref()))
-        .unwrap_or_else(|| ENGLISH.to_owned());
-    database.system = found;
+    database.system_tags = tags.iter().map(|tag| tag.as_ref().to_owned()).collect();
+    database.pick_system();
 }
 
 /// The language [`SYSTEM`] stands for.
@@ -720,7 +787,13 @@ pub fn resolve(setting: &str) -> String {
     if setting.is_empty() || setting.eq_ignore_ascii_case(SYSTEM) {
         return database.system.clone();
     }
-    database.best(setting).unwrap_or_else(|| ENGLISH.to_owned())
+    database.best(setting).unwrap_or_else(|| {
+        if database.language(ENGLISH).is_some() {
+            ENGLISH.to_owned()
+        } else {
+            database.system.clone()
+        }
+    })
 }
 
 /// The language a studio or tool speaks, from its own setting: [`FOLLOW`]
@@ -875,6 +948,55 @@ fn sources(tag: &str) -> Option<(Sources, Sources)> {
     let own = of(database.language(tag)?);
     let english = database.language(ENGLISH).map(of).unwrap_or_default();
     Some((own, english))
+}
+
+// ----- Importing ---------------------------------------------------------------
+
+/// `true` once any language has been imported.
+#[must_use]
+pub fn any_imported() -> bool {
+    !read().imported.is_empty()
+}
+
+/// Imports a language file beside the ones already there; one of the same
+/// name is replaced.
+///
+/// # Errors
+/// If it is not a language file or cannot be kept.
+pub fn import_file(path: &Path) -> Result<(), String> {
+    if Database::imported(&[path.to_path_buf()]).imported.is_empty() {
+        return Err("This is not a Sue language file.".to_owned());
+    }
+    let target = match var("SUE_LANG_FILE") {
+        Some(file) => PathBuf::from(file),
+        None => {
+            let name = path.file_name().ok_or("The file has no name.")?;
+            folder()
+                .ok_or("There is nowhere to keep the file.")?
+                .join(name)
+                .with_extension("ftl")
+        }
+    };
+    // Copying a file onto itself would empty it.
+    let same = std::fs::canonicalize(path)
+        .ok()
+        .zip(std::fs::canonicalize(&target).ok())
+        .is_some_and(|(from, to)| from == to);
+    if !same {
+        target
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::copy(path, &target))
+            .map_err(|error| format!("Import failed: {error}"))?;
+    }
+    let mut database = Database::imported(&stored());
+    let mut current = write();
+    database.system_tags = std::mem::take(&mut current.system_tags);
+    database.pick_system();
+    database.global.clone_from(&database.system);
+    *current = database;
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    Ok(())
 }
 
 #[cfg(test)]

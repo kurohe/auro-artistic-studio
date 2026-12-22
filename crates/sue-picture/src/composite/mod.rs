@@ -382,7 +382,7 @@ impl Compositor {
 #[cfg(test)]
 mod tests {
     use super::gather::{Layer, gather};
-    use super::rows::{RowSource, checker, pixel, pixel_plain, shown};
+    use super::rows::{RowSource, checker, pixel, pixel_plain};
     use super::*;
     use crate::doc::{self, NewPicture};
     use sue_core::txn::SetProperty;

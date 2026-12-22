@@ -7,9 +7,9 @@
 //! because the family lacks that face. [`face_bytes`] hands the font file to
 //! exporters that embed fonts (PDF, e-books).
 //!
-//! Two families are always there, the fonts egui bundles, under their own
-//! names: [`SANS`] (Ubuntu Light) and [`MONO`] (Hack). Older documents name
-//! them "Sue Sans" and "Sue Mono", which still find them.
+//! Two names are always there, [`SANS`] and [`MONO`], which stand for the
+//! system's interface and monospace fonts. No font is bundled. Names that
+//! older documents and settings saved for them still find them.
 //!
 //! The font menus draw each family's name in that family ([`list_ui`]),
 //! loading only the faces of the rows on screen and keeping a few dozen.
@@ -27,13 +27,18 @@ mod manage;
 
 pub use manage::{FontManager, MANAGE_SIZE, manage_ui};
 
-/// The bundled proportional family.
-pub const SANS: &str = "Ubuntu Light";
-/// The bundled monospace family.
-pub const MONO: &str = "Hack";
+/// The name of the default proportional family.
+pub const SANS: &str = "System Sans";
+/// The name of the default monospace family.
+pub const MONO: &str = "System Mono";
 
 /// The names the bundled families had before, as documents saved them.
-const LEGACY: [(&str, &str); 2] = [("Sue Sans", SANS), ("Sue Mono", MONO)];
+const LEGACY: [(&str, &str); 4] = [
+    ("Sue Sans", SANS),
+    ("Sue Mono", MONO),
+    ("Ubuntu Light", SANS),
+    ("Hack", MONO),
+];
 
 /// How many faces the font menus keep loaded for their previews.
 const PREVIEW_FACES: usize = 48;
@@ -140,6 +145,8 @@ struct Library {
     files: HashMap<PathBuf, Arc<Vec<u8>>>,
     /// The font the interface uses.
     ui_font: String,
+    /// Its file and face index, when it names an installed family.
+    ui_face: SystemFace,
     /// Extra folders to scan (Sue's own fonts).
     extra_dirs: Vec<PathBuf>,
     /// Faces that draw the scripts the bundled fonts lack (Japanese,
@@ -186,6 +193,16 @@ impl Library {
         }
     }
 
+    /// Finishes the scan at once, for callers that cannot wait a frame.
+    fn scan_now(&mut self) {
+        if !matches!(self.scan, Scan::Done) {
+            let mut dirs = sue_platform::system_font_dirs();
+            dirs.extend(self.extra_dirs.iter().cloned());
+            self.families = Arc::new(scan_dirs(&dirs));
+            self.scan = Scan::Done;
+        }
+    }
+
     fn file(&mut self, path: &Path) -> Option<Arc<Vec<u8>>> {
         if let Some(bytes) = self.files.get(path) {
             return Some(bytes.clone());
@@ -222,6 +239,13 @@ pub fn families() -> Vec<String> {
             .map(|family| family.name.clone()),
     );
     names
+}
+
+/// Every installed family, by name, scanning first if need be.
+#[must_use]
+pub fn installed_families() -> Vec<String> {
+    library().scan_now();
+    families().split_off(2)
 }
 
 /// The installed family named `name` (any case).
@@ -309,21 +333,16 @@ pub fn resolve(ctx: &egui::Context, name: &str, bold: bool, italic: bool) -> Res
 }
 
 /// The file of `name`'s face closest to `bold` and `italic`, with its index
-/// in a collection, for exporters that embed fonts. The bundled families
-/// answer with the fonts Sue ships.
+/// in a collection, for exporters that embed fonts. The two default
+/// families answer with the system fonts the screen draws them with.
 #[must_use]
 pub fn face_bytes(name: &str, bold: bool, italic: bool) -> Option<(Arc<Vec<u8>>, u32)> {
-    let bundled = |font: &str| {
-        let definitions = FontDefinitions::default();
-        let data = definitions.font_data.get(font)?;
-        Some((Arc::new((*data.font).as_ref().to_vec()), data.index))
-    };
     let name = canonical(name);
     if name.eq_ignore_ascii_case(MONO) {
-        return bundled("Hack");
+        return system_faces().mono.clone();
     }
     if name.eq_ignore_ascii_case(SANS) || name.is_empty() {
-        return bundled("Ubuntu-Light");
+        return system_faces().sans.clone();
     }
     let face = find(name)?.face(bold, italic)?.clone();
     let mut library = library();
@@ -331,24 +350,152 @@ pub fn face_bytes(name: &str, bold: bool, italic: bool) -> Option<(Arc<Vec<u8>>,
     Some((bytes, face.index))
 }
 
+// ----- System fonts --------------------------------------------------------
+
+/// Interface fonts by file name, most preferred first: Windows, macOS,
+/// Android, then the usual Linux ones.
+const SYSTEM_SANS: &[&str] = &[
+    "segoeui.ttf",
+    "SFNS.ttf",
+    "Helvetica.ttc",
+    "Roboto-Regular.ttf",
+    "Cantarell-Regular.otf",
+    "NotoSans-Regular.ttf",
+    "DejaVuSans.ttf",
+    "LiberationSans-Regular.ttf",
+    "Ubuntu-R.ttf",
+    "arial.ttf",
+];
+
+/// The same for monospace text.
+const SYSTEM_MONO: &[&str] = &[
+    "consola.ttf",
+    "SFNSMono.ttf",
+    "Menlo.ttc",
+    "DroidSansMono.ttf",
+    "NotoSansMono-Regular.ttf",
+    "DejaVuSansMono.ttf",
+    "LiberationMono-Regular.ttf",
+    "UbuntuMono-R.ttf",
+    "cour.ttf",
+];
+
+/// A font file's bytes and the face's index in it.
+type SystemFace = Option<(Arc<Vec<u8>>, u32)>;
+
+struct SystemFaces {
+    sans: SystemFace,
+    mono: SystemFace,
+}
+
+/// The operating system's interface and monospace fonts, looked up once.
+/// Unlike the background scan this runs at once, so the first frame has them.
+fn system_faces() -> &'static SystemFaces {
+    static FACES: OnceLock<SystemFaces> = OnceLock::new();
+    FACES.get_or_init(|| {
+        let dirs = sue_platform::system_font_dirs();
+        let mut files = font_files(&dirs);
+        // The same choice on every start.
+        files.sort();
+        let named = |wanted: &[&str]| {
+            wanted.iter().find_map(|want| {
+                files.iter().find(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(want))
+                })
+            })
+        };
+        let load = |path: &Path, index: u32| {
+            let bytes = sue_platform::fs::read(path).ok()?;
+            // egui stops the program on a font it cannot parse.
+            ttf_parser::Face::parse(&bytes, index).ok()?;
+            Some((Arc::new(bytes), index))
+        };
+        let pick = |wanted: &[&str], monospace: bool| {
+            if let Some(path) = named(wanted) {
+                let face = read_faces(path)
+                    .into_iter()
+                    .find(|face| face.weight == 400 && !face.italic);
+                if let Some(found) = load(path, face.map_or(0, |face| face.index)) {
+                    return Some(found);
+                }
+            }
+            // None of the usual files: any regular Latin face will do.
+            files
+                .iter()
+                .flat_map(|path| read_faces(path))
+                .filter(|face| face.weight == 400 && !face.italic)
+                // OS/2 range bit 0 is Basic Latin.
+                .filter(|face| face.monospace == monospace && face.ranges & 1 != 0)
+                .find_map(|face| load(&face.path, face.index))
+        };
+        SystemFaces {
+            sans: pick(SYSTEM_SANS, false),
+            mono: pick(SYSTEM_MONO, true),
+        }
+    })
+}
+
 /// The font definitions egui uses: the bundled fonts with `ui_font` first
 /// for proportional text, and every face a studio has used so far.
 #[must_use]
 pub fn definitions(ui_font: &str) -> FontDefinitions {
     let mut library = library();
-    ui_font.clone_into(&mut library.ui_font);
+    let name = canonical(ui_font);
+    name.clone_into(&mut library.ui_font);
+    library.ui_face = None;
+    if !name.is_empty() && name != SANS && name != MONO {
+        library.scan_now();
+        let face = library
+            .families
+            .iter()
+            .find(|family| family.name.eq_ignore_ascii_case(name))
+            .and_then(|family| family.face(false, false))
+            .cloned();
+        if let Some(face) = face
+            && let Some(bytes) = library.file(&face.path)
+            // egui stops the program on a font it cannot parse.
+            && ttf_parser::Face::parse(&bytes, face.index).is_ok()
+        {
+            library.ui_face = Some((bytes, face.index));
+        }
+    }
     definitions_of(&library)
 }
 
 fn definitions_of(library: &Library) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    if library.ui_font == "Hack"
-        && let Some(proportional) = fonts.families.get_mut(&FontFamily::Proportional)
-    {
-        proportional.retain(|name| name != "Hack");
-        proportional.insert(0, "Hack".to_owned());
+    // Only the operating system's fonts: egui bundles none here. Each
+    // family falls back on the other for what it lacks.
+    let system = system_faces();
+    for (key, face) in [("system:sans", &system.sans), ("system:mono", &system.mono)] {
+        let Some((bytes, index)) = face else { continue };
+        let mut data = FontData::from_owned(bytes.as_ref().clone());
+        data.index = *index;
+        fonts.font_data.insert(key.to_owned(), Arc::new(data));
     }
-    // The faces for other scripts come last, after the bundled ones, for
+    let mut order = ["system:sans", "system:mono"];
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        if family == FontFamily::Monospace || library.ui_font == MONO {
+            order = ["system:mono", "system:sans"];
+        }
+        let chain: Vec<String> = order
+            .iter()
+            .filter(|key| fonts.font_data.contains_key(**key))
+            .map(|key| (*key).to_owned())
+            .collect();
+        fonts.families.insert(family, chain);
+    }
+    // The family picked in Settings goes before the system's own.
+    if let Some((bytes, index)) = &library.ui_face
+        && let Some(chain) = fonts.families.get_mut(&FontFamily::Proportional)
+    {
+        let mut data = FontData::from_owned(bytes.as_ref().clone());
+        data.index = *index;
+        fonts.font_data.insert("system:ui".to_owned(), Arc::new(data));
+        chain.insert(0, "system:ui".to_owned());
+    }
+    // The faces for other scripts come last, after the system ones, for
     // every family.
     for (key, bytes, index) in &library.scripts {
         let mut data = FontData::from_owned(bytes.as_ref().clone());
@@ -507,19 +654,15 @@ pub fn list_ui(ui: &mut egui::Ui, selected: &str, filter: &str) -> Option<String
 
 // ----- Other scripts -----------------------------------------------------------
 
-/// `true` if one of the bundled fonts draws `ch`.
-fn bundled_has(ch: char) -> bool {
-    static BUNDLED: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
-    let fonts = BUNDLED.get_or_init(|| {
-        FontDefinitions::default()
-            .font_data
-            .values()
-            .map(|data| (*data.font).as_ref().to_vec())
-            .collect()
-    });
-    fonts.iter().any(|bytes| {
-        ttf_parser::Face::parse(bytes, 0).is_ok_and(|face| face.glyph_index(ch).is_some())
-    })
+/// `true` if one of the system interface fonts draws `ch`.
+fn system_has(ch: char) -> bool {
+    let system = system_faces();
+    [&system.sans, &system.mono]
+        .into_iter()
+        .flatten()
+        .any(|(bytes, index)| {
+            ttf_parser::Face::parse(bytes, *index).is_ok_and(|face| face.glyph_index(ch).is_some())
+        })
 }
 
 /// Makes sure the interface's fonts draw every character of `text` (the
@@ -540,7 +683,7 @@ pub fn cover(ctx: &egui::Context, text: &str) {
         .collect();
     missing.sort_unstable();
     missing.dedup();
-    missing.retain(|&ch| !bundled_has(ch));
+    missing.retain(|&ch| !system_has(ch));
     let mut library = library();
     library.covered = (text.to_owned(), ready);
     // What the faces already chosen draw.
@@ -609,23 +752,7 @@ pub fn cover(ctx: &egui::Context, text: &str) {
 /// name. Unreadable files are skipped.
 #[must_use]
 pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<FontFamilyInfo> {
-    let mut files = Vec::new();
-    let mut pending: Vec<(PathBuf, usize)> = dirs.iter().map(|dir| (dir.clone(), 0)).collect();
-    while let Some((dir, depth)) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if depth < 3 {
-                    pending.push((path, depth + 1));
-                }
-            } else if is_font_file(&path) {
-                files.push(path);
-            }
-        }
-    }
+    let files = font_files(dirs);
     let mut by_name: HashMap<String, FontFamilyInfo> = HashMap::new();
     for path in files {
         for face in read_faces(&path) {
@@ -653,6 +780,28 @@ pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<FontFamilyInfo> {
     }
     families.sort_by_key(|family| family.name.to_lowercase());
     families
+}
+
+/// The font files under `dirs`, three folders down at most.
+fn font_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending: Vec<(PathBuf, usize)> = dirs.iter().map(|dir| (dir.clone(), 0)).collect();
+    while let Some((dir, depth)) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if depth < 3 {
+                    pending.push((path, depth + 1));
+                }
+            } else if is_font_file(&path) {
+                files.push(path);
+            }
+        }
+    }
+    files
 }
 
 fn is_font_file(path: &Path) -> bool {
@@ -778,35 +927,6 @@ fn read_face(file: &mut File, path: &Path, index: u32, offset: u64) -> Option<Fo
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_bundled_fonts_are_read_like_installed_ones() {
-        // Write the bundled fonts out as files and scan them.
-        let dir = std::env::temp_dir().join(format!("sue-fonts-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let definitions = FontDefinitions::default();
-        for name in ["Ubuntu-Light", "Hack"] {
-            let data = &definitions.font_data[name];
-            std::fs::write(dir.join(format!("{name}.ttf")), (*data.font).as_ref()).unwrap();
-        }
-        std::fs::write(dir.join("notes.txt"), "not a font").unwrap();
-        let families = scan_dirs(std::slice::from_ref(&dir));
-        let names: Vec<&str> = families.iter().map(|family| family.name.as_str()).collect();
-        assert!(names.contains(&"Hack"), "{names:?}");
-        assert!(
-            names.iter().any(|name| name.starts_with("Ubuntu")),
-            "{names:?}"
-        );
-        let hack = families
-            .iter()
-            .find(|family| family.name == "Hack")
-            .unwrap();
-        assert!(hack.monospace());
-        let face = hack.face(true, false).unwrap();
-        assert!(!face.italic);
-        assert!(!hack.has(true, true));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn the_bundled_families_always_resolve() {

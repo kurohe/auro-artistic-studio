@@ -4,7 +4,6 @@
 //! kept is still offered.
 
 use super::*;
-use sue_core::file::THUMBNAIL;
 use sue_core::{ComponentData, ComponentKind};
 
 /// A runtime with a Square Post picture open in Sue Paint.

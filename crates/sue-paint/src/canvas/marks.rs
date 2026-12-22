@@ -75,11 +75,6 @@ pub(crate) fn ring_small(theme: &Theme) -> f32 {
     theme.space(Space::S2) + theme.space(Space::S1) / 2.0
 }
 
-/// The side of a vector line's control point.
-pub(crate) fn control_point(theme: &Theme) -> f32 {
-    theme.space(Space::S3) + theme.space(Space::S1) / 2.0
-}
-
 /// The side of a square mark (the eye level's handle).
 pub(crate) fn square(theme: &Theme) -> f32 {
     theme.space(Space::S4)

@@ -450,33 +450,6 @@ impl SuePaint {
         }
     }
 
-    /// Keeps a stroke just drawn in the Auto Action being recorded: the
-    /// sub tool it was drawn with and its points (`x`, `y` in picture
-    /// pixels and the pen's pressure), at most a few hundred of them.
-    pub(crate) fn record_stroke(&mut self, points: &[[f32; 3]]) {
-        if self.auto.recording.is_none() || points.len() < 2 {
-            return;
-        }
-        let sub = self.toolbox.current();
-        let tool = crate::commands::subtool::command_name(sub.tool, &sub.name);
-        let every = points.len().div_ceil(400).max(1);
-        let mut kept: Vec<String> = points
-            .iter()
-            .step_by(every)
-            .map(|[x, y, pressure]| format!("{x:.1},{y:.1},{pressure:.2}"))
-            .collect();
-        if let Some([x, y, pressure]) = points.last()
-            && !(points.len() - 1).is_multiple_of(every)
-        {
-            kept.push(format!("{x:.1},{y:.1},{pressure:.2}"));
-        }
-        self.record_auto(&format!(
-            "{}{tool} {}",
-            crate::commands::STROKE_PREFIX,
-            kept.join(" ")
-        ));
-    }
-
     /// A recorded stroke (`arg`: the sub tool command, then the points)
     /// drawn again with that sub tool on the current layer, one undo
     /// step. The sub tool picked before stays picked afterwards.

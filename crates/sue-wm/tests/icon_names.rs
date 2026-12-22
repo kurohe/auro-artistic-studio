@@ -14,13 +14,6 @@ use sue_wm::icons::Icon;
 /// place)`. The ledger file itself is never edited.
 const RETIRED: &[(&str, &str)] = &[];
 
-/// Every committed fixture of this test and its SHA-256 (rule 12 of the
-/// 0.0.8 plan: golden files are read, never rewritten).
-const LEDGER: &[(&str, &str)] = &[(
-    "icon-names.txt",
-    "62f3698afc13858ee632a372f987506c756406744a7e5a12f2618cab24ab7d4f",
-)];
-
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
 }

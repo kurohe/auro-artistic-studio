@@ -119,6 +119,11 @@ pub fn shell_declarations() -> Vec<RiceDeclaration> {
             "Folder for exported and batch converted files (empty saves next to the source)",
         ),
         declare(
+            "io.save_dir",
+            text(""),
+            "Folder for save files (empty: Sue's own folder)",
+        ),
+        declare(
             "audio.output_device",
             text(""),
             "Output device (empty for the system default)",
@@ -551,6 +556,12 @@ impl Engine {
                     // Kept by Sue itself; emptied, every dialog opens in
                     // the middle again.
                     group(tr!("dialog-places"), params(&["display.dialog_places"])).advanced(),
+                    // The Hub's arrangement, also kept by Sue itself.
+                    group(
+                        tr!("interface"),
+                        params(&["display.hub_layout", "display.hub_order"]),
+                    )
+                    .advanced(),
                     group(
                         tr!("performance"),
                         vec![
@@ -603,6 +614,7 @@ impl Engine {
                         tr!("saving-and-export"),
                         params(&[
                             "io.convert_dir",
+                            "io.save_dir",
                             "io.jpeg_quality",
                             "io.jxl_effort",
                             "io.jpeg_lossless_transcode",
@@ -678,6 +690,29 @@ impl Engine {
                 );
             }
         }
+        // The interface font: the system's, its monospace, or any installed
+        // family. A name saved for either default stays that entry's value,
+        // so the list shows it under the entry's label.
+        let font = rice.get_str("typography.ui_font").unwrap_or("");
+        let saved = sue_wm::fonts::canonical(font);
+        let sans = if saved == sue_wm::fonts::SANS { font } else { "" };
+        let mono = if saved == sue_wm::fonts::MONO {
+            font
+        } else {
+            sue_wm::fonts::MONO
+        };
+        let mut fonts = vec![
+            Choice::new(sans, tr!("system-default")),
+            Choice::new(mono, sue_wm::fonts::MONO),
+        ];
+        fonts.extend(
+            sue_wm::fonts::installed_families()
+                .into_iter()
+                .map(|name| Choice::new(name.clone(), name)),
+        );
+        catalog
+            .choices
+            .insert("typography.ui_font".to_owned(), fonts);
         let mut devices = vec![Choice::new("", tr!("system-default"))];
         devices.extend(
             self.options

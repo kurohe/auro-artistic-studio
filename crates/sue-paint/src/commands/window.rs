@@ -1008,7 +1008,7 @@ mod tests {
     }
 
     /// Every palette command of the Window menu.
-    const PALETTE_COMMANDS: [&str; 24] = [
+    const PALETTE_COMMANDS: [&str; 22] = [
         "window.command_bar",
         "window.quick_access",
         "window.tool",

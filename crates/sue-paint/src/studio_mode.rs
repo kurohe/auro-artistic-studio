@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn latched_keys_count_as_held_until_let_go() {
-        let mut touch = Touch {
+        let touch = Touch {
             ctrl: true,
             shift: true,
             space: true,

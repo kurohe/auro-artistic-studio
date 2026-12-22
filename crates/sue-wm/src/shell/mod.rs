@@ -82,6 +82,22 @@ pub fn profile_label(profile: HardwareProfile) -> String {
     sue_lang::text_or("rice", &key, &english)
 }
 
+/// Shown until a language file is imported. `true` when the box is
+/// clicked. The words are fixed here, as there are none to read.
+fn language_prompt(ui: &mut Ui, error: Option<&str>) -> bool {
+    let mut browse = false;
+    ui.vertical_centered(|ui| {
+        ui.add_space(64.0);
+        let import_box = egui::Button::new("Drop a language .ftl file here, or click to choose it")
+            .min_size(egui::vec2(160.0, 160.0));
+        browse = ui.add(import_box).clicked();
+        if let Some(error) = error {
+            ui.label(error);
+        }
+    });
+    browse
+}
+
 /// The studio or tool pinned in `rice`, if it is installed.
 #[must_use]
 pub fn pinned(rice: &RiceSchema, applets: &Applets) -> Option<AppletId> {
@@ -203,6 +219,8 @@ pub struct Shell {
     window_rect: Rect,
     /// Where the last frame drew the Hub's boxes and their pins.
     hub_boxes: Vec<(AppletId, Rect, Rect)>,
+    /// Why the last translation file was not imported.
+    language_error: Option<String>,
     /// The window's title as last sent.
     window_title: String,
     /// Sue draws the main window's frame itself (see
@@ -305,6 +323,7 @@ impl Shell {
             sue_button: Rect::NOTHING,
             window_rect: Rect::NOTHING,
             hub_boxes: Vec::new(),
+            language_error: None,
             window_title: "Sue".to_owned(),
             own_frame: false,
             quitting: None,
@@ -935,6 +954,10 @@ impl Shell {
                     applet.picked(&pick, &path, &mut cx);
                 }
             }
+            ShellRequest::Picked { pick, path } if pick.purpose == "language" => {
+                self.language_error = sue_lang::import_file(&path).err();
+                self.touch();
+            }
             ShellRequest::Picked { pick, path } => {
                 let Some(requester) = pick.requester.clone() else {
                     return Some(ShellRequest::Picked { pick, path });
@@ -991,6 +1014,44 @@ impl Shell {
     pub fn ui(&mut self, root: &mut Ui, io: &mut ShellIo<'_>, now: Instant) {
         let _language = sue_lang::scope(&crate::sue_language(&io.world.rice));
         let ctx = root.ctx().clone();
+        // Dropped `.ftl` files are translations: imported here, so they are
+        // not opened as work below.
+        let translations: Vec<std::path::PathBuf> = ctx.input_mut(|input| {
+            let mut found = Vec::new();
+            input.raw.dropped_files.retain(|file| {
+                let path = file.path();
+                let ftl = path.extension().is_some_and(|ext| ext == "ftl");
+                if ftl {
+                    found.push(path.to_path_buf());
+                }
+                !ftl
+            });
+            found
+        });
+        if let Some(path) = translations.first() {
+            self.language_error = sue_lang::import_file(path).err();
+        }
+        // Before the language prompt: it needs the fonts too.
+        if self.applied_theme.as_ref() != Some(&self.theme) {
+            self.theme
+                .apply(&ctx, self.config.caret_blink, self.applied_theme.as_ref());
+            ctx.options_mut(|options| {
+                options.input_options.line_scroll_speed = self.config.wheel_line_px;
+                // The interface scale is the rice's alone: egui's own
+                // Ctrl+Minus and Ctrl+0 would change it behind Settings'
+                // back (and take keys the studios use).
+                options.zoom_with_keyboard = false;
+            });
+            self.applied_theme = Some(self.theme.clone());
+        }
+        if !sue_lang::any_imported() {
+            if language_prompt(root, self.language_error.as_deref()) {
+                let mut pick = crate::applet::FilePick::open(None, "language", "Import a language file");
+                pick.extensions = vec!["ftl".to_owned()];
+                io.requests.push(ShellRequest::PickFile(pick));
+            }
+            return;
+        }
         crate::widgets::set_touch(&ctx, self.form_factor() != FormFactor::Desktop);
         crate::widgets::set_own_frames(&ctx, self.own_frame);
         // The window's title: `Sue`, or what the open studio has open.
@@ -1019,18 +1080,6 @@ impl Shell {
         self.last_frame = Some(now);
         let motion_dt = dt * self.config.animation_speed.max(0.01);
 
-        if self.applied_theme.as_ref() != Some(&self.theme) {
-            self.theme
-                .apply(&ctx, self.config.caret_blink, self.applied_theme.as_ref());
-            ctx.options_mut(|options| {
-                options.input_options.line_scroll_speed = self.config.wheel_line_px;
-                // The interface scale is the rice's alone: egui's own
-                // Ctrl+Minus and Ctrl+0 would change it behind Settings'
-                // back (and take keys the studios use).
-                options.zoom_with_keyboard = false;
-            });
-            self.applied_theme = Some(self.theme.clone());
-        }
         self.apply_scale(&ctx);
         // Where the dialogs were put, kept in the rice between runs.
         dialog_places::load(

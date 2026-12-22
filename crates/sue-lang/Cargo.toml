@@ -7,7 +7,6 @@ rust-version.workspace = true
 publish.workspace = true
 repository.workspace = true
 license-file.workspace = true
-build = "build.rs"
 
 [dependencies]
 fluent-bundle.workspace = true

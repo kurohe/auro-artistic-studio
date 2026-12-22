@@ -117,7 +117,7 @@ fn lang_check(tags: &[String]) -> ExitCode {
             }
             None => {
                 eprintln!(
-                    "sue: there is no language {tag}; add crates/sue-lang/locales/{tag}/ (see CONTRIBUTING.md)"
+                    "sue: there is no language {tag}; add sue-lang-files/{tag}/ (see CONTRIBUTING.md)"
                 );
                 sound = false;
             }

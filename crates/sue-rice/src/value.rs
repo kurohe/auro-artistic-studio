@@ -308,7 +308,6 @@ impl fmt::Display for RiceValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_platform::NamedKey;
 
     #[test]
     fn parses_hex_colors() {

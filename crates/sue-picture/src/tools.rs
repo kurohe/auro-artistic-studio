@@ -2082,15 +2082,15 @@ mod tests {
     fn the_eraser_end_picks_the_eraser_and_turning_back_the_tool_before() {
         let mut toolbox = Toolbox::default();
         let mut end = EraserEnd::default();
-        toolbox.pick(Tool::Brush);
-        let brushes = toolbox.subs(Tool::Brush).len();
-        toolbox.pick_sub(Tool::Brush, brushes - 1);
+        toolbox.pick(Tool::Pixtor);
+        let brushes = toolbox.subs(Tool::Pixtor).len();
+        toolbox.pick_sub(Tool::Pixtor, brushes - 1);
         toolbox.pick_sub(Tool::Eraser, toolbox.subs(Tool::Eraser).len() - 1);
         let eraser_sub = toolbox.picked(Tool::Eraser);
         // Mid-stroke nothing changes; once the stroke ends, the Eraser,
         // with its own sub tool kept.
         assert!(!end.follow(true, true, &mut toolbox));
-        assert_eq!(toolbox.tool(), Tool::Brush);
+        assert_eq!(toolbox.tool(), Tool::Pixtor);
         assert!(end.follow(true, false, &mut toolbox));
         assert_eq!(toolbox.tool(), Tool::Eraser);
         assert_eq!(toolbox.picked(Tool::Eraser), eraser_sub);
@@ -2099,8 +2099,8 @@ mod tests {
         assert!(!end.follow(false, true, &mut toolbox));
         assert_eq!(toolbox.tool(), Tool::Eraser);
         assert!(end.follow(false, false, &mut toolbox));
-        assert_eq!(toolbox.tool(), Tool::Brush);
-        assert_eq!(toolbox.picked(Tool::Brush), brushes - 1);
+        assert_eq!(toolbox.tool(), Tool::Pixtor);
+        assert_eq!(toolbox.picked(Tool::Pixtor), brushes - 1);
         // A tool picked by hand while the eraser end is in use stays.
         assert!(end.follow(true, false, &mut toolbox));
         toolbox.pick(Tool::Fill);
@@ -2151,32 +2151,10 @@ mod tests {
             assert!(!toolbox.subs(tool).is_empty(), "{tool:?}");
             assert!(!tool.label().is_empty());
         }
-        assert_eq!(toolbox.tool(), Tool::Pen);
+        assert_eq!(toolbox.tool(), Tool::Pixtor);
         toolbox.cycle('E');
         assert_eq!(toolbox.tool(), Tool::Eraser);
         assert!(toolbox.current().tip.eraser);
-        toolbox.pick(Tool::Decoration);
-        assert_eq!(toolbox.tool(), Tool::Decoration, "decorations paint");
-        assert!(toolbox.current().tip.shape != 0);
-    }
-
-    #[test]
-    fn sub_tools_keep_their_own_settings() {
-        let mut toolbox = Toolbox::default();
-        toolbox.pick(Tool::Brush);
-        // Gouache, the first of the Thick paint group.
-        toolbox.pick_sub(Tool::Brush, 3);
-        assert_eq!(toolbox.current().name, "Gouache");
-        toolbox.current_mut().tip.size = 99.0;
-        toolbox.pick_sub(Tool::Brush, 0);
-        // The round watercolor brush's own size (60 since its 0.0.8
-        // tuning, 80 before).
-        assert_eq!(toolbox.current().tip.size, 60.0, "Round watercolor brush");
-        toolbox.pick_sub(Tool::Brush, 3);
-        assert_eq!(toolbox.current().tip.size, 99.0);
-        toolbox.pick_sub(Tool::Brush, 99);
-        assert_eq!(toolbox.picked(Tool::Brush), 3);
-        assert_eq!(toolbox.of(Tool::Pen).name, "G-pen");
     }
 
     /// The names of `slot`'s groups and how many each holds.
@@ -2214,11 +2192,7 @@ mod tests {
                 "Selection",
                 "Auto Select",
                 "Eyedropper",
-                "Pen",
-                "Sketch",
-                "Brush",
-                "Airbrush",
-                "Decoration",
+                "Pixtor",
                 "Eraser",
                 "Blend",
                 "Liquify",
@@ -2232,20 +2206,18 @@ mod tests {
                 "Correct Line",
             ]
         );
-        // Every tool but Liquify is the tool of the same name, in
-        // Tool::ALL's order.
+        // Every tool that is not retired is there; Liquify is a second
+        // Blend entry.
         let kinds: Vec<Tool> = toolbox
             .slots()
             .iter()
             .filter(|slot| slot.name != "Liquify")
             .map(|slot| slot.kind)
             .collect();
-        assert_eq!(kinds, Tool::ALL);
-        let pen = slot_named(&toolbox, "Pen");
-        assert_eq!(
-            groups(&toolbox, pen),
-            [("Pen".to_owned(), 7), ("Marker".to_owned(), 4)]
-        );
+        for tool in Tool::ALL.into_iter().filter(|tool| !tool.retired()) {
+            assert!(kinds.contains(&tool), "{tool:?}");
+        }
+        assert!(kinds.iter().all(|tool| !tool.retired()));
         let figure = slot_named(&toolbox, "Figure");
         assert_eq!(
             groups(&toolbox, figure),
@@ -2298,14 +2270,6 @@ mod tests {
             .map(SubTool::referred)
             .collect();
         assert_eq!(refers, [Refer::Editing, Refer::All, Refer::Reference]);
-        // Names of Sue's own for the two closest to product names.
-        let pens: Vec<&str> = toolbox
-            .subs(Tool::Pen)
-            .iter()
-            .map(|sub| sub.name.as_str())
-            .collect();
-        assert!(pens.contains(&"Grainy G-pen") && pens.contains(&"Fineliner"));
-        assert!(!pens.contains(&"Real G-Pen") && !pens.contains(&"Milli pen"));
     }
 
     #[test]

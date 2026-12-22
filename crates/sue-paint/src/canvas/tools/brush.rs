@@ -5,11 +5,10 @@
 //! correction and flick; the eraser on a vector layer takes lines away
 //! instead (`canvas/lines.rs`).
 
-use egui::Rect;
 use sue_wm::AppletContext;
 
 use super::Press;
-use crate::studio::{Gesture, SuePaint};
+use crate::studio::SuePaint;
 use crate::tools::{SubTool, Tool};
 
 impl SuePaint {
@@ -78,19 +77,5 @@ impl SuePaint {
             return;
         }
         self.engine_press(pos, &sub, modifiers, viewport, size, cx);
-    }
-
-    /// Smart Shape: while a stroke's pen rests in one place long enough,
-    /// the stroke becomes the clean shape it was meant to be.
-    pub(in crate::canvas) fn smart_shape(
-        &mut self,
-        ctx: &egui::Context,
-        _viewport: Rect,
-        _size: [u32; 2],
-        cx: &mut AppletContext<'_>,
-    ) {
-        if matches!(self.gesture, Some(Gesture::Engine(_))) {
-            self.engine_smart(ctx, cx);
-        }
     }
 }

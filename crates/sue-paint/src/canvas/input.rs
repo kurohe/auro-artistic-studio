@@ -11,44 +11,6 @@ use crate::modifier_keys::{Input, Keys};
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::Tool;
 
-/// A pen's lean on screen at `at` as a lean in the picture
-/// (a sample's tilt): as long, pointing where that way on
-/// screen goes in the picture (`to_picture`), so a turned or mirrored view
-/// turns and mirrors it too. Upright (or unknown), none.
-pub(super) fn lean_in_picture(
-    lean: Option<[f32; 2]>,
-    at: Pos2,
-    to_picture: impl Fn(Pos2) -> Pos2,
-) -> [f32; 2] {
-    let Some([x, y]) = lean else {
-        return [0.0, 0.0];
-    };
-    let length = x.hypot(y).min(1.0);
-    if length <= 1e-6 {
-        return [0.0, 0.0];
-    }
-    // A step of a hundred points that way, in the picture.
-    let way = to_picture(at + egui::vec2(x, y) * (100.0 / length)) - to_picture(at);
-    let reach = way.length();
-    if !reach.is_finite() || reach <= 1e-6 {
-        return [0.0, 0.0];
-    }
-    [way.x / reach * length, way.y / reach * length]
-}
-
-/// A pen's twist on screen at `at` (degrees clockwise) as a twist in the
-/// picture: the way it points on screen, followed into the picture
-/// (`to_picture`), so a turned view turns it and a mirrored view mirrors
-/// it, as [`lean_in_picture`] does the lean. 0 to 360.
-pub(super) fn twist_in_picture(twist: f32, at: Pos2, to_picture: impl Fn(Pos2) -> Pos2) -> f32 {
-    let (sin, cos) = twist.to_radians().sin_cos();
-    let way = to_picture(at + egui::vec2(cos, sin) * 100.0) - to_picture(at);
-    if !way.x.is_finite() || !way.y.is_finite() || way.length() <= 1e-6 {
-        return twist.rem_euclid(360.0);
-    }
-    way.y.atan2(way.x).to_degrees().rem_euclid(360.0)
-}
-
 /// The angle of a screen vector, in degrees.
 pub(super) fn angle(v: egui::Vec2) -> f32 {
     v.y.atan2(v.x).to_degrees()
@@ -98,9 +60,6 @@ impl SuePaint {
                     // first finger began drawing is taken back as if never
                     // drawn (nothing to undo, so no undo can take anything
                     // else).
-                    if matches!(self.gesture, Some(Gesture::Engine(_))) {
-                        self.engine_abandon(cx);
-                    }
                     // Tone dots or the grid held: back where they were.
                     self.nudge_abandon(cx);
                     self.gesture = None;
@@ -141,22 +100,6 @@ impl SuePaint {
                 }
             }
         }
-    }
-
-    /// How hard the pen presses now, through the pen pressure curve: its
-    /// latest packet in the stream, else the window's touch (its force),
-    /// else evenly (a mouse). For tools that read the pen as it moves
-    /// (Correct Line's redraw), not for brush strokes, which take every
-    /// packet as it came.
-    pub(super) fn pressing_now(&self) -> f32 {
-        self.pen_stream
-            .iter()
-            .rev()
-            .filter(|sample| sample.source.is_pen())
-            .find_map(|sample| sample.pressure)
-            .map(|raw| self.pen_curve.eval(raw.clamp(0.0, 1.0)))
-            .or(self.pressure)
-            .unwrap_or(1.0)
     }
 
     pub(super) fn canvas_input(
@@ -324,12 +267,8 @@ impl SuePaint {
                     ..
                 } => {
                     let _ = button;
-                    if matches!(self.gesture, Some(Gesture::Engine(_))) {
-                        // A brush stroke ends where the pen last was; the
-                        // release is not a point of it.
-                        self.engine_release(pos, viewport, size, cx);
-                    } else if self.gesture.is_some() {
-                        // Every other gesture ends where it was let go.
+                    if self.gesture.is_some() {
+                        // A gesture ends where it was let go.
                         latest_3d = None;
                         self.drag(pos, viewport, size, cx);
                         self.release(viewport, size, cx);
@@ -404,7 +343,6 @@ impl SuePaint {
         if let Some(doc) = self.docs.get(self.active) {
             self.on_screen = on_screen(&doc.view, viewport, size, ctx.pixels_per_point());
         }
-        self.smart_shape(&ctx, viewport, size, cx);
         let visible = self.on_screen.0;
         // The new engine's stroke: this frame's samples to its worker, and
         // what it laid since the last frame.

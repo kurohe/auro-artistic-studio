@@ -157,26 +157,9 @@ impl Doc {
     }
 }
 
-/// A stroke Smart Shape corrected while the pen is still down: the shape it
-/// became, and what a drag does to it.
-#[derive(Clone, Debug)]
-pub(crate) struct Shaping {
-    /// The shape as corrected, in layer pixels.
-    pub(crate) path: Vec<[f32; 2]>,
-    /// What a drag turns and scales it about (`smart::pivot`).
-    pub(crate) pivot: [f32; 2],
-    /// The point of the shape the pen was at when it became one, which a
-    /// drag carries to wherever the pen goes.
-    pub(crate) reference: [f32; 2],
-    /// Where the pen was at the last redraw, so a still pen redraws nothing.
-    pub(crate) at: [f32; 2],
-}
-
 /// What a press on the canvas started.
 #[derive(Debug)]
 pub(crate) enum Gesture {
-    /// A brush stroke, on the brush engine (`canvas/engine.rs`).
-    Engine(Box<crate::canvas::engine::EngineStroke>),
     /// A stroke of the Pixtor tool, on `sue-draw` (`canvas/draw.rs`).
     Draw(Box<crate::canvas::draw::DrawStroke>),
     /// Drawing a ruler with the Ruler Pen (picture pixels).
@@ -666,10 +649,6 @@ pub struct SuePaint {
     /// Edit Layers with Active Keyframes: a layer whose keyframes are on
     /// takes strokes, drawn where they show.
     pub(crate) edit_keyed: bool,
-    /// What each canvas point sees on the layer a stroke is drawn on,
-    /// when keyframes or a keyed folder move it at the frame shown: the
-    /// stroke lands where the layer shows.
-    pub(crate) stroke_warp: Option<[f32; 6]>,
     /// The Material palette: the kind it shows (0 all, then by the kinds
     /// registered) and the material picked, by name.
     pub(crate) material_kind: u8,
@@ -804,9 +783,6 @@ pub struct SuePaint {
     /// Each layout style left this run and its palettes as they were, so
     /// switching styles and back loses nothing even without a data folder.
     pub(crate) kept_styles: Vec<(&'static str, Vec<String>)>,
-    /// The pen's samples since its latest touch down, for a stroke of the
-    /// new brush engine (see `canvas/engine.rs`).
-    pub(crate) pen_stream: Vec<sue_platform::stylus::PenSample>,
     /// A Figure line under way between clicks: a Curve to bend, a
     /// Bezier Curve's handles (see `canvas/shape.rs`).
     pub(crate) figure_draft: crate::canvas::FigureDraft,
@@ -833,19 +809,6 @@ pub struct SuePaint {
     /// The canvas chrome between frames: canvases in windows of their
     /// own, pictures dropped on the canvas, the tab menu.
     pub(crate) chrome: crate::canvas::Chrome,
-    /// The Object tool's Mode on picked vector lines: Free transform
-    /// moves the box's corners one by one; off, the handles scale it.
-    pub(crate) line_free: bool,
-    /// Adjust line thickness when scaling picked vector lines.
-    pub(crate) line_thicken: bool,
-    /// Lines drawn or laid on a vector layer join their ends to the ends
-    /// of lines near them (Vector magnet).
-    pub(crate) vector_magnet: bool,
-    /// The hex codes typed for the picked lines' main and sub color.
-    pub(crate) line_hex: [String; 2],
-    /// Fill, when it looks at vector layers, stops at their lines'
-    /// middles instead of their edges (Fill up to vector path).
-    pub(crate) fill_vector_path: bool,
     /// The Page Manager while it shows in the canvas area, filling it or
     /// docked beside the page (see `pages.rs`).
     pub(crate) page_view: Option<crate::pages::PageView>,
@@ -980,7 +943,6 @@ impl Default for SuePaint {
             camera_pending: None,
             camera_value: None,
             edit_keyed: false,
-            stroke_warp: None,
             view3d_before: None,
             pending_view3d: None,
             figure_joint: None,
@@ -1079,7 +1041,6 @@ impl Default for SuePaint {
             strip_as_tab: false,
             current_workspace: None,
             kept_styles: Vec::new(),
-            pen_stream: Vec::new(),
             figure_draft: crate::canvas::FigureDraft::default(),
             modifier_keys: None,
             held_tool: None,
@@ -1089,11 +1050,6 @@ impl Default for SuePaint {
             transform_prefs: crate::transform_ui::TransformPrefs::default(),
             light_centre: [0.0; 2],
             chrome: crate::canvas::Chrome::default(),
-            line_free: false,
-            line_thicken: true,
-            vector_magnet: false,
-            line_hex: [String::new(), String::new()],
-            fill_vector_path: false,
             page_view: None,
             comic_picked: None,
             tool_palettes: crate::panels::ToolPalettes::default(),
@@ -1118,11 +1074,6 @@ thread_local! {
     /// studio's frames).
     static LAST_STROKE: std::cell::RefCell<Option<StrokeSeen>> =
         const { std::cell::RefCell::new(None) };
-}
-
-/// Notes `seen` as the last brush stroke begun on this thread.
-pub(crate) fn saw_stroke(seen: StrokeSeen) {
-    LAST_STROKE.with(|last| *last.borrow_mut() = Some(seen));
 }
 
 /// The last brush stroke begun on this thread, as the brush engine took

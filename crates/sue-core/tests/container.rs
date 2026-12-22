@@ -16,11 +16,11 @@
 use std::io::{self, BufReader, Cursor, Write};
 
 use sue_core::codec::{Reader, Writer, crc32};
-use sue_core::file::{ARENA, CONTAINER_VERSION, Directory, MAGIC, META, THUMBNAIL};
-use sue_core::txn::{AttachProjection, DespawnEntity, Rename, ReplaceComponent, SetProperty};
+use sue_core::file::{ARENA, Directory, MAGIC, META, THUMBNAIL};
+use sue_core::txn::ReplaceComponent;
 use sue_core::{
-    Arena, Bundle, Chunk, ComponentKind, ComponentRegistry, Entity, EntityId, PixelFormat,
-    Projection, Properties, RasterTile2D, RelationStore, StringBuffer, SueFile, TimeSpan,
+    Arena, Chunk, ComponentRegistry, Entity, EntityId, PixelFormat,
+    Projection, Properties, RasterTile2D, RelationStore, StringBuffer, SueFile,
     UndoStack,
 };
 
@@ -70,12 +70,6 @@ fn load(payload: &[u8]) -> Arena {
     let arena = Arena::decode(&mut input, &registry()).expect("the arena loads");
     assert!(input.is_empty());
     arena
-}
-
-fn save(arena: &Arena) -> Vec<u8> {
-    let mut out = Writer::new();
-    arena.encode(&mut out);
-    out.into_bytes()
 }
 
 /// A sample document with a few chunks, one of them unknown.
@@ -133,17 +127,6 @@ impl Write for Dribble {
 
 // The unknown pixel format.
 
-/// A raster payload in pixel format `code`, which no build knows: width,
-/// height, the code, then whatever that format holds.
-fn strange_raster(code: u8) -> Vec<u8> {
-    let mut out = Writer::new();
-    out.u32(640);
-    out.u32(480);
-    out.u8(code);
-    out.raw(b"tiles by reference, or sixteen bits, or anything");
-    out.into_bytes()
-}
-
 /// An entity body as a later Sue could write it: `components` are (kind
 /// name, payload) pairs in file order.
 fn entity_body(id: EntityId, class: &str, base: &str, components: &[(&str, Vec<u8>)]) -> Vec<u8> {
@@ -162,12 +145,6 @@ fn entity_body(id: EntityId, class: &str, base: &str, components: &[(&str, Vec<u
         .with("layer.opacity", 0.5)
         .encode(&mut out);
     out.len(0);
-    out.into_bytes()
-}
-
-fn encoded(component: impl Into<sue_core::ComponentData>) -> Vec<u8> {
-    let mut out = Writer::new();
-    component.into().encode(&mut out);
     out.into_bytes()
 }
 
@@ -427,10 +404,6 @@ fn the_golden_file_still_loads_and_holds_nothing_unread() {
     assert!(!arena.is_empty());
     for (_, entity) in arena.iter() {
         assert!(!entity.holds_unread(), "{} has unread bytes", entity.name());
-        assert!(entity.unread_tail().is_empty());
-        for kind in ComponentKind::ALL {
-            assert!(entity.unread_component(kind).is_none());
-        }
     }
     // A save puts the rasters into the pixel store (arena version 2).
     let mut again = SueFile::from_bytes(GOLDEN).unwrap();

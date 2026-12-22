@@ -9,7 +9,7 @@ use sue_model::{Animation, Sequence};
 
 use super::editing::{self, Selection};
 use super::motion::{self, Ease};
-use super::setup::{self, OutputFrame, Overflow, Playback, Settings};
+use super::setup::{self, Settings};
 use super::*;
 use crate::composite::{RenderOptions, flatten_view};
 use crate::doc::{NewPicture, create};

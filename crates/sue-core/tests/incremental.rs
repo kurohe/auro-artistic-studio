@@ -330,10 +330,8 @@ fn benchmark_full_and_incremental_saves() {
     let started = Instant::now();
     file.set_arena(&arena);
     let one_tile = started.elapsed();
-    let stats = file.last_save();
     println!(
-        "| A4 350 dpi, 20 layers | {} KiB | full {full:?} | nothing changed {unchanged:?} | one tile {one_tile:?} ({} encoded) |",
-        size / 1024,
-        stats.encoded
+        "| A4 350 dpi, 20 layers | {} KiB | full {full:?} | nothing changed {unchanged:?} | one tile {one_tile:?} |",
+        size / 1024
     );
 }

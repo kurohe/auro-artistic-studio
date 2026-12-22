@@ -650,16 +650,6 @@ impl PropertySchema {
 mod tests {
     use super::*;
 
-    fn round_trip(value: &Value) -> Value {
-        let mut out = Writer::new();
-        value.encode(&mut out);
-        let bytes = out.into_bytes();
-        let mut input = Reader::new(&bytes);
-        let back = Value::decode(&mut input).unwrap();
-        assert!(input.is_empty());
-        back
-    }
-
     #[test]
     fn unknown_tags_are_kept_byte_for_byte() {
         let mut out = Writer::new();

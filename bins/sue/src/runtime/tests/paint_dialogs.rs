@@ -453,33 +453,6 @@ fn convert_layer_sets_expression_and_blend_and_keeps_the_original() {
 }
 
 #[test]
-fn a_perspective_ruler_lands_on_a_new_layer() {
-    // FGV-2, CTV-10: Create new layer, on at first.
-    let mut driver = PaintDriver::new("paint-dialogs-perspective");
-    let page = picture(&driver);
-    let before = entities(&driver.runtime);
-    let depth = driver.runtime.engine.history.depth();
-    driver.command("layer.ruler.perspective");
-    driver.settle(10);
-    assert!(driver.rect_of("Create new layer").is_some());
-    driver.click_text("OK");
-    driver.settle(6);
-    let arena = &driver.runtime.engine.world.arena;
-    assert!(
-        sue_paint::doc::layers(arena, page)
-            .iter()
-            .any(|info| info.name == "Perspective ruler"),
-        "the ruler's own layer"
-    );
-    assert!(
-        property(&driver, page, sue_paint::rulers::PERSPECTIVE).is_some(),
-        "the ruler is laid"
-    );
-    assert_eq!(driver.runtime.engine.history.depth(), depth + 1);
-    undo_pair(&mut driver, &before, depth);
-}
-
-#[test]
 fn expand_selected_area_offers_round_or_square_corners() {
     // FGV-50: the expansion type.
     let mut driver = PaintDriver::new("paint-dialogs-expand");

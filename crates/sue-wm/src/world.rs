@@ -96,7 +96,7 @@ pub type Batch = sue_core::txn::Batch<World>;
 mod tests {
     use super::*;
     use sue_core::txn::{InsertText, Rename};
-    use sue_core::{Chunk, StringBuffer, UndoStack};
+    use sue_core::{StringBuffer, UndoStack};
     use sue_rice::{RiceValue, SetRiceValue};
 
     #[test]

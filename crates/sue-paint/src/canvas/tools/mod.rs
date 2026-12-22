@@ -133,7 +133,6 @@ impl SuePaint {
         match self.gesture {
             None => {}
             Some(Gesture::Pick { mode }) => self.pick(pos, mode, viewport, size, cx),
-            Some(Gesture::Engine(_)) => self.engine_drag(pos, viewport, size),
             Some(Gesture::Draw(_)) => self.draw_drag(pos, viewport, size),
             Some(Gesture::Blend { .. }) => self.blend_drag(pos, viewport, size, cx),
             Some(Gesture::Pose { .. }) => self.pose_drag(pos, viewport, size, cx),
@@ -266,7 +265,6 @@ impl SuePaint {
             Gesture::Pan { .. }
             | Gesture::Rotate { .. }
             | Gesture::Pick { .. }
-            | Gesture::Engine(_)
             | Gesture::Pin { .. }
             | Gesture::Transform { .. }
             | Gesture::BrushSize { .. } => {}

@@ -222,29 +222,6 @@ fn layer_bytes(runtime: &Runtime) -> (Vec<u8>, u32) {
     (raster.bytes().unwrap().to_vec(), raster.width())
 }
 
-/// The leftmost column of pixels that differs between `before` and
-/// `after`, rows `width` pixels wide.
-fn leftmost_change(before: &[u8], after: &[u8], width: u32) -> Option<u32> {
-    before
-        .chunks(4)
-        .zip(after.chunks(4))
-        .enumerate()
-        .filter(|(_, (a, b))| a != b)
-        .map(|(index, _)| index as u32 % width)
-        .min()
-}
-
-/// A stroke by touch `id` from `from` to `to` on the desktop driver.
-fn stroke(paint: &mut PaintDriver, id: u64, force: Option<f32>, from: Pos2, to: Pos2) {
-    paint.step(touch_down(id, from, force));
-    for index in 1..=10 {
-        let at = from + (to - from) * (index as f32 / 10.0);
-        paint.step(touch_move(id, at, force));
-    }
-    paint.step(touch_up(id, to));
-    paint.settle(10);
-}
-
 // FG-36 (01:04:28): the finger button, fingers only gesture.
 
 /// The zoom the window title shows, such as `65.3%`.

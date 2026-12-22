@@ -1439,7 +1439,7 @@ mod tests {
         }
         assert!(
             wrong.is_empty(),
-            "crates/sue-lang/locales/en/rice.ftl lacks or differs from these settings; \
+            "sue-lang-files/en/rice.ftl lacks or differs from these settings; \
              the lines they need:\n\n{}\nThe whole file reads:\n{file}",
             wrong.join("")
         );
@@ -1549,7 +1549,7 @@ mod tests {
     /// namespace, text).
     fn translations() -> Vec<(String, String, String)> {
         let locales =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/sue-lang/locales");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sue-lang-files");
         let mut found = Vec::new();
         for language in std::fs::read_dir(&locales)
             .expect("the languages")

@@ -3,7 +3,7 @@
 //! opacity and color mode, and a layer dragged from the Layer palette to
 //! register it.
 
-use super::paint_anim::{arena_bytes, open_picture, press};
+use super::paint_anim::{open_picture, press};
 use super::*;
 
 /// The cel being drawn: the one the timeline shows on its folder's track

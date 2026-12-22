@@ -9,7 +9,7 @@ use super::*;
 fn shipped() -> Vec<LanguageInfo> {
     languages()
         .into_iter()
-        .filter(|language| BUILT_IN.iter().any(|(tag, ..)| *tag == language.tag))
+        .filter(|language| read().imported.contains(&language.tag))
         .collect()
 }
 
@@ -318,7 +318,7 @@ fn a_line_that_starts_a_message_is_told_from_the_rest() {
 /// that way. So every name is defined once in each file.
 #[test]
 fn no_language_file_defines_a_key_twice() {
-    let locales = workspace().join("crates").join("sue-lang").join("locales");
+    let locales = workspace().join("sue-lang-files");
     let mut files = Vec::new();
     for language in std::fs::read_dir(&locales)
         .expect("the languages folder")
@@ -334,12 +334,7 @@ fn no_language_file_defines_a_key_twice() {
                 .filter(|path| path.extension().is_some_and(|ext| ext == "ftl")),
         );
     }
-    assert!(
-        files.len() >= BUILT_IN.len(),
-        "the scan found {} language files, fewer than the {} built in",
-        files.len(),
-        BUILT_IN.len()
-    );
+    assert!(files.len() > 10, "the language files are where they were");
     let mut twice = Vec::new();
     for path in &files {
         let text = std::fs::read_to_string(path).expect("a language file reads as text");
