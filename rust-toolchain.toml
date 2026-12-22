@@ -1,7 +1,0 @@
-[toolchain]
-# The version the checks are known to pass with; CI installs the same.
-channel = "1.99.0"
-components = ["rustfmt", "clippy"]
-# The browser build (packaging/web).
-targets = ["wasm32-unknown-unknown"]
-profile = "minimal"
