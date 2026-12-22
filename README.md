@@ -4,6 +4,8 @@ This fork also deviates from the original project's intended purpose to better s
 
 You need to add glb/gltf 3d models manually, it is required that you download the human.glb (which I had released as CC0 separately from this software's Sayn license) from assets/human.glb and import it yourself, i had modelled it myself so i had made it so it is by far the best you could use. // TO-DO: make a proper README
 
+Use your preferred language by importing an .ftl file from https://github.com/kurohe/auropulsar/tree/languages
+
 # Auropulsar studio(sue fork - sayn license) WIP
 
 > 
