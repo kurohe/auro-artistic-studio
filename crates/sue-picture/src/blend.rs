@@ -1,8 +1,8 @@
 //! The Blend tool (Clip Studio Paint's J): brushes that rework the pixels
-//! already there instead of adding paint. Blur softens, Finger Tip drags
-//! color along the stroke, and Liquify moves the picture itself: Push
-//! carries it along, Expand swells it, Pinch draws it in, Twirl turns it
-//! either way, and Push left and Push right carry it sideways
+//! already there instead of adding paint. Finger Tip drags color along the
+//! stroke, and Liquify moves the picture itself: Push
+//! carries it along, Expand swells it, Pinch draws it in and Twirl turns it
+//! either way
 //! ([`LiquifyMode`]).
 //!
 //! Each dab reads a copy of the pixels it covers from before the dab, so a
@@ -11,8 +11,6 @@
 /// What a Blend dab does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlendKind {
-    /// Softens what is under the brush.
-    Blur,
     /// Drags color along the stroke (Finger Tip).
     Smudge,
     /// Moves the picture along the stroke (Liquify, Push).
@@ -26,33 +24,27 @@ pub enum BlendKind {
     Twirl,
     /// Turns it clockwise.
     TwirlBack,
-    /// Moves the picture to the left of the stroke's way (Liquify, Push
-    /// left).
-    PushLeft,
-    /// Moves it to the right (Liquify, Push right).
-    PushRight,
 }
 
 impl BlendKind {
-    /// The kind a Blend sub tool's mode names.
+    /// The dab a Blend sub tool's mode names; `None` for [`BLUR`], which is
+    /// not dabbed (Sue Paint strokes it with `sue-draw`).
     #[must_use]
-    pub const fn of_mode(mode: u8) -> Self {
-        match mode {
-            0 => Self::Blur,
+    pub const fn of_mode(mode: u8) -> Option<Self> {
+        Some(match mode {
+            BLUR => return None,
             1 => Self::Smudge,
             2 => Self::Push,
             3 => Self::Expand,
             4 => Self::Pinch,
             7 => Self::TwirlBack,
-            8 => Self::PushLeft,
-            9 => Self::PushRight,
             _ => Self::Twirl,
-        }
+        })
     }
 }
 
-/// The Liquify sub tool's modes (Clip Studio Paint's seven, in its
-/// order). A mode is the sub tool's `mode`, so [`BlendKind::of_mode`]
+/// The Liquify sub tool's modes (in Clip Studio
+/// Paint's order). A mode is the sub tool's `mode`, so [`BlendKind::of_mode`]
 /// reads it like any Blend sub tool's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LiquifyMode {
@@ -66,22 +58,16 @@ pub enum LiquifyMode {
     TwirlClockwise,
     /// Turns it counterclockwise.
     TwirlCounterclockwise,
-    /// Carries it to the left of the stroke's way.
-    PushLeft,
-    /// Carries it to the right.
-    PushRight,
 }
 
 impl LiquifyMode {
     /// Every mode, in Tool Property's order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 5] = [
         Self::Push,
         Self::Expand,
         Self::Pinch,
         Self::TwirlClockwise,
         Self::TwirlCounterclockwise,
-        Self::PushLeft,
-        Self::PushRight,
     ];
 
     /// The sub tool mode that means it. The first four are the modes the
@@ -95,8 +81,6 @@ impl LiquifyMode {
             Self::Pinch => 4,
             Self::TwirlClockwise => 7,
             Self::TwirlCounterclockwise => 5,
-            Self::PushLeft => 8,
-            Self::PushRight => 9,
         }
     }
 
@@ -115,8 +99,6 @@ impl LiquifyMode {
             Self::Pinch => "pinch",
             Self::TwirlClockwise => "twirl_clockwise",
             Self::TwirlCounterclockwise => "twirl_counterclockwise",
-            Self::PushLeft => "push_left",
-            Self::PushRight => "push_right",
         }
     }
 
@@ -129,8 +111,6 @@ impl LiquifyMode {
             Self::Pinch => tr!("liquify-pinch"),
             Self::TwirlClockwise => tr!("liquify-twirl-clockwise"),
             Self::TwirlCounterclockwise => tr!("liquify-twirl-counterclockwise"),
-            Self::PushLeft => tr!("liquify-push-left"),
-            Self::PushRight => tr!("liquify-push-right"),
         }
     }
 }
@@ -140,6 +120,9 @@ impl LiquifyMode {
 pub fn is_liquify(mode: u8) -> bool {
     LiquifyMode::of_mode(mode).is_some()
 }
+
+/// The Blend tool's Blur sub tool's mode.
+pub const BLUR: u8 = 0;
 
 /// The Blend tool's Copy stamp sub tool's mode.
 pub const COPY_STAMP: u8 = 6;
@@ -303,36 +286,6 @@ pub fn dab_hard(
             let at = ((y * width + x) * 4) as usize;
             let here = [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]];
             let new = match kind {
-                BlendKind::Blur => {
-                    // The average around, a little way out.
-                    let spread = (radius * 0.15).max(1.0);
-                    let mut sum = [0.0_f32; 4];
-                    for (ox, oy) in [
-                        (0.0, 0.0),
-                        (-spread, 0.0),
-                        (spread, 0.0),
-                        (0.0, -spread),
-                        (0.0, spread),
-                    ] {
-                        let sample = read(px + ox, py + oy);
-                        let a = f32::from(sample[3]) / 255.0;
-                        for channel in 0..3 {
-                            sum[channel] += f32::from(sample[channel]) * a;
-                        }
-                        sum[3] += a;
-                    }
-                    let soft = if sum[3] > 0.0 {
-                        [
-                            (sum[0] / sum[3]) as u8,
-                            (sum[1] / sum[3]) as u8,
-                            (sum[2] / sum[3]) as u8,
-                            (sum[3] / 5.0 * 255.0) as u8,
-                        ]
-                    } else {
-                        [0; 4]
-                    };
-                    mix(here, soft, weight)
-                }
                 BlendKind::Smudge => mix(here, read(px - motion[0], py - motion[1]), weight),
                 BlendKind::Push => read(px - motion[0] * weight, py - motion[1] * weight),
                 BlendKind::Expand | BlendKind::Pinch => {
@@ -342,17 +295,6 @@ pub fn dab_hard(
                         0.12
                     } * weight;
                     read(center[0] + dx * (1.0 + pull), center[1] + dy * (1.0 + pull))
-                }
-                BlendKind::PushLeft | BlendKind::PushRight => {
-                    // Across the stroke's way: its left on the screen is
-                    // (y, -x) of the way, as y runs down.
-                    let side = if kind == BlendKind::PushLeft {
-                        1.0
-                    } else {
-                        -1.0
-                    };
-                    let across = [motion[1] * side, -motion[0] * side];
-                    read(px - across[0] * weight, py - across[1] * weight)
                 }
                 BlendKind::Twirl | BlendKind::TwirlBack => {
                     let turn = if kind == BlendKind::Twirl {
@@ -453,22 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn blend_dabs_blur_smudge_and_liquify() {
-        // Blur softens the square's edge.
-        let mut blur = square();
-        for _ in 0..6 {
-            dab(
-                &mut blur,
-                60,
-                60,
-                BlendKind::Blur,
-                [25.0, 30.0],
-                8.0,
-                1.0,
-                [0.0, 0.0],
-            );
-        }
-        assert!((1..255).contains(&gray(&blur, 24, 30)) && (1..255).contains(&gray(&blur, 25, 30)));
+    fn blend_dabs_liquify() {
         // Push moves black to the right of the square.
         let mut push = square();
         for step in 0..8 {
@@ -535,7 +462,7 @@ mod tests {
                 &mut same,
                 60,
                 60,
-                BlendKind::Blur,
+                BlendKind::Push,
                 [-100.0, -100.0],
                 5.0,
                 1.0,
@@ -577,7 +504,7 @@ mod tests {
                 pixels,
                 60,
                 60,
-                BlendKind::of_mode(mode.mode()),
+                BlendKind::of_mode(mode.mode()).unwrap(),
                 [30.0, 30.0],
                 16.0,
                 1.0,
@@ -587,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn liquify_has_seven_modes_each_moving_the_picture_its_own_way() {
+    fn liquify_has_five_modes_each_moving_the_picture_its_own_way() {
         // Every mode a mode of its own, by number and by name, and none
         // the Copy stamp's.
         let mut modes: Vec<u8> = LiquifyMode::ALL.iter().map(|mode| mode.mode()).collect();
@@ -611,17 +538,10 @@ mod tests {
             dark_middle(&clockwise)[1] > start[1] + 0.5,
             "down the screen"
         );
-        // A stroke going right: Push left carries the dot up, Push right
-        // down, Push along to the right.
+        // A stroke going right: Push carries the dot to the right.
         let start = dark_middle(&dot(30, 30));
-        let mut left = dot(30, 30);
-        liquify(&mut left, LiquifyMode::PushLeft, [2.0, 0.0]);
-        let mut right = dot(30, 30);
-        liquify(&mut right, LiquifyMode::PushRight, [2.0, 0.0]);
         let mut along = dot(30, 30);
         liquify(&mut along, LiquifyMode::Push, [2.0, 0.0]);
-        assert!(dark_middle(&left)[1] < start[1] - 0.5);
-        assert!(dark_middle(&right)[1] > start[1] + 0.5);
         assert!(dark_middle(&along)[0] > start[0] + 0.5);
         assert!((dark_middle(&along)[1] - start[1]).abs() < 0.5);
     }
@@ -634,11 +554,11 @@ mod tests {
                 &mut pixels,
                 60,
                 60,
-                BlendKind::Blur,
+                BlendKind::Push,
                 [30.0, 30.0],
                 12.0,
                 1.0,
-                [0.0, 0.0],
+                [1.0, 0.0],
                 hardness,
             );
             pixels
@@ -649,14 +569,14 @@ mod tests {
             &mut plain,
             60,
             60,
-            BlendKind::Blur,
+            BlendKind::Push,
             [30.0, 30.0],
             12.0,
             1.0,
-            [0.0, 0.0],
+            [1.0, 0.0],
         );
         assert_eq!(soft_at(0.0), plain);
-        // Halfway out (the square's edge) a hard dab blurs more.
+        // Halfway out (the square's edge) a hard dab does more.
         let change =
             |pixels: &[u8]| i32::from(gray(pixels, 25, 30)) - i32::from(gray(&square(), 25, 30));
         assert!(change(&soft_at(0.8)).abs() > change(&plain).abs());

@@ -127,9 +127,9 @@ pub enum Tool {
     CorrectLine,
     /// Selects and edits objects.
     Operation,
-    /// Pixtors: ghost pixels while the pen is down, a vector-like fitted
+    /// Pictors: ghost pixels while the pen is down, a vector-like fitted
     /// line under them (`sue-draw`).
-    Pixtor,
+    Pictor,
 }
 
 impl Tool {
@@ -157,7 +157,7 @@ impl Tool {
         Self::Text,
         Self::Balloon,
         Self::CorrectLine,
-        Self::Pixtor,
+        Self::Pictor,
     ];
 
     /// Its stable name in saved data (tool layouts): never translated,
@@ -187,13 +187,15 @@ impl Tool {
             Self::Ruler => "ruler",
             Self::CorrectLine => "correct_line",
             Self::Operation => "operation",
-            Self::Pixtor => "pixtor",
+            Self::Pictor => "pictor",
         }
     }
 
     /// The tool named `id` ([`Self::id`]).
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
+        // Tool files saved before the rename say "pixtor".
+        let id = if id == "pixtor" { "pictor" } else { id };
         Self::ALL.into_iter().find(|tool| tool.id() == id)
     }
 
@@ -224,7 +226,7 @@ impl Tool {
             Self::Ruler => "Ruler",
             Self::CorrectLine => "Correct Line",
             Self::Operation => "Operation",
-            Self::Pixtor => "Pixtor",
+            Self::Pictor => "Pictor",
         }
     }
 
@@ -254,7 +256,7 @@ impl Tool {
             Self::Ruler => tr!("ruler"),
             Self::CorrectLine => tr!("correct-line"),
             Self::Operation => tr!("operation"),
-            Self::Pixtor => tr!("pixtor"),
+            Self::Pictor => tr!("pictor"),
         }
     }
 
@@ -279,11 +281,11 @@ impl Tool {
             Self::Frame | Self::Ruler => Some('U'),
             Self::CorrectLine => Some('Y'),
             // No key of its own.
-            Self::Pixtor => None,
+            Self::Pictor => None,
         }
     }
 
-    /// The old brush families the Pixtor replaces: left out of the palette.
+    /// The old brush families the Pictor replaces: left out of the palette.
     #[must_use]
     pub const fn retired(self) -> bool {
         matches!(
@@ -310,7 +312,7 @@ impl Tool {
                 | Self::Eraser
                 | Self::Figure
                 | Self::Decoration
-                | Self::Pixtor
+                | Self::Pictor
         )
     }
 
@@ -357,7 +359,7 @@ impl Tool {
                 plain("Obtain Layer Color", 1),
             ],
             // The brushes: one plain sub tool per tool for now.
-            Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush | Self::Eraser => brushes(self),
+            Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush => brushes(self),
             // Clip Studio Paint Ver. 4's order (A25V-22); its Lasso fill
             // is the Figure tool's, placed here by the layout.
             Self::Fill => vec![
@@ -465,15 +467,10 @@ impl Tool {
                     t.opacity = 0.6;
                     t.size_by.pressure = false;
                 });
-                let blender = |name: &str| SubTool::new(self, name, 0, soft);
                 vec![
-                    blender("Blend"),
-                    SubTool::new(self, "Blur", 0, soft),
+                    // Drawn by the `sue-draw` engine; the others are dabbed.
+                    SubTool::new(self, "Blur", 0, soft).stabilization(100),
                     SubTool::new(self, "Finger Tip", 1, soft),
-                    blender("Painterly blender"),
-                    blender("Wet bleed blender"),
-                    blender("Textured blender"),
-                    blender("Soothing watercolor"),
                     // One sub tool, its mode picked in Tool Property
                     // (`blend::LiquifyMode`), whole out to half its size
                     // (Hardness 50, crash course CC-4).
@@ -496,17 +493,22 @@ impl Tool {
                 ]
             }
             // One sub tool: a hard, pressure-sized round tip, drawn by the
-            // `sue-draw` engine (`canvas/draw.rs`).
-            Self::Pixtor => vec![SubTool::new(
+            // `sue-draw` engine (`canvas/draw.rs`). The Eraser is the same
+            // brush, taking paint away.
+            Self::Pictor | Self::Eraser => vec![SubTool::new(
                 self,
-                "Pixtor",
+                self.english(),
                 0,
-                tip(2.0, |t| {
-                    t.hardness = 1.0;
-                    t.size_by.pressure = true;
-                }),
+                {
+                    let mut brush = tip(2.0, |t| {
+                        t.hardness = 1.0;
+                        t.size_by.pressure = true;
+                    });
+                    brush.eraser = self == Self::Eraser;
+                    brush
+                },
             )
-            // Full: the line fitted and simplified as the Pixtor does.
+            // Full: the line fitted and simplified as the Pictor does.
             .stabilization(100)],
             // Clip Studio Paint's Correct line group, then Remove dust.
             Self::CorrectLine => {
@@ -769,8 +771,7 @@ fn brushes(tool: Tool) -> Vec<SubTool> {
         Tool::Pencil => "Pencil",
         Tool::Brush => "Brush",
         Tool::Airbrush => "Airbrush",
-        Tool::Decoration => "Decoration",
-        _ => "Eraser",
+        _ => "Decoration",
     };
     // One plain sub tool each until painting is rebuilt on `sue-draw`.
     vec![SubTool::new(tool, key, 0, Tip::default())]
@@ -1400,7 +1401,7 @@ impl Toolbox {
             .collect();
         let current = slots
             .iter()
-            .position(|slot| slot.kind == Tool::Pixtor)
+            .position(|slot| slot.kind == Tool::Pictor)
             .unwrap_or(0);
         Self { slots, current }
     }
@@ -2082,15 +2083,15 @@ mod tests {
     fn the_eraser_end_picks_the_eraser_and_turning_back_the_tool_before() {
         let mut toolbox = Toolbox::default();
         let mut end = EraserEnd::default();
-        toolbox.pick(Tool::Pixtor);
-        let brushes = toolbox.subs(Tool::Pixtor).len();
-        toolbox.pick_sub(Tool::Pixtor, brushes - 1);
+        toolbox.pick(Tool::Pictor);
+        let brushes = toolbox.subs(Tool::Pictor).len();
+        toolbox.pick_sub(Tool::Pictor, brushes - 1);
         toolbox.pick_sub(Tool::Eraser, toolbox.subs(Tool::Eraser).len() - 1);
         let eraser_sub = toolbox.picked(Tool::Eraser);
         // Mid-stroke nothing changes; once the stroke ends, the Eraser,
         // with its own sub tool kept.
         assert!(!end.follow(true, true, &mut toolbox));
-        assert_eq!(toolbox.tool(), Tool::Pixtor);
+        assert_eq!(toolbox.tool(), Tool::Pictor);
         assert!(end.follow(true, false, &mut toolbox));
         assert_eq!(toolbox.tool(), Tool::Eraser);
         assert_eq!(toolbox.picked(Tool::Eraser), eraser_sub);
@@ -2099,8 +2100,8 @@ mod tests {
         assert!(!end.follow(false, true, &mut toolbox));
         assert_eq!(toolbox.tool(), Tool::Eraser);
         assert!(end.follow(false, false, &mut toolbox));
-        assert_eq!(toolbox.tool(), Tool::Pixtor);
-        assert_eq!(toolbox.picked(Tool::Pixtor), brushes - 1);
+        assert_eq!(toolbox.tool(), Tool::Pictor);
+        assert_eq!(toolbox.picked(Tool::Pictor), brushes - 1);
         // A tool picked by hand while the eraser end is in use stays.
         assert!(end.follow(true, false, &mut toolbox));
         toolbox.pick(Tool::Fill);
@@ -2151,7 +2152,7 @@ mod tests {
             assert!(!toolbox.subs(tool).is_empty(), "{tool:?}");
             assert!(!tool.label().is_empty());
         }
-        assert_eq!(toolbox.tool(), Tool::Pixtor);
+        assert_eq!(toolbox.tool(), Tool::Pictor);
         toolbox.cycle('E');
         assert_eq!(toolbox.tool(), Tool::Eraser);
         assert!(toolbox.current().tip.eraser);
@@ -2192,7 +2193,7 @@ mod tests {
                 "Selection",
                 "Auto Select",
                 "Eyedropper",
-                "Pixtor",
+                "Pictor",
                 "Eraser",
                 "Blend",
                 "Liquify",

@@ -263,7 +263,7 @@ mod tests {
             Control::TextField { .. }
         ));
         let shaders =
-            RiceSchema::parse("shaders {\n  background: \"\"; /* @shader Background pass */\n}\n").unwrap();
+            RiceSchema::parse("[shaders.background]\nvalue = \"\"\nkind = \"shader\"\n").unwrap();
         assert!(matches!(
             SettingsTree::build(&shaders)
                 .widget("shaders.background")
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn unbounded_numbers_use_number_fields() {
-        let schema = RiceSchema::parse("x {\n  count: 3;\n  ratio: 0.5; /* [0.0..] */\n}\n").unwrap();
+        let schema = RiceSchema::parse("[x.count]\nvalue = 3\n[x.ratio]\nvalue = 0.5\nmin = 0.0\n").unwrap();
         let tree = SettingsTree::build(&schema);
         assert_eq!(
             tree.widget("x.count").unwrap().control,

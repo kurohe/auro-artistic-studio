@@ -7,15 +7,49 @@
 //! The crate stands on the standard library alone: no window, no platform
 //! code, no Sue crate.
 
-mod fit;
-mod geom;
-mod line;
-mod options_engine;
-mod render;
-mod spans;
+// Core: the other folders build on these two.
+#[path = "geometry/define_points_and_rects.rs"]
+mod define_points_and_rects;
+pub use define_points_and_rects::{IRect, Vec2};
+pub(crate) use define_points_and_rects::pixel_center;
+#[path = "vectors/shape_curves_from_knots.rs"]
+mod shape_curves_from_knots;
+pub use shape_curves_from_knots::{Cubic, FittedLine, Knot, Mode};
+pub(crate) use shape_curves_from_knots::{for_each_piece, unit};
 
-pub use fit::{Dab, Fitter, Settings};
-pub use geom::{IRect, Vec2};
-pub use line::{Cubic, FittedLine, Knot, Mode};
-pub use options_engine::{BrushOption, Section, SectionKind, PIXTOR};
-pub use spans::Span;
+#[path = "vectors/run_lines_without_end.rs"]
+mod run_lines_without_end;
+pub use run_lines_without_end::EndlessLine;
+
+#[path = "vectors/fit_and_fill_outlines.rs"]
+mod fit_and_fill_outlines;
+pub use fit_and_fill_outlines::{fill_outlines, fit_trace};
+
+#[path = "vectors/trace_areas_as_vectors.rs"]
+mod trace_areas_as_vectors;
+pub use trace_areas_as_vectors::vector_area;
+
+#[path = "vectors/remove_extra_knots.rs"]
+mod remove_extra_knots;
+#[path = "stroke/fit_pen_stroke_to_vectors.rs"]
+mod fit_pen_stroke_to_vectors;
+pub use fit_pen_stroke_to_vectors::{Dab, Fitter, Settings, live_settings};
+
+#[path = "pixels/fill_pixels_from_vectors.rs"]
+mod fill_pixels_from_vectors;
+pub use fill_pixels_from_vectors::Span;
+
+#[path = "brush/list_brush_options.rs"]
+mod list_brush_options;
+pub use list_brush_options::{
+    AUTO_SELECT, BLEND, BrushOption, CLOSE_FILL, ERASER, FILL, PICTOR, Section, SectionKind,
+};
+#[path = "brush/scale_settings_by_brush_size.rs"]
+mod scale_settings_by_brush_size;
+pub use scale_settings_by_brush_size::{dab_step, preview_tolerance, previews_as_pixels, size_across};
+#[path = "brush/simplify_line_by_brush_size.rs"]
+mod simplify_line_by_brush_size;
+pub use simplify_line_by_brush_size::{dynamic_amount, simplify_line};
+#[path = "brush/map_texture_along_stroke.rs"]
+mod map_texture_along_stroke;
+pub use map_texture_along_stroke::map_texture;

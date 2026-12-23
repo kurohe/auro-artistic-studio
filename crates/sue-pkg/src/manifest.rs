@@ -15,7 +15,7 @@ pub enum PackageKind {
     Codec,
     /// An offline AI model.
     AiModel,
-    /// A `.suerice` theme with its assets.
+    /// A TOML theme with its assets.
     RiceTheme,
     /// An engine update, optionally a binary delta.
     CoreUpdate,

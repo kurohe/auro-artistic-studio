@@ -118,7 +118,7 @@ pub enum StructuredFormat {
     Svg,
     /// HTML.
     Html,
-    /// TOML, including `.suerice`.
+    /// TOML.
     Toml,
     /// Markdown.
     Markdown,

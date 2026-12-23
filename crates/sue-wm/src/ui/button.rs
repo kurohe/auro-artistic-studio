@@ -1511,17 +1511,6 @@ pub(super) mod testkit {
         Theme::from_rice(&rice)
     }
 
-    /// Sue's theme in each built-in preset.
-    pub fn presets() -> Vec<(String, Theme)> {
-        let mut rice = RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
-        crate::register_rice(&mut rice).unwrap();
-        let sue = Theme::from_rice(&rice);
-        sue_rice::builtin_presets()
-            .iter()
-            .map(|preset| (preset.id.clone(), sue.with_preset(preset)))
-            .collect()
-    }
-
     /// A key going down.
     pub fn key(key: Key) -> Event {
         Event::Key {
@@ -1685,7 +1674,7 @@ mod tests {
     use egui::accesskit::{Role as NodeRole, Toggled};
     use egui::{FullOutput, Ui, pos2};
 
-    use super::testkit::{Bench, moving, node, over, presets, rects};
+    use super::testkit::{Bench, default_theme, moving, node, over, rects};
     use super::*;
 
     /// The colors of a button whose fill lies over `surface`, settled in
@@ -1702,8 +1691,8 @@ mod tests {
     }
 
     #[test]
-    fn every_button_reads_in_every_preset_and_state() {
-        for (id, theme) in presets() {
+    fn every_button_reads_in_every_state() {
+        for (id, theme) in [("default", default_theme())] {
             for kind in ButtonKind::ALL {
                 for on in [false, true] {
                     for (state, visual) in Visual::STATES {
@@ -1731,7 +1720,7 @@ mod tests {
 
     #[test]
     fn hover_and_press_each_look_different() {
-        for (id, theme) in presets() {
+        for (id, theme) in [("default", default_theme())] {
             for kind in ButtonKind::ALL {
                 for on in [false, true] {
                     let looks: Vec<(Color32, Color32)> = Visual::STATES[..3]
@@ -1753,7 +1742,7 @@ mod tests {
 
     #[test]
     fn a_label_never_fades_out_while_a_hover_comes_and_goes() {
-        for (id, theme) in presets() {
+        for (id, theme) in [("default", default_theme())] {
             for kind in ButtonKind::ALL {
                 for on in [false, true] {
                     for step in 0..=20 {

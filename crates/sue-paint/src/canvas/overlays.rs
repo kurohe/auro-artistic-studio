@@ -1,6 +1,7 @@
 //! What is drawn over the picture: selections, shape previews, the
 //! brush outline, grids and rulers.
 
+use super::draw::vector_line;
 use sue_wm::ui::DotPaint;
 use egui::{Color32, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2};
 
@@ -44,7 +45,7 @@ impl SuePaint {
         };
         let view = doc.view;
         let screen = |p: [f32; 2]| view.to_screen(viewport, size, pos2(p[0], p[1]));
-        // The Pixtor stroke under way: the vector through a pixel filter,
+        // The Pictor stroke under way: the vector through a pixel filter,
         // nothing written before the pen lifts.
         if let Some(Gesture::Draw(stroke)) = &mut self.gesture {
             stroke.refresh();
@@ -306,11 +307,14 @@ impl SuePaint {
                     }
                 }
             }
-            Some(
-                Gesture::Outline { points, .. } | Gesture::LassoFill { points, .. },
-            ) => {
+            Some(Gesture::Outline { points, .. }) => {
                 // Two tones, so the path reads on any color of drawing.
                 let path = points.iter().copied().map(screen).collect::<Vec<_>>();
+                marks::selection_path(&painter, path, false, theme);
+            }
+            Some(Gesture::LassoFill { points, .. }) => {
+                // The very line whose inside fills when the pen lifts.
+                let path = super::draw::fitted_outline(points).into_iter().map(screen).collect();
                 marks::selection_path(&painter, path, false, theme);
             }
             Some(Gesture::GradientLine { layer, line, .. }) => {
@@ -435,8 +439,6 @@ impl SuePaint {
                     doc.snap_ruler,
                 ],
                 segments,
-                size,
-                view.zoom,
                 &screen,
                 theme,
             );
@@ -452,14 +454,15 @@ impl SuePaint {
             }
             let path = crate::rulers::Path::curve(&points);
             let line: Vec<Pos2> = path.points.iter().map(|point| screen(*point)).collect();
-            painter.add(Shape::line(line, Stroke::new(marks::firm(theme), violet)));
+            vector_line(&painter, &line, Stroke::new(marks::firm(theme), violet));
             for point in &self.curve_points {
                 painter.dot_stroke(screen(*point), marks::knob(theme), Stroke::new(marks::firm(theme), violet));
             }
         }
         if let Some(Gesture::RulerPen { points }) = &self.gesture {
-            let line: Vec<Pos2> = points.iter().map(|point| screen(*point)).collect();
-            painter.add(Shape::line(line, Stroke::new(marks::firm(theme), violet)));
+            let path = crate::rulers::Path::pen(points);
+            let line: Vec<Pos2> = path.points.iter().map(|point| screen(*point)).collect();
+            vector_line(&painter, &line, Stroke::new(marks::firm(theme), violet));
         }
         // The brush outline under the pointer.
         let tool = self.toolbox.tool();
@@ -710,8 +713,6 @@ fn ruler_overlay(
     rulers: &crate::rulers::Rulers,
     snapping: [bool; 2],
     segments: bool,
-    size: [u32; 2],
-    zoom: f32,
     screen: &dyn Fn([f32; 2]) -> Pos2,
     theme: &Theme,
 ) {
@@ -726,26 +727,9 @@ fn ruler_overlay(
         }
     };
     let (special, linear) = (tone(snapping[0]), tone(snapping[1]));
-    let (w, h) = (size[0] as f32, size[1] as f32);
-    let diagonal = w.hypot(h);
-    let reach = diagonal * 4.0;
-    // A whole line through `at` along `direction`.
-    let across = |at: [f32; 2], direction: [f32; 2], stroke: Stroke| {
-        painter.line_segment(
-            [
-                screen([at[0] - direction[0] * reach, at[1] - direction[1] * reach]),
-                screen([at[0] + direction[0] * reach, at[1] + direction[1] * reach]),
-            ],
-            stroke,
-        );
-    };
-    // A whole line through two different points.
+    // A whole line through two different points, with no end in view.
     let through = |a: [f32; 2], b: [f32; 2], stroke: Stroke| {
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let length = dx.hypot(dy);
-        if length > 0.0 {
-            across(a, [dx / length, dy / length], stroke);
-        }
+        endless_ruler_line(painter, screen(a), screen(b), stroke);
     };
     if let Some(omni) = &rulers.omni {
         // Each line runs right across, unless only its segment shows. A free
@@ -756,13 +740,20 @@ fn ruler_overlay(
                     let stroke = Stroke::new(marks::firm(theme), linear);
                     if segments {
                         // Only between its two dots, no extension past them.
-                        painter.line_segment([screen(a), screen(b)], stroke);
+                        vector_line(painter, &[screen(a), screen(b)], stroke);
                     } else {
                         through(a, b, stroke);
                     }
                 }
                 crate::rulers::OmniInstance::Circle { center, radius } => {
-                    painter.dot_stroke(screen(center), radius * zoom, Stroke::new(marks::hair(theme), linear));
+                    let path = crate::rulers::Path::figure(
+                        [center[0] - radius, center[1] - radius],
+                        [center[0] + radius, center[1] + radius],
+                        true,
+                    );
+                    let mut ring: Vec<Pos2> = path.points.iter().map(|point| screen(*point)).collect();
+                    ring.extend(ring.first().copied());
+                    vector_line(painter, &ring, Stroke::new(marks::hair(theme), linear));
                 }
             }
         }
@@ -776,7 +767,8 @@ fn ruler_overlay(
         }
         if let Some(height) = omni.horizon {
             // The horizon: flat across the picture, through both handles.
-            across([0.0, height], [1.0, 0.0], Stroke::new(marks::firm(theme), special));
+            // A second point far enough along to keep its direction when zoomed out.
+            through([0.0, height], [1000.0, height], Stroke::new(marks::firm(theme), special));
         }
         // Handles: the two on the horizon, or each end of the one line.
         let handles: Vec<[f32; 2]> = if omni.horizon.is_some() {
@@ -804,7 +796,24 @@ fn ruler_overlay(
         {
             points.push(first);
         }
-        painter.add(Shape::line(points, Stroke::new(marks::firm(theme), linear)));
+        vector_line(painter, &points, Stroke::new(marks::firm(theme), linear));
+    }
+}
+
+/// The ruler line through `a` and `b` (screen), running on past both to
+/// the edges of what `painter` shows.
+fn endless_ruler_line(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke) {
+    let point = |p: Pos2| sue_draw::Vec2::new(p.x, p.y);
+    // A little past the edges, so the line's round ends never show.
+    let shown = painter.clip_rect().expand(stroke.width);
+    if let Some((from, to)) = sue_draw::EndlessLine::joining(point(a), point(b))
+        .and_then(|line| line.within(point(shown.min), point(shown.max)))
+    {
+        vector_line(
+            painter,
+            &[Pos2::new(from.x, from.y), Pos2::new(to.x, to.y)],
+            stroke,
+        );
     }
 }
 

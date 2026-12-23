@@ -20,10 +20,6 @@ pub fn signature(arena: &Arena, picture: EntityId) -> Vec<(EntityId, u64)> {
     let mut seen = vec![(picture, revision(picture))];
     for id in picture::layers(arena, picture) {
         seen.push((id, revision(id)));
-        // A mask's edits change how its layer looks.
-        if let Some(mask) = crate::doc::mask_of(arena, id) {
-            seen.push((mask, revision(mask)));
-        }
     }
     seen
 }

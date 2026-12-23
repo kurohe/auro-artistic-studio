@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use sue_core::{ReversibleTransaction, TxnError};
 
-use crate::parser::{self, Line};
+use crate::parser::{self, Field, Line, Literal, Metadata};
 use crate::{Keybinds, Rgba, RiceDeclaration, RiceDiagnostic, RiceError, RiceParameter, RiceValue};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,11 @@ enum LineState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Origin {
     File {
+        /// Index of the `[section.key]` header.
         line: usize,
+        /// Index of the table's last field.
+        end: usize,
+        value_line: usize,
         value_span: Range<usize>,
         state: LineState,
     },
@@ -97,44 +101,29 @@ impl RiceEntry {
         }
     }
 
-    /// The entry as a fresh `  key: value;  /* metadata description */` line.
+    /// The entry as a fresh `[section.key]` table.
     fn render(&self) -> String {
+        let mut table = format!("[{}]\nvalue = {}", self.path, self.parameter.literal());
         let metadata = self.parameter.metadata();
-        let comment: Vec<&str> = [metadata.as_str(), self.description.as_deref().unwrap_or("")]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect();
-        let line = format!("  {}: {};", self.key, self.parameter.literal());
-        if comment.is_empty() {
-            line
-        } else {
-            format!("{line}  /* {} */", comment.join(" "))
+        if !metadata.is_empty() {
+            table.push('\n');
+            table.push_str(&metadata);
         }
+        if let Some(doc) = &self.description {
+            table.push_str("\ndoc = ");
+            table.push_str(&crate::parameter::quote(doc));
+        }
+        table
     }
+}
 
-    /// The entry written over its original source line.
-    fn render_over(&self, raw: &str) -> String {
-        match &self.origin {
-            Origin::File {
-                state: LineState::Clean,
-                ..
-            } => raw.to_owned(),
-            Origin::File {
-                state: LineState::ValueChanged,
-                value_span,
-                ..
-            } => format!(
-                "{}{}{}",
-                &raw[..value_span.start],
-                self.parameter.literal(),
-                &raw[value_span.end..]
-            ),
-            Origin::File {
-                state: LineState::Rewrite,
-                ..
-            } | Origin::Registered => self.render(),
-        }
-    }
+/// A table being read.
+struct Pending {
+    path: String,
+    line: usize,
+    end: usize,
+    value: Option<(usize, Literal, Range<usize>)>,
+    metadata: Metadata,
 }
 
 /// Turns an identifier into a label: `left_dock-width` → "Left dock width".
@@ -181,14 +170,6 @@ pub(crate) fn humanize(id: &str) -> String {
     }
 }
 
-fn join_path(section: &str, key: &str) -> String {
-    if section.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{section}.{key}")
-    }
-}
-
 /// What [`RiceSchema::register`] did with a declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisterOutcome {
@@ -200,16 +181,15 @@ pub enum RegisterOutcome {
     ReplacedIncompatible,
 }
 
-/// A parsed `.suerice` document, bound two ways: to the Settings GUI through
+/// A parsed rice TOML document, bound two ways: to the Settings GUI through
 /// [`SettingsTree`](crate::SettingsTree) and back to text through
-/// [`to_suerice`](Self::to_suerice).
+/// [`to_toml`](Self::to_toml).
 #[derive(Clone, Debug, Default)]
 pub struct RiceSchema {
     lines: Vec<String>,
     entries: Vec<RiceEntry>,
     index: HashMap<String, usize>,
     sections: Vec<String>,
-    anchors: HashMap<String, usize>,
     diagnostics: Vec<RiceDiagnostic>,
     revision: u64,
 }
@@ -221,61 +201,110 @@ impl RiceSchema {
         Self::default()
     }
 
-    /// Parses a `.suerice` document.
+    /// Parses a rice TOML document.
     ///
     /// # Errors
     /// Syntax errors, unsupported value forms, metadata that does not fit its value,
-    /// and duplicate keys or tables, each with its line number. Out-of-range
+    /// and duplicate tables or fields, each with its line number. Out-of-range
     /// values are clamped and reported in [`diagnostics`](Self::diagnostics).
     pub fn parse(source: &str) -> Result<Self, RiceError> {
         let mut schema = Self::default();
-        let mut section = String::new();
+        let mut pending: Option<Pending> = None;
         for (index, raw) in source.lines().enumerate() {
             let line = index + 1;
             match parser::parse_line(raw, line)? {
                 Line::Blank => {}
-                Line::Section(name) => {
-                    if schema.anchors.contains_key(&name) {
-                        return Err(RiceError::Duplicate { line, path: name });
+                Line::Table(path) => {
+                    if let Some(done) = pending.take() {
+                        schema.finish(done)?;
                     }
-                    schema.note_section(&name);
-                    schema.anchors.insert(name.clone(), index);
-                    section = name;
+                    pending = Some(Pending {
+                        path,
+                        line: index,
+                        end: index,
+                        value: None,
+                        metadata: Metadata::default(),
+                    });
                 }
-                Line::Entry(parsed) => {
-                    let path = join_path(&section, &parsed.key);
-                    if schema.index.contains_key(&path) {
-                        return Err(RiceError::Duplicate { line, path });
-                    }
-                    let (parameter, note) = RiceParameter::infer(parsed.literal, &parsed.metadata)
-                        .map_err(|message| RiceError::Metadata { line, message })?;
-                    if let Some(message) = note {
-                        schema.diagnostics.push(RiceDiagnostic {
-                            line: Some(line),
-                            path: path.clone(),
-                            message,
+                Line::Field(field) => {
+                    let table = pending.as_mut().ok_or_else(|| RiceError::Syntax {
+                        line,
+                        message: "a field needs a `[section.key]` table".to_owned(),
+                    })?;
+                    table.end = index;
+                    let meta = &mut table.metadata;
+                    let twice = match field {
+                        Field::Value { literal, span } => {
+                            table.value.replace((index, literal, span)).is_some()
+                        }
+                        Field::Doc(doc) => meta.description.replace(doc).is_some(),
+                        Field::Choices(choices) => meta.choices.replace(choices).is_some(),
+                        Field::Kind(tag) => meta.tag.replace(tag).is_some(),
+                        // `min` and `max` together make one range.
+                        Field::Range((low, high)) => {
+                            let (old_low, old_high) = meta.range.unwrap_or((None, None));
+                            meta.range = Some((low.or(old_low), high.or(old_high)));
+                            (low.is_some() && old_low.is_some())
+                                || (high.is_some() && old_high.is_some())
+                        }
+                    };
+                    if twice {
+                        return Err(RiceError::Duplicate {
+                            line,
+                            path: table.path.clone(),
                         });
                     }
-                    schema.note_section(&section);
-                    schema.anchors.insert(section.clone(), index);
-                    schema.push_entry(RiceEntry {
-                        path,
-                        section: section.clone(),
-                        key: parsed.key,
-                        parameter,
-                        description: parsed.metadata.description,
-                        label: None,
-                        origin: Origin::File {
-                            line: index,
-                            value_span: parsed.value_span,
-                            state: LineState::Clean,
-                        },
-                    });
                 }
             }
             schema.lines.push(raw.to_owned());
         }
+        if let Some(done) = pending {
+            schema.finish(done)?;
+        }
         Ok(schema)
+    }
+
+    /// Turns a finished table into an entry.
+    fn finish(&mut self, table: Pending) -> Result<(), RiceError> {
+        let line = table.line + 1;
+        let path = table.path;
+        if self.index.contains_key(&path) {
+            return Err(RiceError::Duplicate { line, path });
+        }
+        let Some((value_line, literal, value_span)) = table.value else {
+            return Err(RiceError::Syntax {
+                line,
+                message: format!("`{path}` has no value"),
+            });
+        };
+        let (parameter, note) = RiceParameter::infer(literal, &table.metadata)
+            .map_err(|message| RiceError::Metadata { line, message })?;
+        if let Some(message) = note {
+            self.diagnostics.push(RiceDiagnostic {
+                line: Some(line),
+                path: path.clone(),
+                message,
+            });
+        }
+        let (section, key) = path.rsplit_once('.').unwrap_or(("", &path));
+        let (section, key) = (section.to_owned(), key.to_owned());
+        self.note_section(&section);
+        self.push_entry(RiceEntry {
+            path,
+            section,
+            key,
+            parameter,
+            description: table.metadata.description,
+            label: None,
+            origin: Origin::File {
+                line: table.line,
+                end: table.end,
+                value_line,
+                value_span,
+                state: LineState::Clean,
+            },
+        });
+        Ok(())
     }
 
     fn note_section(&mut self, section: &str) {
@@ -513,112 +542,61 @@ impl RiceSchema {
         Ok(())
     }
 
-    /// Writes the schema back as `.suerice` text. Untouched lines are kept byte
-    /// for byte; edited values are spliced into their original span; registered
-    /// defaults are added at the end of their table, or in a new table.
+    /// Writes the schema back as TOML. Untouched lines are kept byte for
+    /// byte; edited values are spliced into their original span; registered
+    /// defaults are added as new tables at the end.
     #[must_use]
-    pub fn to_suerice(&self) -> String {
-        let mut by_line: HashMap<usize, &RiceEntry> = HashMap::new();
-        let mut registered: Vec<(&str, Vec<&RiceEntry>)> = Vec::new();
+    pub fn to_toml(&self) -> String {
+        let mut lines: Vec<Option<String>> = self.lines.iter().cloned().map(Some).collect();
+        let mut registered = Vec::new();
         for entry in &self.entries {
-            match entry.origin {
-                Origin::File { line, .. } => {
-                    by_line.insert(line, entry);
+            match &entry.origin {
+                Origin::File {
+                    state: LineState::Clean,
+                    ..
+                } => {}
+                Origin::File {
+                    state: LineState::ValueChanged,
+                    value_line,
+                    value_span,
+                    ..
+                } => {
+                    let raw = &self.lines[*value_line];
+                    lines[*value_line] = Some(format!(
+                        "{}{}{}",
+                        &raw[..value_span.start],
+                        entry.parameter.literal(),
+                        &raw[value_span.end..]
+                    ));
                 }
-                Origin::Registered => {
-                    match registered
-                        .iter_mut()
-                        .find(|(section, _)| *section == entry.section)
-                    {
-                        Some((_, group)) => group.push(entry),
-                        None => registered.push((entry.section.as_str(), vec![entry])),
+                Origin::File {
+                    state: LineState::Rewrite,
+                    line,
+                    end,
+                    ..
+                } => {
+                    lines[*line] = Some(entry.render());
+                    for gone in &mut lines[*line + 1..=*end] {
+                        *gone = None;
                     }
                 }
+                Origin::Registered => registered.push(entry),
             }
         }
-        let anchored: HashMap<usize, &str> = self
-            .anchors
-            .iter()
-            .map(|(section, &line)| (line, section.as_str()))
-            .collect();
-        let emit = |out: &mut String, group: &[&RiceEntry]| {
-            for entry in group {
-                out.push_str(&entry.render());
-                out.push('\n');
-            }
-        };
-
         let mut out = String::new();
-        for (index, raw) in self.lines.iter().enumerate() {
-            match by_line.get(&index) {
-                Some(entry) => out.push_str(&entry.render_over(raw)),
-                None => out.push_str(raw),
-            }
+        for line in lines.into_iter().flatten() {
+            out.push_str(&line);
             out.push('\n');
-            if let Some(section) = anchored.get(&index)
-                && let Some((_, group)) = registered.iter().find(|(name, _)| name == section)
-            {
-                emit(&mut out, group);
-            }
         }
-        for (section, group) in &registered {
-            if self.anchors.contains_key(*section) {
-                continue;
-            }
+        for entry in registered {
             if !out.is_empty() && !out.ends_with("\n\n") {
                 out.push('\n');
             }
-            out.push_str(&format!("{section} {{\n"));
-            emit(&mut out, group);
-            out.push_str("}\n");
+            out.push_str(&entry.render());
+            out.push('\n');
         }
         out
     }
-}
-
-/// The tables that describe how Sue looks; they live in `appearance.conf`,
-/// every other table in `default.suerice`.
-pub const APPEARANCE_SECTIONS: &[&str] = &["motion", "layout", "colors", "typography"];
-
-/// The comment that opens `appearance.conf`.
-pub(crate) const APPEARANCE_HEADER: &str =
-    "# Sue appearance: colors, type, layout and motion (appearance.conf).\n# Read together with default.suerice; same syntax.\n";
-
-/// Splits CSS-shaped rice text into `(settings, appearance)`: the blocks named
-/// in [`APPEARANCE_SECTIONS`] go to the second file, the rest and the leading
-/// comments to the first. Reading both files back is concatenating them.
-#[must_use]
-pub fn split_appearance(text: &str) -> (String, String) {
-    let (mut settings, mut appearance) = (String::new(), String::new());
-    let (mut to_appearance, mut inside) = (false, false);
-    for raw in text.lines() {
-        if APPEARANCE_HEADER.lines().any(|header| header == raw) {
-            continue;
-        }
-        let trimmed = raw.trim();
-        if !inside
-            && !trimmed.starts_with("/*")
-            && !trimmed.starts_with('#')
-            && trimmed.ends_with('{')
-        {
-            to_appearance = APPEARANCE_SECTIONS.contains(&trimmed.trim_end_matches('{').trim());
-            inside = true;
-        }
-        let target = if to_appearance {
-            &mut appearance
-        } else {
-            &mut settings
-        };
-        target.push_str(raw);
-        target.push('\n');
-        if inside && trimmed == "}" {
-            inside = false;
-        }
-    }
-    if !appearance.is_empty() {
-        appearance.insert_str(0, APPEARANCE_HEADER);
-    }
-    (settings, appearance)
 }
 
 /// Sets one rice value as an undoable transaction: the bridge from a Settings
@@ -661,8 +639,7 @@ impl ReversibleTransaction<RiceSchema> for SetRiceValue {
     }
 }
 
-/// Sets several rice values as one undoable step, such as a theme preset or
-/// a reload from disk. All values change, or none do.
+/// Sets several rice values as one undoable step, such as a reload from disk. All values change, or none do.
 #[derive(Clone, Debug)]
 pub struct SetRiceValues {
     label: String,

@@ -98,7 +98,7 @@ mod tests {
     fn old_style_names_cannot_select_the_deprecated_layout() {
         for id in ["classic", "no-such-style", ""] {
             let rice = RiceSchema::parse(&format!(
-                "sue_paint {{\n  layout_style: \"{id}\";\n}}\n"
+                "[sue_paint.layout_style]\nvalue = \"{id}\"\n"
             )).expect("valid settings");
             assert_eq!(current(&rice).id, SUE_PAINT);
         }

@@ -299,7 +299,7 @@ pub struct Tip {
     /// Quicker strokes get longer starts and ends (Starting and ending by
     /// speed).
     pub taper_by_speed: bool,
-    /// The Pixtor sizes a mouse's stroke as if a pen's pressure drew it
+    /// The Pictor sizes a mouse's stroke as if a pen's pressure drew it
     /// (Smooth). Size only; a real pen is left as it is.
     pub smooth: bool,
     /// How far the color wanders.
@@ -339,7 +339,7 @@ pub struct Tip {
     /// one picked at random for each dab (more than 1 for a brush tip of
     /// several pictures).
     pub shape_count: u32,
-    /// How far the Pixtor blurs its stroke's edge, in pixels.
+    /// How far the Pictor blurs its stroke's edge, in pixels.
     pub blur: f32,
     /// The three knobs of Blur edge, as shares (0 to 1, never decreasing)
     /// of the rail: where the stroke stops being solid, where it is half

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use egui::{Event, Id, Pos2, Rect, Ui, pos2, vec2};
 use sue_platform::{EguiPainter, GpuContext, wgpu};
-use sue_rice::{RiceSchema, ThemePreset, builtin_presets};
+use sue_rice::RiceSchema;
 use sue_wm::ui::Density;
 use sue_wm::widgets::{self, CurveLabels};
 use sue_wm::{Palette, PaletteEntry, SpringMode, SpringParams, Theme, color_button};
@@ -235,10 +235,10 @@ fn png(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
     out
 }
 
-fn shoot(gpu: &GpuContext, preset: &ThemePreset, scale: f32, path: &Path) {
+fn shoot(gpu: &GpuContext, scale: f32, path: &Path) {
     let mut rice = RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
     sue_wm::register_rice(&mut rice).unwrap();
-    let theme = Theme::from_rice(&rice).with_preset(preset);
+    let theme = Theme::from_rice(&rice);
     let ctx = egui::Context::default();
     theme.apply(&ctx, None, None);
     let mut painter = EguiPainter::new(gpu, wgpu::TextureFormat::Rgba8UnormSrgb);
@@ -299,28 +299,13 @@ fn shoot(gpu: &GpuContext, preset: &ThemePreset, scale: f32, path: &Path) {
 }
 
 /// Writes the sheets into the folder `SUE_CHROME_SHEET` names (or the
-/// temporary folder), one per built-in theme, and the first also at twice
-/// the scale.
+/// temporary folder), at normal and twice the scale.
 #[test]
 #[ignore = "writes pictures for a person to look at"]
 fn chrome_sheet() {
     let dir = std::env::var_os("SUE_CHROME_SHEET").map_or_else(std::env::temp_dir, PathBuf::from);
     std::fs::create_dir_all(&dir).expect("make the folder");
     let gpu = GpuContext::headless().expect("a GPU or a software one");
-    for (index, preset) in builtin_presets().iter().enumerate() {
-        shoot(
-            &gpu,
-            preset,
-            1.0,
-            &dir.join(format!("chrome-{}.png", preset.id)),
-        );
-        if index == 0 {
-            shoot(
-                &gpu,
-                preset,
-                2.0,
-                &dir.join(format!("chrome-{}-2x.png", preset.id)),
-            );
-        }
-    }
+    shoot(&gpu, 1.0, &dir.join("chrome.png"));
+    shoot(&gpu, 2.0, &dir.join("chrome-2x.png"));
 }

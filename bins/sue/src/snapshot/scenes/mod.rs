@@ -173,8 +173,8 @@ pub(super) fn run(tour: &mut Tour<'_>) -> Result<(), String> {
     // 19a1. What the rich text editor marks on the page.
     // 50a to 50h. Sue VE on a sample edit.
 
-    // 19b to 19k. The Hub with work in it (and 31a to 31f: Home and
-    // Files in the other presets), languages and the Layout menu.
+    // 19b to 19k. The Hub with work in it (and 31c: its Files),
+    // languages and the Layout menu.
     hub::lists(tour)?;
     shell::languages(tour)?;
     shell::layouts(tour)?;

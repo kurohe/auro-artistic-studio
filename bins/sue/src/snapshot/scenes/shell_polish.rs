@@ -1,5 +1,5 @@
-//! Scenes of the shell's polish (P4-19): the empty Hub in the presets
-//! and at 2.0 scale is `00-hub` of each run; these add the notices.
+//! Scenes of the shell's polish (P4-19): the empty Hub at 2.0 scale
+//! is `00-hub` of each run; these add the notices.
 
 use sue_rice::RiceValue;
 use sue_wm::ShellRequest;

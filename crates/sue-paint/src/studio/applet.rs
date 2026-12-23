@@ -264,11 +264,9 @@ impl SueApplet for SuePaint {
         self.picture()
     }
 
-    /// Each canvas has its own history; the pages of a story share the
-    /// story's, as a comic's pages share their Page Manager.
-    fn history_scope(&self, arena: &sue_core::Arena) -> Option<EntityId> {
-        let picture = self.picture()?;
-        Some(crate::story::story_of(arena, picture).unwrap_or(picture))
+    /// Each canvas has its own history.
+    fn history_scope(&self, _: &sue_core::Arena) -> Option<EntityId> {
+        self.picture()
     }
 
     /// Picture files come to Sue Paint as they are, wherever they are
@@ -600,16 +598,6 @@ impl SueApplet for SuePaint {
                 self.dialog = Some(Dialog::New(NewDialog::new(&NewPicture::default())));
                 true
             }
-            "dialog/pages" => {
-                // The Page Manager is a view of the canvas area now.
-                self.dialog = None;
-                self.page_view = Some(crate::pages::PageView::default());
-                true
-            }
-            "dialog/binding" => {
-                self.dialog = Some(Dialog::Pages(crate::dialogs::PagesDialog::at(0)));
-                true
-            }
             "dialog/pressure" => {
                 // A sample of someone's drawing, so the pad shows lines.
                 let mut pressure = PressureDialog::new(self.pen_curve);
@@ -724,7 +712,6 @@ impl SueApplet for SuePaint {
             "dialog/close" => {
                 self.dialog = None;
                 self.save_ask = None;
-                self.page_view = None;
                 self.tool_palettes.naming = None;
                 self.files.close();
                 self.menubar.close();
@@ -783,7 +770,7 @@ impl SuePaint {
             "open" => self.open_picked(cx, path, false),
             // A picture dropped on the Texture box goes into it.
             "import" if self.texture_box.take_drop(path) => self.set_texture(cx, path),
-            "pixtor-texture" => self.set_texture(cx, path),
+            "pictor-texture" => self.set_texture(cx, path),
             // A picture dropped on a canvas becomes its layer.
             "import" if self.take_canvas_drop(path) => {
                 // Several dropped together ask what they become.
@@ -800,7 +787,6 @@ impl SuePaint {
             "import-layers" => self.open_picked(cx, path, true),
             "file-object" => self.make_file_object(cx, path),
             "batch-import" => self.batch_import(cx, path),
-            "story-text" => self.import_text(cx, path),
             "brush-import" => self.import_brushes(cx, path),
             "tool-layout" => self.import_tool_layout(cx, path),
             "batch" => self.export_canvases(cx, path),
@@ -813,9 +799,6 @@ impl SuePaint {
                 }
             }
             "save-as" => self.save_as_to(cx, path),
-            "story-pages" => self.export_pages(cx, path),
-            "book-pdf" => self.export_book(cx, path, false),
-            "book-epub" => self.export_book(cx, path, true),
             "anim-gif" => self.export_animation(cx, path, true),
             "anim-movie" => self.export_movie(cx, path),
             "webtoon" => self.export_webtoon(cx, path),

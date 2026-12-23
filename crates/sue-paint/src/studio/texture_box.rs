@@ -1,4 +1,4 @@
-//! The Pixtor's Texture box: a square preview of a picture, picked in the
+//! The Pictor's Texture box: a square preview of a picture, picked in the
 //! file dialog or dropped on the box.
 
 use std::path::{Path, PathBuf};
@@ -188,7 +188,7 @@ impl SuePaint {
         }
         if std::mem::take(&mut self.texture_box.browse) {
             cx.request(sue_wm::ShellRequest::PickFile(
-                sue_wm::FilePick::open(Some(super::me_id()), "pixtor-texture", &tr!("texture"))
+                sue_wm::FilePick::open(Some(super::me_id()), "pictor-texture", &tr!("texture"))
                     .extensions(&FILE_OBJECT_TYPES)
                     .starting_in(self.last_dir.clone()),
             ));

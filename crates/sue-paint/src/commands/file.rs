@@ -267,12 +267,8 @@ fn export_cels(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>)
     paint.ask_export_animation(cx, call.name);
 }
 
-/// Batch export: a story's pages, else every open canvas.
+/// Batch export: every open canvas.
 fn export_batch(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.story_here(&cx.world.arena).is_some() {
-        paint.story_command("story.export_pages", cx);
-        return;
-    }
     let start = paint.last_dir.clone().unwrap_or_else(|| export_dir(cx));
     cx.request(ShellRequest::PickFile(
         FilePick::save(
@@ -284,10 +280,6 @@ fn export_batch(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         .types(picture_types())
         .starting_in(Some(start)),
     ));
-}
-
-fn export_book(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    paint.ask_export_book(cx, call.name == "file.export.epub");
 }
 
 fn export_webtoon(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
@@ -631,18 +623,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         export_batch,
     ),
     c(
-        "file.export.pdf",
-        "export-as-pdf-ellipsis",
-        "export-pdf",
-        export_book,
-    ),
-    c(
-        "file.export.epub",
-        "export-as-epub-ellipsis",
-        "book",
-        export_book,
-    ),
-    c(
         "file.export.webtoon",
         "export-webtoon-ellipsis",
         "doc-webtoon",
@@ -867,8 +847,6 @@ mod tests {
             "file.export.sequence",
             "file.export.cels",
             "file.export.batch",
-            "file.export.pdf",
-            "file.export.epub",
             "file.export.webtoon",
             "file.export.vectors",
             "file.export.layer_comps",

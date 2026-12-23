@@ -12,7 +12,7 @@ pub const SMOOTH_CARET_KEY: &str = "motion.smooth_caret";
 pub const CARET_GLIDE_KEY: &str = "motion.caret_glide_ms";
 
 /// Every parameter the shell reads, with defaults. The shipped
-/// `default.suerice` must match these exactly (tested below).
+/// `default.toml` must match these exactly (tested below).
 #[must_use]
 pub fn rice_declarations() -> Vec<RiceDeclaration> {
     let int = |value, min, max| RiceParameter::IntRange {

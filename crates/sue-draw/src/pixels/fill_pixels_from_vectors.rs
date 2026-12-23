@@ -1,10 +1,6 @@
-//! A fitted line as runs of pixels, worked out from its geometry: no
-//! coverage buffer and no image. A pixel is in a run when its center is
-//! within the stroke.
+//! Span, pixel_spans, segment_spans.
 
-use crate::geom::{IRect, Vec2};
-use crate::line::FittedLine;
-use crate::render::{for_each_piece, thin_pixels};
+use crate::{FittedLine, IRect, Vec2, for_each_piece};
 
 /// The pixels `x0..x1` of row `y`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -172,10 +168,41 @@ fn piece_spans(out: &mut Vec<Span>, clip: IRect, a: Vec2, ra: f32, b: Vec2, rb: 
     }
 }
 
+/// The rule of the minor axis, for lines of one pixel width or less: each
+/// step along the major axis lights exactly one pixel, given to `lit`.
+/// Pieces own the half-open run of pixel centers from their start to their
+/// end, so a join never lights a column twice; `closed_end` closes the run.
+fn thin_pixels(a: Vec2, b: Vec2, closed_end: bool, mut lit: impl FnMut(i32, i32)) {
+    let d = b - a;
+    let steep = d.y.abs() > d.x.abs();
+    let (au, av, bu, bv) = if steep { (a.y, a.x, b.y, b.x) } else { (a.x, a.y, b.x, b.y) };
+    let (du, dv) = (bu - au, bv - av);
+    let mut put = |u: i32, v: i32| {
+        let (x, y) = if steep { (v, u) } else { (u, v) };
+        lit(x, y);
+    };
+    if du.abs() < 1e-9 {
+        put(au.floor() as i32, av.floor() as i32);
+        return;
+    }
+    let (k0, k1) = if du > 0.0 {
+        let hi = if closed_end { (bu - 0.5).floor() } else { (bu - 0.5).ceil() - 1.0 };
+        ((au - 0.5).ceil() as i32, hi as i32)
+    } else {
+        let lo = if closed_end { (bu - 0.5).ceil() } else { (bu - 0.5).floor() + 1.0 };
+        (lo as i32, (au - 0.5).floor() as i32)
+    };
+    let slope = dv / du;
+    for k in k0..=k1 {
+        let v = av + (k as f32 + 0.5 - au) * slope;
+        put(k, v.floor() as i32);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::line::{Knot, Mode};
+    use crate::{Knot, Mode};
 
     #[test]
     fn spans_are_the_pixels_within_the_stroke() {

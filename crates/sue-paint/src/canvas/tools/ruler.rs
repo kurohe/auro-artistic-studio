@@ -289,8 +289,7 @@ impl SuePaint {
             return;
         };
         if points.len() >= 2 {
-            // Smoothed a little, as a pen line would be.
-            let path = crate::rulers::Path::curve(&crate::correct::simplified_points(&points, 1.0));
+            let path = crate::rulers::Path::pen(&points);
             self.add_ruler_path(cx, path, &tr!("create-ruler"));
         }
     }

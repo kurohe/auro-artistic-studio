@@ -163,7 +163,7 @@ impl PlatformPaths {
         Ok(paths)
     }
 
-    /// Directory holding `.suerice` files.
+    /// Directory holding rice TOML files.
     #[must_use]
     pub fn rice_dir(&self) -> PathBuf {
         self.config_dir.join("rice")

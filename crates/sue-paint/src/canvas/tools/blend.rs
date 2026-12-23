@@ -1,5 +1,6 @@
-//! The Blend tool on the canvas: blur, finger tip and copy stamp dabbed
-//! along the drag, the whole drag one undo step.
+//! The Blend tool on the canvas: finger tip and copy stamp dabbed along the
+//! drag, the whole drag one undo step. Blur and Liquify are Pictor strokes
+//! (`canvas/draw.rs`).
 
 use egui::{Pos2, Rect};
 use sue_wm::{AppletContext, ArenaEdit};
@@ -17,10 +18,9 @@ impl SuePaint {
         cx.notify(tr!("copy-stamp-source-set"));
     }
 
-    /// The Blend tool pressed: a blend drag begins (Copy stamp needs its
-    /// source set first). A blender of the brush engine (Blend, Painterly
-    /// blender and the rest) is a stroke of the engine on the layer's own
-    /// pixels.
+    /// The Blend tool pressed. Blur and Liquify are Pictor strokes
+    /// (`canvas/draw.rs`); the rest are dabbed here (Copy stamp needs its
+    /// source set first).
     pub(super) fn blend_press(&mut self, press: &Press, sub: &SubTool, cx: &mut AppletContext<'_>) {
         let p = press.p;
         // The blend reads and writes the layer where it is kept, not
@@ -36,15 +36,8 @@ impl SuePaint {
             }
         };
         let arena = &cx.world.arena;
-        if crate::canvas::engine::is_blender(sub) {
-            self.engine_press(
-                press.pos,
-                sub,
-                press.modifiers,
-                press.viewport,
-                press.size,
-                cx,
-            );
+        if sub.mode == crate::blend::BLUR || crate::blend::is_liquify(sub.mode) {
+            self.draw_press(press.pos, sub, press.viewport, press.size, cx);
             return;
         }
         let (target, offset) = (info.id, info.style.offset);
@@ -95,7 +88,9 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
     ) {
         let sub = self.toolbox.current().clone();
-        let kind = crate::blend::BlendKind::of_mode(sub.mode);
+        let Some(kind) = crate::blend::BlendKind::of_mode(sub.mode) else {
+            return;
+        };
         let Some(view) = self.docs.get(self.active).map(|doc| doc.view) else {
             return;
         };
@@ -150,14 +145,7 @@ impl SuePaint {
                             )
                         })
                     } else {
-                        // Liquify keeps its middle whole as far out as
-                        // its Hardness says (crash course CC-4).
-                        let hardness = if crate::blend::is_liquify(sub.mode) {
-                            sub.tip.hardness
-                        } else {
-                            0.0
-                        };
-                        crate::blend::dab_hard(
+                        crate::blend::dab(
                             pixels,
                             width,
                             height,
@@ -166,7 +154,6 @@ impl SuePaint {
                             radius,
                             sub.tip.opacity,
                             motion,
-                            hardness,
                         )
                     };
                     if let Some([x0, y0, x1, y1]) = changed {

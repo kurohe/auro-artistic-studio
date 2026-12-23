@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn one_history_undoes_data_and_theme_edits_in_order() {
         let mut world = World {
-            rice: RiceSchema::parse("layout {\n  gap: 8; /* [0..64] */\n}\n").unwrap(),
+            rice: RiceSchema::parse("[layout.gap]\nvalue = 8\nrange = [0, 64]\n").unwrap(),
             ..World::default()
         };
         let handle = world.arena.spawn("Note", StringBuffer::new());

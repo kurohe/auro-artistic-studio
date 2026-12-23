@@ -1,16 +1,15 @@
 //! # sue-rice: the introspective theme and settings engine
 //!
-//! Parses `.suerice` files and `appearance.conf` (CSS-shaped) and turns every
-//! key into a typed
+//! Parses the rice TOML file and turns every setting into a typed
 //! [`RiceParameter`], inferring sliders, toggles, color pickers, dropdowns,
-//! keybind recorders and shader pickers from the values and from inline
-//! metadata comments such as `/* [0..64] */`. [`SettingsTree::build`] produces the
+//! keybind recorders and shader pickers from the values and from each table's
+//! `range`, `choices` and `kind`. [`SettingsTree::build`] produces the
 //! Settings GUI descriptors, edits flow back through [`SetRiceValue`] (an
-//! undoable transaction), and [`RiceSchema::to_suerice`] writes the file back
+//! undoable transaction), and [`RiceSchema::to_toml`] writes the file back
 //! with every untouched byte preserved.
 //!
 //! [`HardwareProfile`] lives here too, so the frame and shader budget is itself
-//! riceable. [`ThemePreset`]s apply a whole palette as one undoable step.
+//! riceable.
 //!
 //! Specification: `HUMANZ.md` §4.
 
@@ -18,7 +17,6 @@ mod error;
 mod gui;
 mod parameter;
 mod parser;
-mod preset;
 mod profile;
 mod schema;
 mod value;
@@ -26,20 +24,13 @@ mod value;
 pub use error::{RiceDiagnostic, RiceError};
 pub use gui::{Control, SettingsSection, SettingsTree, SettingsWidget};
 pub use parameter::{RiceDeclaration, RiceParameter};
-pub use preset::{ThemePreset, builtin_presets};
 pub use profile::{FrameBudget, HardwareProfile};
-pub use schema::{
-    APPEARANCE_SECTIONS, RegisterOutcome, RiceEntry, RiceSchema, SetRiceValue, SetRiceValues,
-    split_appearance,
-};
+pub use schema::{RegisterOutcome, RiceEntry, RiceSchema, SetRiceValue, SetRiceValues};
 pub use value::{Keybind, Keybinds, Rgba, RiceValue};
 
 /// The rice Sue ships with. Its keys match the declarations of the engine
 /// crates (tested in `sue-wm`).
-pub const DEFAULT_RICE: &str = concat!(
-    include_str!("../rice/default.suerice"),
-    include_str!("../rice/appearance.conf")
-);
+pub const DEFAULT_RICE: &str = include_str!("../rice/default.toml");
 
 /// File extensions recognised as shader sources.
 pub const SHADER_EXTENSIONS: &[&str] = &[

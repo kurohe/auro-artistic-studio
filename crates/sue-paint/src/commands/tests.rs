@@ -429,8 +429,6 @@ fn the_palette_offers_what_it_offered() {
             "file.fonts",
             "file.import.pose_scanner",
             "file.batch_convert",
-            "story.webtoon.right_to_left",
-            "story.webtoon.left_to_right",
             "anim.cel.rename_timeline",
             "anim.cel.rename_layer",
             // The Timeline palette's own commands (its menu and right
@@ -730,8 +728,8 @@ fn every_menu_item_shows_the_chord_that_runs_it() {
 /// it has such a test and is named in this list.
 #[test]
 fn every_command_is_in_a_group_whose_commands_are_all_run_by_a_test() {
-    const RUN_GROUP_BY_GROUP: [&str; 13] = [
-        "anim", "canvas", "edit", "figure", "file", "filter", "help", "layer", "select", "story",
+    const RUN_GROUP_BY_GROUP: [&str; 12] = [
+        "anim", "canvas", "edit", "figure", "file", "filter", "help", "layer", "select",
         "tool", "view", "window",
     ];
     // Groups that set up tools, color sets and touch, kept in Sue

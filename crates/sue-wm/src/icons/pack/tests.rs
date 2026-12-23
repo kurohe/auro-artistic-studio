@@ -5,7 +5,6 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Color32, Context, Rect, TextureId, pos2, vec2};
-use sue_core::ReversibleTransaction as _;
 
 use super::super::headless;
 use super::super::{Icon, IconStyle, paint, weight};
@@ -749,16 +748,10 @@ fn pack_contact_sheet() {
     let pack = Pack::from_files("test", &files);
     let set = pack.set();
     let drawn = pack.drawn();
-    for name in ["void", "paper"] {
-        let theme = {
-            let mut rice = sue_rice::RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
-            let preset = sue_rice::builtin_presets()
-                .into_iter()
-                .find(|preset| preset.id == name)
-                .unwrap();
-            preset.transaction(&rice).apply(&mut rice).unwrap();
-            crate::Theme::from_rice(&rice)
-        };
+    for name in ["default"] {
+        let theme = crate::Theme::from_rice(
+            &sue_rice::RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap(),
+        );
         let zoom = 6;
         let row = 24 * zoom + 16;
         let half = 16 + 24 + 48 + 4 * 12 + 24 * zoom + 12;

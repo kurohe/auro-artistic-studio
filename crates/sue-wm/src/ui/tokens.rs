@@ -619,17 +619,6 @@ mod tests {
 
     use super::*;
 
-    /// Sue's theme with each built-in preset's colors.
-    fn presets() -> Vec<(String, Theme)> {
-        let mut rice = RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
-        crate::register_rice(&mut rice).unwrap();
-        let sue = Theme::from_rice(&rice);
-        sue_rice::builtin_presets()
-            .iter()
-            .map(|preset| (preset.id.clone(), sue.with_preset(preset)))
-            .collect()
-    }
-
     fn default_theme() -> Theme {
         let mut rice = RiceSchema::new();
         crate::register_rice(&mut rice).unwrap();
@@ -649,10 +638,8 @@ mod tests {
     }
 
     #[test]
-    fn every_preset_reads() {
-        let presets = presets();
-        assert_eq!(presets.len(), 4);
-        for (id, theme) in &presets {
+    fn the_default_theme_reads() {
+        for (id, theme) in &[("default", default_theme())] {
             let surfaces: Vec<Color32> = (0..=3).map(|level| theme.surface(level)).collect();
             let fills = [
                 theme.fill_hover(),

@@ -1009,15 +1009,10 @@ mod tests {
     use super::*;
     use crate::style::Fonts;
 
-    /// Sue's theme with each built-in preset's colors.
-    fn presets() -> Vec<(String, Theme)> {
+    fn default_theme() -> Theme {
         let mut rice = sue_rice::RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
         sue_wm::register_rice(&mut rice).unwrap();
-        let sue = Theme::from_rice(&rice);
-        sue_rice::builtin_presets()
-            .iter()
-            .map(|preset| (preset.id.clone(), sue.with_preset(preset)))
-            .collect()
+        Theme::from_rice(&rice)
     }
 
     /// The pages Sue shows: white paper, and dark paper in each theme's
@@ -1041,10 +1036,8 @@ mod tests {
     }
 
     #[test]
-    fn every_mark_reads_on_every_page_of_every_theme() {
-        let presets = presets();
-        assert!(presets.len() >= 3);
-        for (id, theme) in &presets {
+    fn every_mark_reads_on_every_page() {
+        for (id, theme) in &[("default", default_theme())] {
             for ink in pages(theme) {
                 let marks = PageMarks::resolve(theme, &ink);
                 let paper = ink.paper;
@@ -1101,9 +1094,9 @@ mod tests {
 
     #[test]
     fn a_monochrome_theme_gives_monochrome_marks() {
-        // Sue's own themes leave danger, info and warning at the text
+        // Sue's own theme leaves danger, info and warning at the text
         // color: no hue enters the page.
-        for (id, theme) in &presets() {
+        for (id, theme) in &[("default", default_theme())] {
             let ink = Ink::paper();
             let marks = PageMarks::resolve(theme, &ink);
             for color in [
@@ -1127,7 +1120,7 @@ mod tests {
 
     #[test]
     fn marks_follow_the_theme() {
-        let (_, mut theme) = presets().remove(0);
+        let mut theme = default_theme();
         let ink = Ink::paper();
         let before = PageMarks::resolve(&theme, &ink);
         // A theme whose focus is a hue gets handles of that hue, darkened

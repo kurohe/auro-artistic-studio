@@ -49,7 +49,7 @@ impl SuePaint {
 
     /// A new layer over the current one to draw the selection on, with the
     /// Figure tool in hand.
-    fn begin_selection(&mut self, cx: &mut AppletContext<'_>) {
+    pub(crate) fn begin_selection(&mut self, cx: &mut AppletContext<'_>) {
         self.toolbox.pick(Tool::Figure);
         let selected = self.picked_layers(&cx.world.arena);
         let Some(picture) = self.picture() else {
@@ -82,7 +82,7 @@ impl SuePaint {
 
     /// Confirm selection: the drawn layer takes what it covers, grouped out
     /// of sight, and the Move Layer tool is in hand to carry it.
-    fn confirm_selection(&mut self, cx: &mut AppletContext<'_>) {
+    pub(crate) fn confirm_selection(&mut self, cx: &mut AppletContext<'_>) {
         let Some(layer) = self.selection_session else {
             return;
         };

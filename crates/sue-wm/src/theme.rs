@@ -12,7 +12,7 @@ use std::time::Duration;
 use egui::epaint::Shadow;
 use egui::style::{Selection, TextCursorStyle, WidgetVisuals, Widgets};
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
-use sue_rice::{Rgba, RiceSchema, ThemePreset};
+use sue_rice::{Rgba, RiceSchema};
 
 use crate::ui::{Motion, Pace, Radius, Space, TextRole};
 
@@ -100,48 +100,6 @@ pub const COLOR_KEYS: [&str; 13] = [
 
 impl Theme {
     /// The color named by `key` (one of [`COLOR_KEYS`]).
-    fn color_mut(&mut self, key: &str) -> Option<&mut Color32> {
-        Some(match key {
-            "void" => &mut self.void,
-            "panel" => &mut self.panel,
-            "pill" => &mut self.pill,
-            "hover" => &mut self.hover,
-            "active" => &mut self.active,
-            "border" => &mut self.border,
-            "border_active" => &mut self.border_active,
-            "text" => &mut self.text,
-            "muted" => &mut self.muted,
-            "selection" => &mut self.selection,
-            "selection_text" => &mut self.selection_text,
-            "grid" => &mut self.grid,
-            "shadow" => &mut self.shadow,
-            _ => return None,
-        })
-    }
-
-    /// This theme with a preset's colors (its `colors.*` values).
-    #[must_use]
-    pub fn with_preset(&self, preset: &ThemePreset) -> Self {
-        let mut theme = self.clone();
-        for (path, value) in &preset.values {
-            if let (Some(key), sue_rice::RiceValue::Color(rgba)) =
-                (path.strip_prefix("colors."), value)
-                && let Some(slot) = theme.color_mut(key)
-            {
-                *slot = color(rgba.to_owned());
-            }
-        }
-        theme
-    }
-
-    /// The theme a studio wears: `<section>.theme` names a preset, the Sue
-    /// theme (this one, so it follows every change to Sue's colors), or its
-    /// own colors in `<section>_colors`. A studio with no such setting
-    /// wears this theme.
-    #[must_use]
-    pub fn for_studio(&self, _rice: &RiceSchema, _section: &str, _presets: &[ThemePreset]) -> Self {
-        self.clone()
-    }
 
     /// Reads the theme from `rice`, falling back to the shipped defaults for
     /// anything missing.
@@ -564,46 +522,4 @@ mod tests {
         assert_eq!(sharp.window_corner_radius, CornerRadius::ZERO);
     }
 
-    #[test]
-    fn light_presets_make_light_visuals() {
-        let mut rice = RiceSchema::new();
-        crate::register_rice(&mut rice).unwrap();
-        let sue = Theme::from_rice(&rice);
-        assert!(!sue.is_light() && sue.visuals(None).dark_mode);
-        let presets = sue_rice::builtin_presets();
-        let paper = presets.iter().find(|preset| preset.id == "paper").unwrap();
-        let paper = sue.with_preset(paper);
-        let visuals = paper.visuals(None);
-        assert!(paper.is_light() && !visuals.dark_mode);
-        // Its own colors still win over egui's light ones.
-        assert_eq!(visuals.widgets.inactive.fg_stroke.color, paper.text);
-        assert_eq!(visuals.window_fill, paper.panel);
-    }
-
-    /// Phase 6 polish: Paper's secondary text (a layer's "100 % Normal",
-    /// a caption, a field's unit) read faint, since egui drew dark glyphs
-    /// on light pages from their raw coverage, thin in the light
-    /// interface font. Every preset now draws glyphs at full weight, and
-    /// its secondary text reads at 4.5 to 1 or more on every surface.
-    #[test]
-    fn every_preset_draws_secondary_text_readably() {
-        let mut rice = RiceSchema::new();
-        crate::register_rice(&mut rice).unwrap();
-        let sue = Theme::from_rice(&rice);
-        for preset in sue_rice::builtin_presets() {
-            let theme = sue.clone().with_preset(&preset);
-            let visuals = theme.visuals(None);
-            assert_eq!(
-                visuals.text_options.color_transfer_function,
-                egui::epaint::FontColorTransferFunction::TwoCoverageMinusCoverageSq,
-                "{}",
-                preset.id
-            );
-            for level in 0..=3 {
-                let surface = theme.surface(level);
-                let ratio = crate::ui::contrast(theme.text_muted(), surface);
-                assert!(ratio >= 4.5, "{} on surface {level}: {ratio}", preset.id);
-            }
-        }
-    }
 }

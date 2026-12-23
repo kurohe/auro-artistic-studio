@@ -1,4 +1,4 @@
-//! Points and integer rectangles.
+//! Vec2, IRect, pixel_center.
 
 use std::ops::{Add, Mul, Neg, Sub};
 

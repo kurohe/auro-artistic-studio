@@ -181,7 +181,7 @@ fn check_rice(subject: &mut Subject) -> Result<String, String> {
         tree.is_stale(&engine.world.rice),
         "the Settings tree missed the edit",
     )?;
-    let written = engine.world.rice.to_suerice();
+    let written = engine.world.rice.to_toml();
     let reparsed = RiceSchema::parse(&written).map_err(text)?;
     ensure(
         reparsed.get_i64("layout.padding") == Some(edited),
@@ -197,7 +197,7 @@ fn check_rice(subject: &mut Subject) -> Result<String, String> {
         "undo did not restore the padding",
     )?;
     ensure(
-        RiceSchema::parse(DEFAULT_RICE).map_err(text)?.to_suerice()
+        RiceSchema::parse(DEFAULT_RICE).map_err(text)?.to_toml()
             == DEFAULT_RICE.replace("\r\n", "\n"),
         "the default rice does not round-trip byte for byte",
     )?;

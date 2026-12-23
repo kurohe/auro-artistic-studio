@@ -56,7 +56,6 @@ pub mod quick;
 pub mod rulers;
 pub mod select;
 pub mod smart;
-pub mod story;
 pub mod templates;
 pub mod three;
 pub mod timelapse;

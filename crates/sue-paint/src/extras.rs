@@ -28,8 +28,6 @@ pub(crate) fn guide() -> Vec<String> {
         tr!("colors-set-the-main-color-x-switches"),
         tr!("selections"),
         tr!("selection-tools-make-selection-launcher-under"),
-        tr!("pages-and-books"),
-        tr!("comic-story-pages-story-menu-adds"),
         tr!("animation-2"),
         tr!("animation-timeline-new-timeline-starts-animation"),
         tr!("repeating-work"),

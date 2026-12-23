@@ -31,21 +31,16 @@ tool	Eyedropper	eyedropper	I
 group	Eyedropper
 sub	eyedropper	Obtain Display Color
 sub	eyedropper	Obtain Layer Color
-tool	Pixtor	pixtor	B
-group	Pixtor
-sub	pixtor	Pixtor
+tool	Pictor	pictor	B
+group	Pictor
+sub	pictor	Pictor
 tool	Eraser	eraser	E
 group	Eraser
 sub	eraser	Eraser
 tool	Blend	blend	J
 group	Blend
-sub	blend	Blend
 sub	blend	Blur
 sub	blend	Finger Tip
-sub	blend	Painterly blender
-sub	blend	Wet bleed blender
-sub	blend	Textured blender
-sub	blend	Soothing watercolor
 sub	blend	Copy stamp
 tool	Liquify	blend	J
 group	Liquify

@@ -573,18 +573,15 @@ mod tests {
     }
 
     #[test]
-    fn the_page_draws_in_every_preset_and_density() {
-        let base = shipped();
-        for preset in sue_rice::builtin_presets() {
-            let theme = base.with_preset(&preset);
-            for density in Density::ALL {
-                let ctx = egui::Context::default();
-                theme.apply(&ctx, None, None);
-                let mut demo = Demo::default();
-                let shapes = draw(&ctx, &theme, density, &mut demo, Vec::new());
-                assert!(shapes > 0, "{} {density:?}", preset.id);
-                assert_eq!(demo, Demo::default(), "drawing changes nothing");
-            }
+    fn the_page_draws_in_every_density() {
+        let theme = shipped();
+        for density in Density::ALL {
+            let ctx = egui::Context::default();
+            theme.apply(&ctx, None, None);
+            let mut demo = Demo::default();
+            let shapes = draw(&ctx, &theme, density, &mut demo, Vec::new());
+            assert!(shapes > 0, "{density:?}");
+            assert_eq!(demo, Demo::default(), "drawing changes nothing");
         }
     }
 

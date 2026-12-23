@@ -29,31 +29,6 @@ fn thumbnails(tour: &mut Tour<'_>) {
     tour.settle();
 }
 
-/// Applies the built-in preset `id`, as one step of the history.
-fn wear(tour: &mut Tour<'_>, id: &str) -> Result<(), String> {
-    let preset = sue_rice::builtin_presets()
-        .into_iter()
-        .find(|preset| preset.id == id)
-        .ok_or_else(|| format!("no {id} preset"))?;
-    let txn = preset.transaction(&tour.runtime.engine.world.rice);
-    tour.runtime
-        .engine
-        .history
-        .apply(&mut tour.runtime.engine.world, sue_wm::RiceEdit(txn))
-        .map_err(|error| error.to_string())?;
-    Ok(())
-}
-
-/// Takes the last preset off again.
-fn unwear(tour: &mut Tour<'_>) -> Result<(), String> {
-    tour.runtime
-        .engine
-        .history
-        .undo(&mut tour.runtime.engine.world)
-        .map_err(|error| error.to_string())?;
-    Ok(())
-}
-
 /// Scene 00. The Hub Sue opens on; 01. Sue Paint pinned with a click on its
 /// pin, and unpinned again.
 pub(super) fn opening(tour: &mut Tour<'_>) -> Result<(), String> {
@@ -66,9 +41,9 @@ pub(super) fn opening(tour: &mut Tour<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// 19b, 19c and 31a to 31f. The Hub with work in it: the novel saved as
+/// 19b and 31c. The Hub with work in it: the novel saved as
 /// a project, a picture opened in Sue Paint, and a picture another run
-/// kept unsaved. Home in the four presets, Files in Void, Paper and Gray.
+/// kept unsaved.
 pub(super) fn lists(tour: &mut Tour<'_>) -> Result<(), String> {
     let project = tour.home.join("Novel.sue");
     tour.runtime.save_project_to(&project)?;
@@ -90,25 +65,8 @@ pub(super) fn lists(tour: &mut Tour<'_>) -> Result<(), String> {
     to_the_hub(tour);
     thumbnails(tour);
     tour.shoot("19b-hub-home")?;
-    for (preset, name) in [
-        ("paper", "19c-hub-home-paper"),
-        ("gray", "31a-hub-home-gray"),
-        ("graphite", "31f-hub-home-graphite"),
-    ] {
-        wear(tour, preset)?;
-        tour.shoot(name)?;
-        unwear(tour)?;
-    }
     thumbnails(tour);
     tour.shoot("31c-hub-files")?;
-    for (preset, name) in [
-        ("paper", "31d-hub-files-paper"),
-        ("gray", "31e-hub-files-gray"),
-    ] {
-        wear(tour, preset)?;
-        tour.shoot(name)?;
-        unwear(tour)?;
-    }
     to_the_hub(tour);
     Ok(())
 }

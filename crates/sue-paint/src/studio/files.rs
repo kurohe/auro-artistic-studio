@@ -588,11 +588,8 @@ impl SuePaint {
             return;
         }
         let count = files.len();
-        for (index, file) in files.iter().enumerate() {
-            if index > 0 {
-                self.run("story.add", cx);
-            }
-            self.open_picked(cx, file, true);
+        for file in &files {
+            self.open_picked(cx, file, false);
         }
         self.last_dir = Some(dir.to_path_buf());
         cx.notify(tr!("batch-imported", count = count));
@@ -923,7 +920,7 @@ impl SuePaint {
         }
     }
 
-    /// File, Print: the pages (every page of a story, or the canvas) laid
+    /// File, Print: the canvas laid
     /// on paper as Print Settings says, written as a PDF and opened in the
     /// system's viewer to print.
     pub(crate) fn print_now(&mut self, cx: &mut AppletContext<'_>) {
@@ -931,17 +928,12 @@ impl SuePaint {
             return;
         };
         let arena = &cx.world.arena;
-        let ids = match self.story_here(arena) {
-            Some((_, pages, _)) if self.print.all_pages => pages,
-            _ => vec![picture],
-        };
         let options = RenderOptions {
             paper: true,
             drafts: false,
         };
-        let pages: Vec<RasterTile2D> = ids
-            .iter()
-            .filter_map(|page| composite::flatten(arena, *page, options))
+        let pages: Vec<RasterTile2D> = composite::flatten(arena, picture, options)
+            .into_iter()
             .collect();
         let entity = arena.get_by_id(picture).ok();
         let dpi = entity

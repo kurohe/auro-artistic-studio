@@ -74,8 +74,6 @@ fn a_picture(arena: &mut Arena) -> EntityId {
             ]
         }),
     );
-    let (mask, _) = doc::new_mask(arena, moved, |x, _| if x < 50 { 1.0 } else { 0.25 }).unwrap();
-    apply(arena, mask);
     apply(
         arena,
         doc::set(moved, picture::BLEND, BlendMode::GlowDodge.name()),
@@ -162,7 +160,7 @@ fn described(arena: &Arena, picture: EntityId) -> Vec<String> {
                 info.style.blend
             };
             format!(
-                "{:?} {} {} {:?} {} {} {} {} {:?} {} {}",
+                "{:?} {} {} {:?} {} {} {} {} {:?}",
                 info.kind,
                 info.name,
                 info.style.opacity,
@@ -172,8 +170,6 @@ fn described(arena: &Arena, picture: EntityId) -> Vec<String> {
                 info.style.draft,
                 doc::is_reference(arena, info.id),
                 folder,
-                doc::mask_of(arena, info.id).is_some(),
-                doc::mask_on(arena, info.id),
             )
         })
         .collect()
@@ -201,38 +197,6 @@ fn every_blend_mode_has_a_clip_number_both_ways() {
     assert_eq!(composite_of(BlendMode::GlowDodge), 10);
     assert_eq!(composite_of(BlendMode::AddGlow), 12);
     assert_eq!(blend_of(99), None);
-}
-
-#[test]
-fn a_picture_through_a_clip_comes_back_with_the_same_composite_and_layers() {
-    let mut arena = Arena::new();
-    let picture = a_picture(&mut arena);
-    let (bytes, report) = encode_with_report(&arena, picture).unwrap();
-    assert!(report.exact(), "{}", report.summary());
-    let doc = read(&bytes).unwrap();
-    assert_eq!(doc.sue, None, "no hidden copy of the project");
-    assert_eq!((doc.width, doc.height), (300, 260));
-    let (back, again, report) = opened(&bytes);
-    assert!(report.exact(), "{}", report.summary());
-    assert_eq!(
-        flat(&back, again),
-        flat(&arena, picture),
-        "the same picture"
-    );
-    assert_eq!(described(&back, again), described(&arena, picture));
-    let moved = doc::layers(&back, again)
-        .into_iter()
-        .find(|info| info.name == "Moved")
-        .unwrap()
-        .id;
-    let mask = doc::mask_of(&back, moved).unwrap();
-    assert_eq!(
-        doc::raster(&back, mask).unwrap().format(),
-        PixelFormat::Gray8,
-        "a gray mask, as Sue makes and paints them"
-    );
-    // Written again unchanged, the file is the same.
-    assert_eq!(encode(&back, again).unwrap(), bytes);
 }
 
 #[test]
@@ -353,65 +317,6 @@ fn as_0_0_75_wrote_it(arena: &Arena, picture: EntityId) -> Vec<u8> {
     file.set_arena(&out);
     let psd = crate::psd_io::to_psd(arena, picture).unwrap();
     sue_io::clip::encode_clip(&psd, 72.0, Some(&file.to_bytes())).unwrap()
-}
-
-#[test]
-fn a_hidden_project_opens_only_while_the_layers_match_it() {
-    let mut arena = Arena::new();
-    let picture = a_picture(&mut arena);
-    // Sue 0.0.75 left masks out of the copy it hid (they are not the
-    // picture's children), while the layers it wrote have them laid in:
-    // such a file opens from its layers, which show what it showed.
-    let bytes = as_0_0_75_wrote_it(&arena, picture);
-    let (_, _, report) = opened(&bytes);
-    assert!(report.stale_copy);
-    let moved = doc::layers(&arena, picture)
-        .into_iter()
-        .find(|info| info.name == "Moved")
-        .unwrap()
-        .id;
-    let unmask = doc::delete_mask(&arena, moved).unwrap();
-    apply(&mut arena, unmask);
-    let bytes = as_0_0_75_wrote_it(&arena, picture);
-    // As written: the copy, with its ids.
-    let fresh = Arena::new();
-    let (made, report) = open(&fresh, &bytes, "Picture", "Open").unwrap();
-    assert!(matches!(made, Opened::Copy(Some(_), id) if id == picture));
-    assert!(report.own_copy);
-    // Changed in Clip Studio afterwards: one layer painted over.
-    let mut doc = read(&bytes).unwrap();
-    let layer = doc
-        .root
-        .children
-        .iter_mut()
-        .find(|layer| !layer.is_folder() && !layer.is_paper())
-        .unwrap();
-    let [w, h] = layer.pixels.as_ref().unwrap().size().unwrap();
-    layer.pixels = Some(ClipBitmap::color(
-        w,
-        h,
-        &[1, 2, 3, 255].repeat((w * h) as usize),
-    ));
-    let changed = write(&doc).unwrap();
-    assert!(
-        read(&changed).unwrap().sue.is_some(),
-        "the copy is still in it"
-    );
-    let (back, again, report) = opened(&changed);
-    assert!(report.stale_copy, "the report says why");
-    assert!(report.summary().contains("does not match the layers"));
-    assert_ne!(again, picture, "a new picture from the layers");
-    assert_eq!(
-        doc::layers(&back, again).len(),
-        doc.all_layers().len(),
-        "every layer of the file"
-    );
-    // Renamed in Clip Studio: from the layers as well.
-    let mut doc = read(&bytes).unwrap();
-    doc.root.children[1].name.push_str(" (Clip Studio)");
-    let renamed = write(&doc).unwrap();
-    let (_, _, report) = opened(&renamed);
-    assert!(report.stale_copy);
 }
 
 #[test]

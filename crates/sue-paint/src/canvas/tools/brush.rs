@@ -1,9 +1,6 @@
-//! The brush tools on the canvas (Pen, Pencil, Brush, Airbrush, Eraser
-//! and Decoration): a stroke from press to release. Every stroke goes to
-//! the brush engine (`canvas/engine.rs`), with the rulers and grid it
-//! snaps to, symmetry, the selection it stays inside, Smart Shape, post
-//! correction and flick; the eraser on a vector layer takes lines away
-//! instead (`canvas/lines.rs`).
+//! The brush tools on the canvas: a stroke from press to release. The
+//! Pictor and the Eraser go to `sue-draw` (`canvas/draw.rs`), the others to
+//! the brush engine (`canvas/engine.rs`).
 
 use sue_wm::AppletContext;
 
@@ -58,14 +55,10 @@ impl SuePaint {
         self.engine_press(pos, &sub, modifiers, viewport, size, cx);
     }
 
-    /// The Pixtor tool pressed: the stroke goes to `sue-draw`
-    /// (`canvas/draw.rs`); what that does not take (the transparent color,
-    /// vector layers, locked transparent pixels, a selection) goes to the
-    /// brush engine.
-    pub(super) fn pixtor_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
+    /// The Pictor or the Eraser pressed.
+    pub(super) fn pictor_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
         let Press {
             pos,
-            modifiers,
             viewport,
             size,
             ..
@@ -73,9 +66,6 @@ impl SuePaint {
         if self.refuse_keyframed(cx, true) {
             return;
         }
-        if self.draw_press(pos, &sub, viewport, size, cx) {
-            return;
-        }
-        self.engine_press(pos, &sub, modifiers, viewport, size, cx);
+        self.draw_press(pos, &sub, viewport, size, cx);
     }
 }

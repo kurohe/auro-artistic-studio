@@ -20,7 +20,7 @@ use crate::color::{self, History};
 use crate::composite::Compositor;
 use crate::dialogs::Dialog;
 use crate::doc::{self};
-use crate::select::{Op, Selection};
+use crate::select::{Selection};
 use crate::tools::Toolbox;
 use crate::view::View;
 
@@ -160,7 +160,7 @@ impl Doc {
 /// What a press on the canvas started.
 #[derive(Debug)]
 pub(crate) enum Gesture {
-    /// A stroke of the Pixtor tool, on `sue-draw` (`canvas/draw.rs`).
+    /// A stroke of the Pictor tool, on `sue-draw` (`canvas/draw.rs`).
     Draw(Box<crate::canvas::draw::DrawStroke>),
     /// Drawing a ruler with the Ruler Pen (picture pixels).
     RulerPen { points: Vec<[f32; 2]> },
@@ -507,13 +507,6 @@ pub struct SuePaint {
     pub(crate) interface: String,
     /// Strokes near a grid line follow it (View, Snap to Grid).
     pub(crate) snap_grid: bool,
-    /// A page's crop marks and inner border show (View, Crop Frame).
-    pub(crate) crop_frame: bool,
-    /// The bleed beyond the finished page shows (View, Bleed).
-    pub(crate) bleed: bool,
-    /// The page shows as it will be cut, the bleed dimmed (View, Show
-    /// Page Image).
-    pub(crate) page_image: bool,
     /// Screen tone layers are tinted (View, Tone Area).
     pub(crate) tone_area: bool,
     /// The View menu's safety margin, vector paths and playback rate.
@@ -577,8 +570,6 @@ pub struct SuePaint {
     pub(crate) pending_command: Option<&'static str>,
     /// Effect line settings changed in Tool Property, to draw again.
     pub(crate) pending_effect: Option<(EntityId, crate::manga::EffectLines)>,
-    /// The Selection Launcher shows under the selection.
-    pub(crate) launcher: bool,
     /// The Transform launcher shows under a transform's box.
     pub(crate) transform_launcher: bool,
     /// The Text launcher shows under the current text layer.
@@ -734,7 +725,6 @@ pub struct SuePaint {
     pub(crate) set_tab: u8,
     pub(crate) tool_tab: u8,
     pub(crate) layer_tab: u8,
-    pub(crate) select_op: Op,
     pub(crate) renaming: Option<(EntityId, String)>,
     pub(crate) live: Option<LiveProperty>,
     pub(crate) grid: bool,
@@ -745,8 +735,6 @@ pub struct SuePaint {
     pub(crate) viewport: Rect,
     pub(crate) pointer: Option<Pos2>,
     pub(crate) thumbs: HashMap<EntityId, (u64, Vec<u8>, [u32; 2])>,
-    /// Page thumbnails for the Page Manager, by page.
-    pub(crate) page_thumbs: HashMap<EntityId, (u64, Vec<u8>, [u32; 2])>,
     pub(crate) preview: Option<(u64, Vec<u8>)>,
     /// Each sub tool's sample stroke for the Sub Tool list, by its tip.
     pub(crate) sub_previews: std::collections::HashMap<u64, Vec<u8>>,
@@ -798,8 +786,6 @@ pub struct SuePaint {
     /// How a turn of the view snaps: its step in degrees (0 turns
     /// freely), and whether Shift snaps it (by that step, else 45).
     pub(crate) turning: (f32, bool),
-    /// The Selection launcher's buttons and its settings popover.
-    pub(crate) launcher_set: crate::launchers::LauncherSet,
     /// How transforms, Mesh Transformation and Puppet warp behave: their
     /// Tool Property, kept between one use and the next.
     pub(crate) transform_prefs: crate::transform_ui::TransformPrefs,
@@ -809,9 +795,6 @@ pub struct SuePaint {
     /// The canvas chrome between frames: canvases in windows of their
     /// own, pictures dropped on the canvas, the tab menu.
     pub(crate) chrome: crate::canvas::Chrome,
-    /// The Page Manager while it shows in the canvas area, filling it or
-    /// docked beside the page (see `pages.rs`).
-    pub(crate) page_view: Option<crate::pages::PageView>,
     /// The frame border panels the Object tool picked last, by layer
     /// and index, for Divide Frame Border Equally and Combine Frames.
     pub(crate) comic_picked: Option<(EntityId, Vec<usize>)>,
@@ -844,7 +827,7 @@ pub struct SuePaint {
     /// The sub tools saved as defaults, the brush shapes registered and
     /// the brush tip picker (`brush_rows`).
     pub(crate) brush_work: crate::brush_rows::BrushWork,
-    /// The Pixtor's Texture box: the picture in it.
+    /// The Pictor's Texture box: the picture in it.
     pub(crate) texture_box: TextureBox,
     /// File, New's template, put on the new canvas on the next frame, so
     /// it is a step of that canvas's own history.
@@ -894,9 +877,6 @@ impl Default for SuePaint {
             advanced_fill: crate::dialogs::AdvancedFill::default(),
             interface: "auto".to_owned(),
             snap_grid: false,
-            crop_frame: true,
-            bleed: true,
-            page_image: false,
             tone_area: false,
             view_marks: crate::commands::ViewMarks::default(),
             proof_on: false,
@@ -928,7 +908,6 @@ impl Default for SuePaint {
             polyline_for: None,
             pending_effect: None,
             pending_command: None,
-            launcher: true,
             transform_launcher: true,
             text_launcher: true,
             object_launcher: true,
@@ -996,7 +975,6 @@ impl Default for SuePaint {
             set_tab: 0,
             tool_tab: 1,
             layer_tab: 0,
-            select_op: Op::Replace,
             renaming: None,
             live: None,
             grid: false,
@@ -1007,7 +985,6 @@ impl Default for SuePaint {
             viewport: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             pointer: None,
             thumbs: HashMap::new(),
-            page_thumbs: HashMap::new(),
             preview: None,
             sub_previews: std::collections::HashMap::new(),
             last_dir: None,
@@ -1046,11 +1023,9 @@ impl Default for SuePaint {
             held_tool: None,
             move_lift: false,
             turning: (0.0, true),
-            launcher_set: crate::launchers::LauncherSet::default(),
             transform_prefs: crate::transform_ui::TransformPrefs::default(),
             light_centre: [0.0; 2],
             chrome: crate::canvas::Chrome::default(),
-            page_view: None,
             comic_picked: None,
             tool_palettes: crate::panels::ToolPalettes::default(),
             layer_palette: crate::panels::LayerPalette::default(),

@@ -1,128 +1,12 @@
-//! The fitted line: a short list of knots with one cubic between neighbors.
+//! A fitted line with fewer knots.
 
-use crate::geom::{pixel_center, IRect, Vec2};
-use crate::render::for_each_piece;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Smooth,
-    Pixel,
-}
-
-/// One knot of a fitted line.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Knot {
-    pub pos: Vec2,
-    pub radius: f32,
-    /// Set at a sharp turn: the outgoing knob, relative to the knot (the
-    /// incoming one then has no length). `None` means both are automatic.
-    pub turn: Option<Vec2>,
-}
-
-impl Knot {
-    pub fn new(pos: Vec2, radius: f32) -> Self {
-        Self { pos, radius, turn: None }
-    }
-}
-
-/// One segment: four control points and the radius at each end. The radius
-/// changes in a straight line with the curve parameter.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cubic {
-    pub p: [Vec2; 4],
-    pub r: [f32; 2],
-}
-
-impl Cubic {
-    pub fn bounds(&self) -> IRect {
-        let (mut lo, mut hi) = (self.p[0], self.p[0]);
-        for q in &self.p[1..] {
-            lo = Vec2::new(lo.x.min(q.x), lo.y.min(q.y));
-            hi = Vec2::new(hi.x.max(q.x), hi.y.max(q.y));
-        }
-        IRect::from_bounds(lo, hi, self.r[0].max(self.r[1]).max(0.0) + 1.0)
-    }
-}
+use crate::{FittedLine, Knot, Mode, pixel_center, unit};
 
 /// A kept knot is a sharp turn when the cosine of the turn between its
 /// chords is below this (the fitter's default, sixty degrees).
 const SIMPLIFY_CORNER_COS: f32 = 0.5;
 
-/// The unit direction and the length of `v`; a zero vector gives zeros.
-/// This is the one square root of a chord.
-pub(crate) fn unit(v: Vec2) -> (Vec2, f32) {
-    let l = v.len();
-    if l < 1e-9 {
-        (Vec2::ZERO, 0.0)
-    } else {
-        (v * (1.0 / l), l)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct FittedLine {
-    pub(crate) mode: Mode,
-    pub(crate) pos_tol: f32,
-    pub(crate) knots: Vec<Knot>,
-}
-
 impl FittedLine {
-    pub fn new(mode: Mode, pos_tol: f32) -> Self {
-        Self { mode, pos_tol, knots: Vec::new() }
-    }
-    pub fn knots(&self) -> &[Knot] {
-        &self.knots
-    }
-    pub fn segment_count(&self) -> usize {
-        self.knots.len().saturating_sub(1)
-    }
-
-    /// The handle offsets of knot `i` as drawn: `(in, out)`. At a smooth
-    /// knot the tangent is the normalized sum of the unit incoming and
-    /// outgoing chords, at an end it follows its own chord, and each handle
-    /// is a third of its chord. In pixel mode the handle's end point snaps
-    /// to a pixel center.
-    fn offsets(&self, i: usize) -> (Vec2, Vec2) {
-        let n = self.knots.len();
-        let k = &self.knots[i];
-        if let Some(out) = k.turn {
-            return (Vec2::ZERO, out);
-        }
-        let (u_in, l_in) = if i > 0 { unit(k.pos - self.knots[i - 1].pos) } else { (Vec2::ZERO, 0.0) };
-        let (u_out, l_out) = if i + 1 < n { unit(self.knots[i + 1].pos - k.pos) } else { (Vec2::ZERO, 0.0) };
-        // Both handles lie on one line through the knot (the tangent).
-        let (t_in, t_out) = if l_in > 0.0 && l_out > 0.0 {
-            let s = u_in + u_out;
-            let l = s.len();
-            let t = if l < 1e-4 {
-                // A full reversal has no average direction: go across it.
-                Vec2::new(-u_in.y, u_in.x)
-            } else {
-                s * (1.0 / l)
-            };
-            (t, t)
-        } else if l_out > 0.0 {
-            (u_out, u_out)
-        } else {
-            (u_in, u_in)
-        };
-        let mut o_in = -t_in * (l_in / 3.0);
-        let mut o_out = t_out * (l_out / 3.0);
-        if self.mode == Mode::Pixel {
-            o_in = pixel_center(k.pos + o_in) - k.pos;
-            o_out = pixel_center(k.pos + o_out) - k.pos;
-        }
-        (o_in, o_out)
-    }
-
-    /// The same line rendered by the rules of `mode`. A line fitted in
-    /// smooth mode (cheap to fit, whatever the brush) can be written as the
-    /// pixels of pixel mode: a pixel is on when its center is within the
-    /// stroke, and a line a pixel thick or less is a classic one-pixel line.
-    pub fn with_mode(&self, mode: Mode) -> FittedLine {
-        FittedLine { mode, ..self.clone() }
-    }
-
     /// A copy with fewer knots (Douglas-Peucker over the knots, worked with
     /// a stack so a long stroke cannot overflow it), sharp turns kept: a
     /// knot may be dropped when it is within `pos_frac` of its own
@@ -197,28 +81,12 @@ impl FittedLine {
         }
         FittedLine { mode: self.mode, pos_tol: self.pos_tol, knots }
     }
-
-    /// Segment `i`, between knots `i` and `i + 1`.
-    pub fn cubic(&self, i: usize) -> Cubic {
-        let (a, b) = (&self.knots[i], &self.knots[i + 1]);
-        let (_, out_a) = self.offsets(i);
-        let (in_b, _) = self.offsets(i + 1);
-        Cubic { p: [a.pos, a.pos + out_a, b.pos + in_b, b.pos], r: [a.radius, b.radius] }
-    }
-
-    /// The line as straight pieces `(a, ra, b, rb)` within `tol` of the curve.
-    pub fn polyline(&self, tol: f32) -> Vec<(Vec2, f32, Vec2, f32)> {
-        let mut out = Vec::new();
-        for i in 0..self.segment_count() {
-            for_each_piece(&self.cubic(i), tol, |a, ra, b, rb, _| out.push((a, ra, b, rb)));
-        }
-        out
-    }
 }
 
 #[cfg(test)]
 mod simplify_tests {
     use super::*;
+    use crate::Vec2;
 
     fn line(points: &[(f32, f32)]) -> FittedLine {
         let mut l = FittedLine::new(Mode::Smooth, 0.25);

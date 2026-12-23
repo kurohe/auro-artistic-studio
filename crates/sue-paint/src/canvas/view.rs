@@ -6,7 +6,6 @@ use egui::{
     Align2, Color32, CornerRadius, Id, Key, Mesh, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2,
     WidgetInfo, pos2,
 };
-use sue_model::picture;
 use sue_wm::ui::{Density, Radius, Space, TextRole};
 use sue_wm::{AppletContext, Theme};
 
@@ -109,126 +108,6 @@ impl SuePaint {
                 doc.view.corners(viewport, size),
                 1.0,
             ));
-        }
-    }
-
-    /// A comic page's frames: the finished size (the crop frame and its
-    /// marks), the bleed beyond it and the inner border inside it, from
-    /// the page's settings or Clip Studio Paint's defaults (3 mm of bleed,
-    /// a 10 mm inner border).
-    pub(super) fn page_frames(
-        &mut self,
-        ui: &mut Ui,
-        viewport: Rect,
-        size: [u32; 2],
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        let Some(doc) = self.docs.get(self.active) else {
-            return;
-        };
-        let arena = &cx.world.arena;
-        // The folio, as it will print.
-        if let Some((text, at, points)) = crate::story::folio_for(arena, doc.picture) {
-            let view = doc.view;
-            let at = view.to_screen(viewport, size, pos2(at[0], at[1]));
-            ui.painter().with_clip_rect(viewport).text(
-                at,
-                egui::Align2::CENTER_CENTER,
-                text,
-                egui::FontId::proportional((points * view.zoom).max(4.0)),
-                Color32::BLACK,
-            );
-        }
-        if crate::story::story_of(arena, doc.picture).is_none()
-            || !(self.crop_frame || self.bleed || self.page_image)
-        {
-            return;
-        }
-        let entity = arena.get_by_id(doc.picture).ok();
-        let number = |key: &str| {
-            entity
-                .and_then(|entity| entity.property(key))
-                .and_then(sue_core::Value::as_f64)
-        };
-        let dpi = number(picture::DPI).unwrap_or(72.0) as f32;
-        let mm = dpi / 25.4;
-        let bleed = number(crate::story::PAGE_BLEED).map_or(3.0 * mm, |value| value as f32 * mm);
-        let inner = number(crate::story::PAGE_INNER).map_or(10.0 * mm, |value| value as f32 * mm);
-        let (w, h) = (size[0] as f32, size[1] as f32);
-        let view = doc.view;
-        let screen = |x: f32, y: f32| view.to_screen(viewport, size, pos2(x, y));
-        let painter = ui.painter().with_clip_rect(viewport);
-        let quad = |x0: f32, y0: f32, x1: f32, y1: f32| {
-            vec![
-                screen(x0, y0),
-                screen(x1, y0),
-                screen(x1, y1),
-                screen(x0, y1),
-            ]
-        };
-        if self.page_image && bleed > 0.0 {
-            // The bleed dimmed, as the page will be cut.
-            let dim = Color32::from_black_alpha(110);
-            for (x0, y0, x1, y1) in [
-                (0.0, 0.0, w, bleed),
-                (0.0, h - bleed, w, h),
-                (0.0, bleed, bleed, h - bleed),
-                (w - bleed, bleed, w, h - bleed),
-            ] {
-                painter.add(Shape::convex_polygon(
-                    quad(x0, y0, x1, y1),
-                    dim,
-                    Stroke::NONE,
-                ));
-            }
-        }
-        let outline = |points: Vec<Pos2>, stroke: Stroke| {
-            painter.add(Shape::closed_line(points, stroke));
-        };
-        if self.bleed && bleed > 0.0 {
-            outline(
-                quad(0.5, 0.5, w - 0.5, h - 0.5),
-                Stroke::new(theme.border_width, Color32::from_rgb(230, 60, 60)),
-            );
-        }
-        if self.crop_frame {
-            outline(
-                quad(bleed, bleed, w - bleed, h - bleed),
-                Stroke::new(theme.border_width, Color32::from_rgb(40, 110, 230)),
-            );
-            if inner > 0.0 {
-                outline(
-                    quad(
-                        bleed + inner,
-                        bleed + inner,
-                        w - bleed - inner,
-                        h - bleed - inner,
-                    ),
-                    Stroke::new(
-                        theme.border_width,
-                        Color32::from_rgb(40, 110, 230).gamma_multiply(0.6),
-                    ),
-                );
-            }
-            // Crop marks at each corner, outside the finished page.
-            let mark = Stroke::new(theme.border_width, theme.text_muted());
-            for (cx_, cy_, sx, sy) in [
-                (bleed, bleed, -1.0, -1.0),
-                (w - bleed, bleed, 1.0, -1.0),
-                (bleed, h - bleed, -1.0, 1.0),
-                (w - bleed, h - bleed, 1.0, 1.0),
-            ] {
-                let reach = bleed.max(4.0 * mm);
-                painter.line_segment(
-                    [screen(cx_ + sx * 1.0, cy_), screen(cx_ + sx * reach, cy_)],
-                    mark,
-                );
-                painter.line_segment(
-                    [screen(cx_, cy_ + sy * 1.0), screen(cx_, cy_ + sy * reach)],
-                    mark,
-                );
-            }
         }
     }
 

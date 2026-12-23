@@ -59,7 +59,6 @@ pub mod materials;
 mod menus;
 mod mobile;
 mod modifier_keys;
-mod pages;
 mod panels;
 mod prefs;
 pub mod simple;
@@ -74,7 +73,7 @@ pub mod view;
 pub use sue_picture::{
     anim, blend, brush, camera, color, colorize, composite, correct, decoration, doc, effects,
     figure, fill, filters, gradient, gradient_map, manga, model3d, print, proof, psd_io,
-    quick, rulers, select, story, templates, three, timelapse, tools, warp,
+    quick, rulers, select, templates, three, timelapse, tools, warp,
 };
 // Private in Sue Paint before the move, so private here still.
 use sue_picture::comps;

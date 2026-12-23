@@ -597,7 +597,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         let dir = std::env::temp_dir().join(format!("sue-fs-test-{}-{unique}", std::process::id()));
-        let file = dir.join("nested").join("default.suerice");
+        let file = dir.join("nested").join("default.toml");
         write_atomic(&file, b"gap = 8\n").unwrap();
         write_atomic(&file, b"gap = 12\n").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"gap = 12\n");

@@ -12,11 +12,6 @@ pub(crate) const SMART_HOLD: &str = "sue_paint.smart_shape_hold";
 /// How long to hold still for it.
 pub(crate) const SMART_HOLD_SECONDS: &str = "sue_paint.smart_shape_hold_seconds";
 
-/// No blender can run without a painting engine.
-pub(crate) fn is_blender(_sub: &SubTool) -> bool {
-    false
-}
-
 impl SuePaint {
     pub(super) fn engine_take_samples(&mut self) -> bool {
         false

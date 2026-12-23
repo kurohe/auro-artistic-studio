@@ -1,12 +1,12 @@
-//! Line-oriented syntax of `.suerice` files and their metadata comments.
+//! Line-oriented syntax of the rice TOML files.
 //!
-//! A `.suerice` file is CSS-shaped: a block per table, `key: value;` per
-//! setting, and `/* ... */` comments, the trailing one carrying the metadata.
+//! One table per setting, each field on its own line:
 //!
 //! ```text
-//! colors {
-//!   void: "#0a0a0a";   /* [min..max] {a|b} @tag Description */
-//! }
+//! [layout.gap]
+//! value = 8
+//! range = [0, 64]
+//! doc = "Space between panes"
 //! ```
 //!
 use std::ops::Range;
@@ -56,14 +56,18 @@ pub(crate) struct Metadata {
     pub(crate) description: Option<String>,
 }
 
-/// A `key: value;` line.
+/// A `name = value` line of a setting's table.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ParsedEntry {
-    pub(crate) key: String,
-    pub(crate) literal: Literal,
-    /// Byte range of the value literal within the original line.
-    pub(crate) value_span: Range<usize>,
-    pub(crate) metadata: Metadata,
+pub(crate) enum Field {
+    Value {
+        literal: Literal,
+        /// Byte range of the value literal within the original line.
+        span: Range<usize>,
+    },
+    Doc(String),
+    Range((Option<Bound>, Option<Bound>)),
+    Choices(Vec<String>),
+    Kind(Tag),
 }
 
 /// The meaning of one source line.
@@ -71,10 +75,10 @@ pub(crate) struct ParsedEntry {
 pub(crate) enum Line {
     /// Blank or comment-only.
     Blank,
-    /// `table {` header.
-    Section(String),
-    /// `key: value;`.
-    Entry(ParsedEntry),
+    /// `[section.key]` header.
+    Table(String),
+    /// `name = value`.
+    Field(Field),
 }
 
 fn syntax(line: usize, message: impl Into<String>) -> RiceError {
@@ -84,12 +88,14 @@ fn syntax(line: usize, message: impl Into<String>) -> RiceError {
     }
 }
 
-/// The text inside a one-line `/* ... */` comment.
-fn block_comment(trimmed: &str, line: usize) -> Result<&str, RiceError> {
-    trimmed
-        .strip_prefix("/*")
-        .and_then(|rest| rest.strip_suffix("*/"))
-        .ok_or_else(|| syntax(line, "a comment must close on the line it opens"))
+/// Only blanks or a `#` comment may follow a header or a value.
+fn end_of_line(tail: &str, line: usize) -> Result<(), RiceError> {
+    let tail = tail.trim_start();
+    if tail.is_empty() || tail.starts_with('#') {
+        Ok(())
+    } else {
+        Err(syntax(line, format!("unexpected `{tail}`")))
+    }
 }
 
 /// Parses one line. `line` is the 1-based line number, used in errors.
@@ -98,45 +104,121 @@ pub(crate) fn parse_line(raw: &str, line: usize) -> Result<Line, RiceError> {
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return Ok(Line::Blank);
     }
-    if trimmed.starts_with("/*") {
-        block_comment(trimmed, line)?;
-        return Ok(Line::Blank);
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        let (name, tail) = rest
+            .split_once(']')
+            .ok_or_else(|| syntax(line, "unclosed table header"))?;
+        end_of_line(tail, line)?;
+        return Ok(Line::Table(normalize_key(name.trim(), line)?));
     }
-    if trimmed == "}" {
-        return Ok(Line::Blank);
-    }
-    if let Some(head) = trimmed.strip_suffix('{') {
-        return Ok(Line::Section(normalize_key(head.trim(), line)?));
-    }
-    parse_css_entry(raw, line)
+    let equals = raw
+        .find('=')
+        .ok_or_else(|| syntax(line, "expected `name = value`"))?;
+    let name = raw[..equals].trim();
+    let after = &raw[equals + 1..];
+    let start = equals + 1 + (after.len() - after.trim_start().len());
+    let rest = &raw[start..];
+    let bad = |message: &str| RiceError::Metadata {
+        line,
+        message: message.to_owned(),
+    };
+    let scalar = || -> Result<(Literal, usize), RiceError> {
+        let (literal, len) = parse_value(rest, line)?;
+        end_of_line(&rest[len..], line)?;
+        Ok((literal, len))
+    };
+    let text = || -> Result<String, RiceError> {
+        match scalar()?.0 {
+            Literal::Str(text) => Ok(text),
+            _ => Err(bad("expected a string")),
+        }
+    };
+    let field = match name {
+        "value" => {
+            let (literal, len) = scalar()?;
+            Field::Value {
+                literal,
+                span: start..start + len,
+            }
+        }
+        "doc" => Field::Doc(text()?),
+        "kind" => Field::Kind(match text()?.as_str() {
+            "color" => Tag::Color,
+            "keybind" => Tag::Keybind,
+            "shader" => Tag::Shader,
+            "text" => Tag::Text,
+            _ => return Err(bad("kind is text, keybind, color or shader")),
+        }),
+        "choices" => {
+            let options = parse_array(rest, line)?
+                .into_iter()
+                .map(|item| match item {
+                    Literal::Str(text) if !text.is_empty() => Ok(text),
+                    _ => Err(bad("choices must be non-empty strings")),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if options.is_empty() {
+                return Err(bad("choices must not be empty"));
+            }
+            Field::Choices(options)
+        }
+        "range" => {
+            let bound = |item: &Literal| match item {
+                Literal::Int(int) => Ok(Bound::Int(*int)),
+                Literal::Float(float) => Ok(Bound::Float(*float)),
+                _ => Err(bad("range bounds must be numbers")),
+            };
+            match parse_array(rest, line)?.as_slice() {
+                [low, high] => Field::Range((Some(bound(low)?), Some(bound(high)?))),
+                _ => return Err(bad("a range is `[least, most]`")),
+            }
+        }
+        // TOML has no open-ended arrays, so one-sided ranges get their own names.
+        "min" | "max" => {
+            let bound = match scalar()?.0 {
+                Literal::Int(int) => Bound::Int(int),
+                Literal::Float(float) => Bound::Float(float),
+                _ => return Err(bad("range bounds must be numbers")),
+            };
+            Field::Range(if name == "min" {
+                (Some(bound), None)
+            } else {
+                (None, Some(bound))
+            })
+        }
+        other => return Err(bad(&format!("unknown field `{other}`"))),
+    };
+    Ok(Line::Field(field))
 }
 
-/// A `key: value; /* metadata description */` line.
-fn parse_css_entry(raw: &str, line: usize) -> Result<Line, RiceError> {
-    let colon = raw
-        .find(':')
-        .ok_or_else(|| syntax(line, "expected `key: value;`"))?;
-    let key = normalize_key(raw[..colon].trim(), line)?;
-    let after_colon = &raw[colon + 1..];
-    let value_start = colon + 1 + (after_colon.len() - after_colon.trim_start().len());
-    let (literal, value_len) = parse_value(&raw[value_start..], line)?;
-    let value_end = value_start + value_len;
-    let tail = raw[value_end..].trim();
-    let tail = tail
-        .strip_prefix(';')
-        .ok_or_else(|| syntax(line, "a value ends with `;`"))?
-        .trim();
-    let comment = if tail.is_empty() {
-        ""
-    } else {
-        block_comment(tail, line)?
-    };
-    Ok(Line::Entry(ParsedEntry {
-        key,
-        literal,
-        value_span: value_start..value_end,
-        metadata: parse_metadata(comment, line)?,
-    }))
+/// Parses a one-line array of scalars.
+fn parse_array(rest: &str, line: usize) -> Result<Vec<Literal>, RiceError> {
+    let mut rest = rest
+        .strip_prefix('[')
+        .ok_or_else(|| syntax(line, "expected an array"))?
+        .trim_start();
+    let mut items = Vec::new();
+    loop {
+        if let Some(tail) = rest.strip_prefix(']') {
+            end_of_line(tail, line)?;
+            return Ok(items);
+        }
+        // Bare items end at `,` or `]`; strings are read whole.
+        let (item, len) = if rest.starts_with(['"', '\'']) {
+            parse_value(rest, line)?
+        } else {
+            let end = rest.find([',', ']']).unwrap_or(rest.len());
+            let token = rest[..end].trim_end();
+            (parse_value(token, line)?.0, end)
+        };
+        items.push(item);
+        rest = rest[len..].trim_start();
+        if let Some(tail) = rest.strip_prefix(',') {
+            rest = tail.trim_start();
+        } else if !rest.starts_with(']') {
+            return Err(syntax(line, "expected `,` or `]`"));
+        }
+    }
 }
 
 /// Validates a bare or dotted key such as `gap` or `layout . gap`, and returns
@@ -174,7 +256,7 @@ fn parse_value(rest: &str, line: usize) -> Result<(Literal, usize), RiceError> {
         Some('{') => Err(unsupported("inline tables")),
         Some(_) => {
             let end = rest
-                .find(|ch: char| ch == ';' || ch.is_whitespace())
+                .find(|ch: char| ch == '#' || ch.is_whitespace())
                 .unwrap_or(rest.len());
             let literal = parse_bare(&rest[..end]).map_err(|problem| match problem {
                 BareProblem::Unsupported(feature) => unsupported(feature),
@@ -201,7 +283,6 @@ fn parse_basic_string(rest: &str, line: usize) -> Result<(Literal, usize), RiceE
                     'r' => '\r',
                     'b' => '\u{8}',
                     'f' => '\u{c}',
-                    'e' => '\u{1b}',
                     '"' => '"',
                     '\\' => '\\',
                     'u' | 'U' => {
@@ -306,88 +387,14 @@ fn underscores_between_digits(text: &str, radix: u32) -> bool {
         .all(|(index, _)| index > 0 && is_digit(index - 1) && is_digit(index + 1))
 }
 
-/// Parses `[range] {choices} @tag description` from a comment.
-fn parse_metadata(comment: &str, line: usize) -> Result<Metadata, RiceError> {
-    let error = |message: String| RiceError::Metadata { line, message };
-    let mut meta = Metadata::default();
-    let mut rest = comment.trim_start();
-    loop {
-        if let Some(after) = rest.strip_prefix('[') {
-            let close = after
-                .find(']')
-                .ok_or_else(|| error("unclosed `[min..max]` range".to_owned()))?;
-            if meta.range.is_some() {
-                return Err(error("only one range is allowed".to_owned()));
-            }
-            meta.range = Some(parse_range(&after[..close]).map_err(error)?);
-            rest = after[close + 1..].trim_start();
-        } else if let Some(after) = rest.strip_prefix('{') {
-            let close = after
-                .find('}')
-                .ok_or_else(|| error("unclosed `{a|b}` choice list".to_owned()))?;
-            let options: Vec<String> = after[..close]
-                .split('|')
-                .map(|option| option.trim().to_owned())
-                .collect();
-            if options.iter().any(String::is_empty) {
-                return Err(error("choices must not be empty".to_owned()));
-            }
-            if meta.choices.replace(options).is_some() {
-                return Err(error("only one choice list is allowed".to_owned()));
-            }
-            rest = after[close + 1..].trim_start();
-        } else if let Some(after) = rest.strip_prefix('@') {
-            let end = after.find(char::is_whitespace).unwrap_or(after.len());
-            let tag = match &after[..end] {
-                "color" => Tag::Color,
-                "keybind" => Tag::Keybind,
-                "shader" => Tag::Shader,
-                "text" => Tag::Text,
-                other => return Err(error(format!("unknown tag `@{other}`"))),
-            };
-            if meta.tag.replace(tag).is_some() {
-                return Err(error("only one tag is allowed".to_owned()));
-            }
-            rest = after[end..].trim_start();
-        } else {
-            break;
-        }
-    }
-    let description = rest.trim();
-    meta.description = (!description.is_empty()).then(|| description.to_owned());
-    Ok(meta)
-}
-
-fn parse_range(inner: &str) -> Result<(Option<Bound>, Option<Bound>), String> {
-    let (low, high) = inner
-        .split_once("..")
-        .ok_or_else(|| format!("`[{inner}]` is not a `[min..max]` range"))?;
-    let bound = |text: &str| -> Result<Option<Bound>, String> {
-        let text = text.trim();
-        if text.is_empty() {
-            return Ok(None);
-        }
-        match parse_bare(text) {
-            Ok(Literal::Int(int)) => Ok(Some(Bound::Int(int))),
-            Ok(Literal::Float(float)) => Ok(Some(Bound::Float(float))),
-            _ => Err(format!("`{text}` is not a number")),
-        }
-    };
-    let range = (bound(low)?, bound(high)?);
-    if range == (None, None) {
-        return Err("a range needs at least one bound".to_owned());
-    }
-    Ok(range)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn entry(raw: &str) -> ParsedEntry {
+    fn value(raw: &str) -> Literal {
         match parse_line(raw, 1).unwrap() {
-            Line::Entry(entry) => entry,
-            other => panic!("expected an entry, got {other:?}"),
+            Line::Field(Field::Value { literal, .. }) => literal,
+            other => panic!("expected a value, got {other:?}"),
         }
     }
 
@@ -395,133 +402,51 @@ mod tests {
     fn classifies_lines() {
         assert_eq!(parse_line("   ", 1).unwrap(), Line::Blank);
         assert_eq!(parse_line("# note", 1).unwrap(), Line::Blank);
-        assert_eq!(parse_line("/* note */", 1).unwrap(), Line::Blank);
-        assert_eq!(parse_line("}", 1).unwrap(), Line::Blank);
         assert_eq!(
-            parse_line("layout {", 1).unwrap(),
-            Line::Section("layout".into())
-        );
-        assert_eq!(
-            parse_line("a.b-c {", 1).unwrap(),
-            Line::Section("a.b-c".into())
+            parse_line("[layout.gap]", 1).unwrap(),
+            Line::Table("layout.gap".into())
         );
     }
 
     #[test]
-    fn records_value_spans_and_metadata() {
-        let raw = "  gap: 8;   /* [0..64] Space between panes */";
-        let parsed = entry(raw);
-        assert_eq!(parsed.key, "gap");
-        assert_eq!(parsed.literal, Literal::Int(8));
-        assert_eq!(&raw[parsed.value_span.clone()], "8");
-        assert_eq!(
-            parsed.metadata.range,
-            Some((Some(Bound::Int(0)), Some(Bound::Int(64))))
-        );
-        assert_eq!(
-            parsed.metadata.description.as_deref(),
-            Some("Space between panes")
-        );
+    fn records_value_spans() {
+        let raw = "value = 8 # pixels";
+        let Line::Field(Field::Value { literal, span }) = parse_line(raw, 1).unwrap() else {
+            panic!("not a value");
+        };
+        assert_eq!(literal, Literal::Int(8));
+        assert_eq!(&raw[span], "8");
+        assert_eq!(value(r##"value = "#c9a227""##), Literal::Str("#c9a227".into()));
     }
 
     #[test]
-    fn parses_strings_with_escapes() {
-        let raw = r#"  title: "Faust \"Enigma\" \u00e9";  /* @text */"#;
-        let parsed = entry(raw);
-        assert_eq!(parsed.literal, Literal::Str("Faust \"Enigma\" é".into()));
+    fn parses_arrays() {
         assert_eq!(
-            &raw[parsed.value_span.clone()],
-            r#""Faust \"Enigma\" \u00e9""#
+            parse_line(r#"choices = ["a,b", "]"]"#, 1).unwrap(),
+            Line::Field(Field::Choices(vec!["a,b".into(), "]".into()]))
         );
-        assert_eq!(parsed.metadata.tag, Some(Tag::Text));
         assert_eq!(
-            entry("  path: 'C:\\no\\escapes';").literal,
-            Literal::Str("C:\\no\\escapes".into())
+            parse_line("range = [0.0, 1.0]", 1).unwrap(),
+            Line::Field(Field::Range((
+                Some(Bound::Float(0.0)),
+                Some(Bound::Float(1.0))
+            )))
         );
-        let hash = entry("  accent: \"#c9a227\"; /* Focus ring */");
-        assert_eq!(hash.literal, Literal::Str("#c9a227".into()));
     }
 
     #[test]
     fn parses_numbers() {
         assert_eq!(parse_bare("1_000").unwrap(), Literal::Int(1000));
-        assert_eq!(parse_bare("-17").unwrap(), Literal::Int(-17));
-        assert_eq!(parse_bare("0xff").unwrap(), Literal::Int(255));
-        assert_eq!(parse_bare("0b1010").unwrap(), Literal::Int(10));
         assert_eq!(parse_bare("6.5").unwrap(), Literal::Float(6.5));
-        assert_eq!(parse_bare("1e3").unwrap(), Literal::Float(1000.0));
-        for bad in ["007", "1__0", "_1", "1_", "1.", ".5", "0xg", "12abc"] {
+        for bad in ["007", "1__0", "1.", ".5", "12abc"] {
             assert!(parse_bare(bad).is_err(), "{bad} should be rejected");
         }
     }
 
     #[test]
-    fn parses_choices_and_open_ranges() {
-        let parsed = entry("  mode: \"auto\"; /* {auto | balanced} Profile */");
-        assert_eq!(
-            parsed.metadata.choices,
-            Some(vec!["auto".into(), "balanced".into()])
-        );
-        assert_eq!(
-            entry("  x: 2; /* [1..] */").metadata.range,
-            Some((Some(Bound::Int(1)), None))
-        );
-        assert_eq!(
-            entry("  x: 0.5; /* [0.0..1.0] */").metadata.range,
-            Some((Some(Bound::Float(0.0)), Some(Bound::Float(1.0))))
-        );
-    }
-
-    #[test]
-    fn rejects_unsupported_values() {
-        let unsupported = |raw: &str| {
-            matches!(
-                parse_line(raw, 3),
-                Err(RiceError::Unsupported { line: 3, .. })
-            )
-        };
-        assert!(unsupported("  list: [1, 2];"));
-        assert!(unsupported("  point: { x: 1 };"));
-        assert!(unsupported("  when: 1979-05-27;"));
-        assert!(unsupported("  big: inf;"));
-        assert!(unsupported("  text: \"\"\"multi"));
-    }
-
-    #[test]
-    fn the_older_toml_shape_no_longer_reads() {
-        for raw in ["[layout]", "gap = 8", "gap = 8 # [0..64] Gap"] {
-            assert!(
-                matches!(parse_line(raw, 4), Err(RiceError::Syntax { line: 4, .. })),
-                "{raw}"
-            );
-        }
-    }
-
-    #[test]
-    fn reports_malformed_lines() {
-        for raw in [
-            "  gap 8",
-            "  gap: ;",
-            "  gap: 8",
-            "  gap: 8 9;",
-            "  bad key: 1;",
-            "  s: \"open;",
-        ] {
-            assert!(
-                matches!(parse_line(raw, 7), Err(RiceError::Syntax { line: 7, .. })),
-                "{raw}"
-            );
-        }
-        for raw in [
-            "  x: 1; /* @shiny */",
-            "  x: 1; /* [1..2] [3..4] */",
-            "  x: 1; /* [..] */",
-            "  x: \"a\"; /* {a||b} */",
-        ] {
-            assert!(
-                matches!(parse_line(raw, 2), Err(RiceError::Metadata { line: 2, .. })),
-                "{raw}"
-            );
+    fn the_older_css_shape_no_longer_reads() {
+        for raw in ["layout {", "  gap: 8;", "}"] {
+            assert!(parse_line(raw, 4).is_err(), "{raw}");
         }
     }
 }

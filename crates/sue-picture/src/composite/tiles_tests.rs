@@ -124,11 +124,6 @@ fn busy_picture(size: [u32; 2], dice: &mut Dice) -> (Arena, EntityId) {
         BlendMode::Multiply.name().into(),
     );
     set(&mut arena, layers[9], picture::CLIP, true.into());
-    let (mut mask, _) = doc::new_mask(&arena, layers[4], |x, y| {
-        if (x / 9 + y / 7) % 2 == 0 { 1.0 } else { 0.35 }
-    })
-    .unwrap();
-    mask.apply(&mut arena).unwrap();
     let (mut correction, _) = doc::new_correction(
         &arena,
         picture,
@@ -207,10 +202,6 @@ fn random_edit(arena: &Arena, picture: EntityId, dice: &mut Dice) -> Option<doc:
             Some(doc::Edit::new("new").then(spawn))
         }
         9 => (!folder && stack.len() > 8).then(|| doc::Edit::new("delete").then(doc::delete(any))),
-        10 => {
-            doc::mask_of(arena, any)?;
-            set(doc::MASK_ON, (!doc::mask_on(arena, any)).into())
-        }
         _ => Some(doc::Edit::new("rename").then(Rename::new(any, "Named"))),
     }
 }

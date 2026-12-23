@@ -29,7 +29,6 @@ pub(super) const RECORDABLE: &[&str] = &[
     "select.to_layer",
     "select.from_selection_layer",
     "select.quick_mask",
-    "select.launcher",
     "select.vectors_overlapping",
     "select.vectors_within",
 ];
@@ -177,13 +176,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         quick_mask_on,
     ),
     c(
-        "select.launcher",
-        "selection-launcher",
-        "palette-command-bar",
-        launcher,
-        launcher_shown,
-    ),
-    c(
         "select.vectors_overlapping",
         "select-overlapping-vectors",
         "tool-operation",
@@ -242,11 +234,6 @@ fn quick_mask_on(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
         .doc()
         .map_or(ItemState::off(), |doc| flag(doc.quick_mask.is_some()))
-}
-
-/// Checked while the selection launcher shows.
-fn launcher_shown(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
-    flag(paint.launcher)
 }
 
 /// While the current layer is a vector layer and the canvas has a
@@ -422,11 +409,6 @@ fn from_selection_layer(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Cal
 /// Quick Mask, on and off (one undo step each way).
 fn quick_mask(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.toggle_quick_mask(cx);
-}
-
-/// View, Selection Launcher, shown or hidden.
-fn launcher(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.launcher = !paint.launcher;
 }
 
 /// Layer, Selection from Layer, Create Selection: the current layer's

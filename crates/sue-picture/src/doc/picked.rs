@@ -10,7 +10,7 @@ use sue_model::picture::{self, LayerKind, LayerStyle};
 use sue_model::{BlendMode, Sequence, class};
 
 use super::{
-    Edit, MASK, MEMBER, folder_of, folders_around, is_folder, keys_above, label, layers, mask_of,
+    Edit, MEMBER, folder_of, folders_around, is_folder, keys_above, label, layers,
     new_folder, size_of,
 };
 use crate::composite::{RenderOptions, render};
@@ -172,7 +172,7 @@ pub fn duplicate_layers(
             }
             for relation in arena.relations().involving(*id) {
                 if relation.from != *id
-                    || [CHILD, MEMBER, MASK, super::MATERIAL_IMAGE]
+                    || [CHILD, MEMBER, super::MATERIAL_IMAGE]
                         .contains(&relation.kind.as_str())
                 {
                     continue;
@@ -366,7 +366,6 @@ fn kept_properties(source: &sue_core::Entity) -> Vec<(String, Value)> {
                     picture::VISIBLE,
                     picture::CLIP,
                     super::OPEN,
-                    super::MASK_ON,
                 ]
                 .contains(key)
         })
@@ -466,10 +465,6 @@ pub fn merge_picked(
         }
         edit = edit.then(DespawnEntity::new(*id));
     }
-    if let Some(mask) = mask_of(arena, into) {
-        // Its mask is in the pixels now.
-        edit = edit.then(DespawnEntity::new(mask));
-    }
     Ok((edit, into))
 }
 
@@ -543,7 +538,6 @@ pub fn rasterize_any(
         (picture::BLEND, Value::from(BlendMode::Normal.name())),
         (picture::VISIBLE, Value::from(true)),
         (picture::CLIP, Value::from(false)),
-        (super::MASK_ON, Value::from(false)),
     ] {
         if folder && key == picture::BLEND {
             continue;
@@ -583,26 +577,9 @@ pub fn rasterize_any(
         .then(SetProperty::new(id, picture::BLEND, blend.name()))
         .then(SetProperty::new(id, picture::VISIBLE, style.visible))
         .then(SetProperty::new(id, picture::CLIP, style.clip));
-    // Its mask goes over to the new layer as it is.
-    if let Some(mask) = mask_of(arena, layer) {
-        edit = edit
-            .then(Unrelate::new(layer, MASK, mask))
-            .then(Relate::new(Relation::new(id, MASK, mask)))
-            .then(SetProperty::new(
-                id,
-                super::MASK_ON,
-                super::mask_on(arena, layer),
-            ));
-        // The new layer sits at the picture's corner: the mask keeps its
-        // place on the canvas, remade over the canvas like the layer.
-        edit = mask_over_canvas(arena, picture, layer, edit)?;
-    }
     for id in with_members(arena, picture, &[layer]).iter().rev() {
-        // The layer's own mask went over to the new one.
         for attached in attached(arena, *id) {
-            if *id != layer || Some(attached) != mask_of(arena, layer) {
-                edit = edit.then(DespawnEntity::new(attached));
-            }
+            edit = edit.then(DespawnEntity::new(attached));
         }
         edit = edit.then(DespawnEntity::new(*id));
     }
@@ -614,7 +591,6 @@ pub fn rasterize_any(
 pub(super) fn merges_plainly(arena: &Arena, layer: EntityId) -> bool {
     arena.get_by_id(layer).is_ok_and(|entity| {
         !is_folder(arena, layer)
-            && mask_of(arena, layer).is_none()
             && crate::effects::Effects::of(entity, 72.0).is_plain()
             && super::raster(arena, layer).is_some_and(|tile| tile.format() == PixelFormat::Rgba8)
     })
@@ -644,7 +620,6 @@ pub(super) fn merge_down_baked(
         (picture::BLEND, Value::from(BlendMode::Normal.name())),
         (picture::VISIBLE, Value::from(true)),
         (picture::CLIP, Value::from(false)),
-        (super::MASK_ON, Value::from(false)),
     ] {
         let mut step = SetProperty::new(below, key, value);
         sue_core::ReversibleTransaction::apply(&mut step, &mut alone)
@@ -664,10 +639,6 @@ pub(super) fn merge_down_baked(
         ))
         .then(SetProperty::new(below, picture::X, 0_i64))
         .then(SetProperty::new(below, picture::Y, 0_i64));
-    // The layer moves to the picture's corner and takes its size; its
-    // mask stays where it is on the canvas, remade over the canvas so it
-    // lies over the layer's pixels as painting a mask expects.
-    edit = mask_over_canvas(arena, picture, below, edit)?;
     for (key, _) in entity.properties().iter() {
         if key.starts_with("effect.") {
             edit = edit.then(SetProperty::remove(below, key));
@@ -682,28 +653,10 @@ pub(super) fn merge_down_baked(
     Ok(edit)
 }
 
-/// `edit` followed by remaking `layer`'s mask, if it has one, over the
-/// whole canvas at its corner, where a layer made of what the picture
-/// shows sits: the mask shows the same on the canvas as before.
-fn mask_over_canvas(
-    arena: &Arena,
-    picture: EntityId,
-    layer: EntityId,
-    edit: Edit,
-) -> Result<Edit, String> {
-    let size = size_of(arena, picture)?;
-    super::convert::mask_resized(arena, layer, edit, [0, 0], [0, 0], |mask, at| {
-        Some((super::convert::placed_cover(mask, at, size), size))
-    })
-}
-
 /// The entities that belong to `layer` alone and go where it goes (its
 /// mask, an image material's image), with the relation that ties each.
 fn attachments(arena: &Arena, layer: EntityId) -> Vec<(&'static str, EntityId)> {
-    let mut out: Vec<(&'static str, EntityId)> = mask_of(arena, layer)
-        .map(|mask| (MASK, mask))
-        .into_iter()
-        .collect();
+    let mut out: Vec<(&'static str, EntityId)> = Vec::new();
     for image in arena.relations().targets(layer, super::MATERIAL_IMAGE) {
         out.push((super::MATERIAL_IMAGE, image));
     }

@@ -444,28 +444,10 @@ impl Selection {
             }
             return;
         }
-        let mut inside = vec![0_u8; self.mask.len()];
+        let ring = points.iter().map(|&[x, y]| sue_draw::Vec2::new(x, y)).collect();
         let width = self.width;
-        for y in 0..self.height {
-            let sample = y as f32 + 0.5;
-            let mut crossings: Vec<f32> = Vec::new();
-            for (index, a) in points.iter().enumerate() {
-                let b = points[(index + 1) % points.len()];
-                if (a[1] <= sample) != (b[1] <= sample) {
-                    let t = (sample - a[1]) / (b[1] - a[1]);
-                    crossings.push(a[0] + (b[0] - a[0]) * t);
-                }
-            }
-            crossings.sort_by(f32::total_cmp);
-            for pair in crossings.as_chunks::<2>().0 {
-                let from = (pair[0] - 0.5).ceil().max(0.0) as u32;
-                let to = ((pair[1] - 0.5).floor() + 1.0).clamp(0.0, width as f32) as u32;
-                for x in from..to.min(width) {
-                    inside[(y * width + x) as usize] = 255;
-                }
-            }
-        }
-        self.combine(op, |x, y| inside[(y * width + x) as usize]);
+        let inside = sue_draw::fill_outlines(&[ring], width as usize, self.height as usize);
+        self.combine(op, |x, y| if inside[(y * width + x) as usize] { 255 } else { 0 });
     }
 
     /// The outline between selected and unselected pixels, as segments in

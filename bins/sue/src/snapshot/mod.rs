@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use egui::{Pos2, Rect, vec2};
-use sue_core::{PCMFloat1D, PixelFormat, RasterTile2D, ReversibleTransaction};
+use sue_core::{PCMFloat1D, PixelFormat, RasterTile2D};
 use sue_io::{JxlPipeline, NativeJxlPipeline, encode_png, encode_png_rgba, encode_wav};
 use sue_platform::time::Instant;
 use sue_platform::{
@@ -95,7 +95,7 @@ fn write_samples(home: &Path) -> Result<(), String> {
         ("photo.png", encode_png(&card)?),
         ("chord.wav", encode_wav(&sample_tone())),
         ("archive.zip", sample_binary()),
-        ("default.suerice", DEFAULT_RICE.as_bytes().to_vec()),
+        ("default.toml", DEFAULT_RICE.as_bytes().to_vec()),
         (
             "README.md",
             b"# Sue\n\nA jack of all trades is a master of none,\nbut oftentimes better than a master of one.\n"
@@ -410,10 +410,6 @@ pub struct Options {
     /// keep their size in points, so a picture is this many times larger
     /// in pixels. 1.0 is the plain run.
     pub scale: f32,
-    /// The id of a built-in theme preset (`void`, `graphite`, `paper`
-    /// and so on) applied before the first scene. `None` leaves the
-    /// defaults.
-    pub preset: Option<String>,
     /// Where the throwaway profile goes. `None` puts it in the output
     /// folder, as `profile`. A few scenes draw paths inside the profile,
     /// so two runs that are to be compared need the same profile folder.
@@ -424,23 +420,22 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             scale: 1.0,
-            preset: None,
             profile: None,
         }
     }
 }
 
 impl Options {
-    /// Reads `--scale <n>`, `--preset <id>` and `--profile <dir>`.
+    /// Reads `--scale <n>` and `--profile <dir>`.
     ///
     /// # Errors
     /// An option it does not know, a missing value, a scale outside 0.5
-    /// to 4, or a preset Sue does not have.
+    /// to 4.
     pub fn parse(args: &[&str]) -> Result<Self, String> {
         let mut options = Self::default();
         let mut args = args.iter();
         while let Some(option) = args.next() {
-            if !matches!(*option, "--scale" | "--preset" | "--profile") {
+            if !matches!(*option, "--scale" | "--profile") {
                 return Err(format!("--snapshot has no option {option}"));
             }
             let value = args
@@ -456,29 +451,11 @@ impl Options {
                             format!("--scale takes a number from 0.5 to 4, not {value}")
                         })?;
                 }
-                "--preset" => {
-                    preset(value)?;
-                    options.preset = Some((*value).to_owned());
-                }
                 _ => options.profile = Some(PathBuf::from(value)),
             }
         }
         Ok(options)
     }
-}
-
-/// The built-in theme preset with this id.
-fn preset(id: &str) -> Result<sue_rice::ThemePreset, String> {
-    let presets = sue_rice::builtin_presets();
-    let known = presets
-        .iter()
-        .map(|preset| preset.id.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    presets
-        .into_iter()
-        .find(|preset| preset.id == id)
-        .ok_or_else(|| format!("there is no theme preset {id}; Sue has {known}"))
 }
 
 /// Runs `sue --snapshot <dir>` with the options after the folder.
@@ -602,7 +579,6 @@ fn tour_with(
     options: &Options,
     run: impl FnOnce(&mut Tour<'_>) -> Result<(), String>,
 ) -> Result<Vec<PathBuf>, String> {
-    let theme = options.preset.as_deref().map(preset).transpose()?;
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let gpu = GpuContext::headless().map_err(|error| error.to_string())?;
     let root = fresh_profile(dir, options)?;
@@ -627,14 +603,6 @@ fn tour_with(
     };
     // It remembers work in the throwaway profile, for the Hub's lists.
     let mut runtime = Runtime::new(Engine::boot_with(&host, boot)?)?.remembering(true);
-    if let Some(theme) = theme {
-        // Outside the history, so that no scene's Undo takes it back.
-        let rice = &mut runtime.engine.world.rice;
-        theme
-            .transaction(rice)
-            .apply(rice)
-            .map_err(|error| error.to_string())?;
-    }
     let start = Instant::now();
     let camera = Camera2 {
         ctx: egui::Context::default(),
@@ -673,7 +641,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_plain_run_has_scale_one_and_no_preset() {
+    fn a_plain_run_has_scale_one() {
         assert_eq!(Options::parse(&[]), Ok(Options::default()));
         assert_eq!(Options::default().scale, 1.0);
     }
@@ -681,12 +649,11 @@ mod tests {
     #[test]
     fn options_are_read_in_any_order() {
         let options =
-            Options::parse(&["--preset", "paper", "--scale", "1.5", "--profile", "p"]).unwrap();
+            Options::parse(&["--scale", "1.5", "--profile", "p"]).unwrap();
         assert_eq!(
             options,
             Options {
                 scale: 1.5,
-                preset: Some("paper".to_owned()),
                 profile: Some(PathBuf::from("p")),
             }
         );
@@ -699,20 +666,10 @@ mod tests {
             (&["--scale", "0"], "from 0.5 to 4"),
             (&["--scale", "nan"], "from 0.5 to 4"),
             (&["--scale", "big"], "from 0.5 to 4"),
-            (&["--preset", "no-such"], "there is no theme preset no-such"),
             (&["--zoom", "2"], "no option --zoom"),
         ] {
             let error = Options::parse(args).unwrap_err();
             assert!(error.contains(reason), "{args:?}: {error}");
-        }
-    }
-
-    #[test]
-    fn every_built_in_preset_can_be_asked_for() {
-        let presets = sue_rice::builtin_presets();
-        assert!(presets.len() > 1);
-        for preset in presets {
-            assert!(Options::parse(&["--preset", &preset.id]).is_ok());
         }
     }
 

@@ -191,7 +191,7 @@ impl RiceParameter {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 
-    /// The value as a `.suerice` literal.
+    /// The value as a TOML literal.
     pub(crate) fn literal(&self) -> String {
         match self {
             Self::Bool { value } => value.to_string(),
@@ -205,26 +205,28 @@ impl RiceParameter {
         }
     }
 
-    /// Metadata that makes the literal re-parse to this exact parameter.
+    /// The TOML fields that make the literal re-parse to this exact
+    /// parameter, one per line.
     pub(crate) fn metadata(&self) -> String {
         fn range<T>(min: Option<T>, max: Option<T>, fmt: impl Fn(T) -> String) -> String {
-            if min.is_none() && max.is_none() {
-                return String::new();
+            match (min, max) {
+                (Some(min), Some(max)) => format!("range = [{}, {}]", fmt(min), fmt(max)),
+                (Some(min), None) => format!("min = {}", fmt(min)),
+                (None, Some(max)) => format!("max = {}", fmt(max)),
+                (None, None) => String::new(),
             }
-            format!(
-                "[{}..{}]",
-                min.map(&fmt).unwrap_or_default(),
-                max.map(&fmt).unwrap_or_default()
-            )
         }
         match self {
             Self::Bool { .. } | Self::ColorHex { .. } => String::new(),
             Self::IntRange { min, max, .. } => range(*min, *max, |v| v.to_string()),
             Self::FloatRange { min, max, .. } => range(*min, *max, format_float),
-            Self::EnumChoice { options, .. } => format!("{{{}}}", options.join("|")),
-            Self::Keybind { .. } => "@keybind".to_owned(),
-            Self::ShaderPath { .. } => "@shader".to_owned(),
-            Self::Text { .. } => "@text".to_owned(),
+            Self::EnumChoice { options, .. } => {
+                let options: Vec<String> = options.iter().map(|option| quote(option)).collect();
+                format!("choices = [{}]", options.join(", "))
+            }
+            Self::Keybind { .. } => "kind = \"keybind\"".to_owned(),
+            Self::ShaderPath { .. } => "kind = \"shader\"".to_owned(),
+            Self::Text { .. } => "kind = \"text\"".to_owned(),
         }
     }
 
@@ -591,14 +593,14 @@ mod tests {
         };
         assert_eq!(
             (float.literal(), float.metadata()),
-            ("6.0".to_owned(), "[0.0..24.0]".to_owned())
+            ("6.0".to_owned(), "range = [0.0, 24.0]".to_owned())
         );
         let open = RiceParameter::IntRange {
             value: 3,
             min: Some(1),
             max: None,
         };
-        assert_eq!(open.metadata(), "[1..]");
+        assert_eq!(open.metadata(), "min = 1");
         assert_eq!(quote("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
     }
 }

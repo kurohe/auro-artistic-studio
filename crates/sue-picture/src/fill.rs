@@ -352,7 +352,13 @@ pub fn area(reference: &[u8], size: [u32; 2], seed: [u32; 2], settings: &AreaSet
             .map(|inside| if inside { 255 } else { 0 })
             .collect()
     };
-    antialias(&hard, width, height, settings.antialias)
+    // The Pictor's vector side draws the area's edge.
+    let found: Vec<bool> = hard.iter().map(|value| *value > 0).collect();
+    let drawn: Vec<u8> = sue_draw::vector_area(&found, width, height)
+        .into_iter()
+        .map(|inside| if inside { 255 } else { 0 })
+        .collect();
+    antialias(&drawn, width, height, settings.antialias)
 }
 
 /// Every pixel of `reference` like the one at `seed`, joined to it or not.

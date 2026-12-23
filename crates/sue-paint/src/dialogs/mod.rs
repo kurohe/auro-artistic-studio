@@ -26,7 +26,7 @@ mod new;
 mod pressure;
 mod register;
 mod settings;
-mod story;
+mod webtoon;
 mod text;
 mod timelapse;
 
@@ -52,7 +52,7 @@ use modifiers::modifiers_ui;
 use pressure::pressure_ui;
 pub(crate) use register::RegisterForm;
 use settings::{shortcuts_ui, workspace_ui};
-use story::{page_settings_ui, story_editor_ui, story_info_ui, webtoon_ui};
+use webtoon::webtoon_ui;
 use text::text_ui;
 
 pub(crate) use crate::gradient_bar::GradientLibrary;
@@ -69,7 +69,6 @@ pub(crate) use lines_tones::LinesTonesDialog;
 pub(crate) use modifiers::ModifiersDialog;
 pub(crate) use new::{CanvasPreset, NEW_PRESET_TARGET, NewDialog, Project, new_presets};
 pub(crate) use pressure::{DEFAULT_PEN_PRESSURE, PEN_PRESSURE, PressureDialog};
-pub(crate) use story::{PageSettings, PagesDialog, StoryInfo};
 pub(crate) use timelapse::TimelapseDialog;
 
 /// An open dialog.
@@ -84,7 +83,6 @@ pub(crate) enum Dialog {
     Filter(FilterDialog),
     Shortcuts,
     Pressure(PressureDialog),
-    Pages(PagesDialog),
     /// Layer Comps (Clip Studio Paint EX).
     Comps(CompsDialog),
     /// The exposure sheet (Clip Studio Paint EX).
@@ -143,12 +141,7 @@ pub(crate) enum Dialog {
     /// Color Profile Preview Settings: which profile.
     Proof(usize),
     /// Change Page Settings.
-    PageSettings(PageSettings),
     /// Change Story Information.
-    StoryInfo(StoryInfo),
-    /// The Story Editor: each text layer's page number, page, layer and
-    /// words.
-    StoryEditor(Vec<(usize, sue_core::EntityId, sue_core::EntityId, String)>),
     /// Convert Layer: the layer and what it becomes.
     Convert(ConvertDialog),
     /// File, Manage Fonts: Sue's shared font list.
@@ -211,11 +204,6 @@ impl Width {
     }
 }
 
-/// The dialogs whose bodies fill the room they are given, before the
-/// screen clamps them: 3D Preview for Binding's book, Modifier Key
-/// Settings' rows, and Command Bar Settings' columns (its width, and the
-/// room for its lists in units of the largest spacing step).
-const BINDING_SIZE: egui::Vec2 = vec2(820.0, 560.0);
 const MODIFIERS_SIZE: egui::Vec2 = vec2(600.0, 540.0);
 const COMMAND_BAR_SIZE: egui::Vec2 = vec2(780.0, 540.0);
 const COMMAND_BAR_ROOM: f32 = 13.0;
@@ -350,15 +338,6 @@ impl Dialog {
             Dialog::Shortcuts => Look::new(tr!("keyboard-shortcuts"), Wide, Footer::none())
                 .room(14.0)
                 .enter_is_the_bodys(),
-            // 3D Preview for Binding: the book fills what it is given and
-            // has its own Close.
-            Dialog::Pages(_) => Look::new(
-                tr!("binding-preview-3d"),
-                Width::Points(BINDING_SIZE.x),
-                Footer::none(),
-            )
-            .fixed(BINDING_SIZE.y)
-            .enter_is_the_bodys(),
             Dialog::Comps(_) => Look::new(tr!("layer-comps"), Form, Footer::close()),
             Dialog::Exposure => Look::new(tr!("exposure-sheet"), Wide, Footer::none())
                 .room(14.0)
@@ -409,11 +388,6 @@ impl Dialog {
             .enter_is_the_bodys(),
             Dialog::CanvasProperties(_) => Look::new(tr!("canvas-properties"), Form, ok()),
             Dialog::Proof(_) => Look::new(tr!("color-profile-preview-settings"), Form, ok()),
-            Dialog::PageSettings(_) => Look::new(tr!("change-page-settings"), Form, ok()),
-            Dialog::StoryInfo(_) => Look::new(tr!("change-story-information"), Form, ok()),
-            Dialog::StoryEditor(_) => Look::new(tr!("story-editor"), Wide, ok())
-                .room(13.0)
-                .enter_is_the_bodys(),
             Dialog::Convert(_) => Look::new(tr!("convert-layer"), Form, ok()),
             Dialog::LinesTones(_) => Look::new(tr!("convert-to-lines-and-tones"), Wide, ok()),
             Dialog::Grid(..) => Look::new(tr!("grid-settings"), Narrow, ok()),
@@ -591,7 +565,6 @@ impl SuePaint {
             Dialog::AdvancedFill => self.advanced_fill_dialog_ui(ui, theme),
             Dialog::Filter(filter) => self.filter_dialog_ui(ui, filter, cx, theme),
             Dialog::Pressure(pressure) => pressure_ui(ui, pressure, theme),
-            Dialog::Pages(preview) => self.binding_ui(ui, preview, cx, theme),
             Dialog::Comps(comps) => self.comps_ui(ui, comps, cx, theme),
             Dialog::Exposure => self.exposure_ui(ui, cx, theme),
             Dialog::Frame(frame) => frame_ui(ui, frame, theme),
@@ -604,9 +577,6 @@ impl SuePaint {
             Dialog::Print(settings, printing) => print_ui(ui, settings, *printing, theme),
             Dialog::Modifiers(chosen) => modifiers_ui(ui, chosen, theme),
             Dialog::CommandBar(bar) => self.command_bar_ui(ui, bar, cx, room, theme),
-            Dialog::PageSettings(settings) => page_settings_ui(ui, settings, theme),
-            Dialog::StoryInfo(info) => story_info_ui(ui, info, theme),
-            Dialog::StoryEditor(texts) => story_editor_ui(ui, texts, room, theme),
             Dialog::Proof(profile) => proof_ui(ui, profile, theme),
             Dialog::CanvasProperties(props) => canvas_properties_ui(ui, props, theme),
             Dialog::Convert(convert) => convert_ui(ui, convert, theme),
@@ -690,9 +660,6 @@ impl SuePaint {
             Dialog::Workspaces | Dialog::CommandBar(_) => self.save_extras(cx),
             Dialog::Print(settings, printing) => self.print_ok(cx, settings, printing),
             Dialog::Modifiers(chosen) => self.keep_modifier_map(chosen.map, cx),
-            Dialog::PageSettings(settings) => self.page_settings_ok(cx, &settings),
-            Dialog::StoryInfo(info) => Self::story_info_ok(cx, &info),
-            Dialog::StoryEditor(texts) => Self::story_editor_ok(cx, texts),
             Dialog::Proof(profile) => self.proof_ok(profile),
             Dialog::CanvasProperties(props) => Self::canvas_properties_ok(cx, &props),
             Dialog::Convert(convert) => self.convert_ok(cx, &convert),
@@ -715,7 +682,6 @@ impl SuePaint {
             Dialog::Colorize(colorize) => self.colorize_ok(cx, &colorize),
             Dialog::Message(..)
             | Dialog::Shortcuts
-            | Dialog::Pages(_)
             | Dialog::Comps(_)
             | Dialog::Exposure
             | Dialog::Fonts(_) => {}
@@ -738,7 +704,6 @@ impl SuePaint {
             Dialog::New(_)
             | Dialog::AdvancedFill
             | Dialog::Pressure(_)
-            | Dialog::Pages(_)
             | Dialog::Comps(_)
             | Dialog::Exposure
             | Dialog::Frame(_)
@@ -762,9 +727,6 @@ impl SuePaint {
             | Dialog::Modifiers(_)
             | Dialog::CanvasProperties(_)
             | Dialog::Proof(_)
-            | Dialog::PageSettings(_)
-            | Dialog::StoryInfo(_)
-            | Dialog::StoryEditor(_)
             | Dialog::Convert(_)
             | Dialog::LinesTones(_)
             | Dialog::Grid(..)

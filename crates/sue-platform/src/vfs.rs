@@ -243,12 +243,12 @@ mod tests {
         let mut vfs = Vfs::default();
         let path = vfs
             .write(
-                Path::new("/sue/config/./rice/../rice/default.suerice"),
+                Path::new("/sue/config/./rice/../rice/default.toml"),
                 b"gap = 8\n",
                 now(),
             )
             .unwrap();
-        assert_eq!(path, Path::new("/sue/config/rice/default.suerice"));
+        assert_eq!(path, Path::new("/sue/config/rice/default.toml"));
         assert_eq!(vfs.read(&path).unwrap(), b"gap = 8\n");
         assert_eq!(vfs.kind(&path), Some(Kind::File { len: 8 }));
         assert_eq!(vfs.kind(Path::new("/sue/config")), Some(Kind::Folder));

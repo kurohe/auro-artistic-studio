@@ -57,10 +57,6 @@ fn own_key(arena: &Arena, layer: &Layer<'_>) -> u64 {
     if let Some(mask) = layer.mask {
         stamp(mask, &mut hasher);
     }
-    for (mask, offset) in &layer.outer {
-        stamp(mask, &mut hasher);
-        offset.hash(&mut hasher);
-    }
     let revision = |hasher: &mut std::collections::hash_map::DefaultHasher| {
         layer
             .id

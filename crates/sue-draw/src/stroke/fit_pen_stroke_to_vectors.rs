@@ -1,8 +1,6 @@
-//! Fitting the ghost stroke: one forward pass, constant work per dab.
+//! Dab, Settings, live_settings, Fitter.
 
-use crate::geom::Vec2;
-use crate::line::{unit, FittedLine, Knot, Mode};
-use crate::render::for_each_piece;
+use crate::{FittedLine, Knot, Mode, Vec2, for_each_piece, unit};
 
 /// One stamp of the brush.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -262,4 +260,37 @@ impl Fitter {
         worst.1
     }
 
+}
+
+/// The fit's position and radius tolerance, as a share of the brush size.
+const FIT_FLOOR: f32 = 0.01;
+const FIT_LOOSE: f32 = 0.075;
+/// The finest fit, in pixels.
+const FIT_LEAST: f32 = 0.25;
+
+/// The fit a stroke of a brush `size` across is drawn with: smooth mode, and position and radius may be off by a share of the brush's radius (never under the pixel accuracy a thin line needs).
+pub fn live_settings(size: f32, steady: f32) -> Settings {
+    // Every tolerance is a share of the brush, with a pixel's worth as the floor for thin brushes only: nothing is capped from above, so the centerline of a big brush has as few knots, per brush width, as a small one.
+    let floor = (size * FIT_FLOOR).max(FIT_LEAST);
+    let loose = (size * FIT_LOOSE).max(floor);
+    let tol = floor + (loose - floor) * steady;
+    Settings { pos_tol: tol, rad_tol: tol, ..Settings::smooth() }
+}
+
+#[cfg(test)]
+mod brush_size_tests {
+    use super::*;
+
+    #[test]
+    fn the_fit_is_the_same_share_of_any_brush() {
+        let fit = |size: f32, steady| live_settings(size, steady).pos_tol / size;
+        assert!((fit(200.0, 1.0) - fit(400.0, 1.0)).abs() < 1e-4);
+        assert!((fit(200.0, 0.0) - fit(400.0, 0.0)).abs() < 1e-4);
+        assert!(live_settings(400.0, 1.0).pos_tol > 10.0 * live_settings(20.0, 1.0).pos_tol);
+    }
+
+    #[test]
+    fn a_thin_line_keeps_its_pixel_accuracy() {
+        assert_eq!(live_settings(2.0, 0.0).pos_tol, FIT_LEAST);
+    }
 }

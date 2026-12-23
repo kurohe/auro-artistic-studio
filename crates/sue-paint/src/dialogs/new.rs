@@ -299,10 +299,6 @@ pub(crate) const TONE_FREQUENCY: &str = "paint.tone.frequency";
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NewDialog {
     pub project: Project,
-    /// Pages of a comic.
-    pub pages: u32,
-    /// A comic read right to left (manga).
-    pub right_bound: bool,
     /// Frames of an animation (its playback time).
     pub frames: u32,
     /// Frames a second of an animation.
@@ -333,12 +329,6 @@ pub(crate) struct NewDialog {
     pub frequency: f64,
     /// An illustration that moves: it gets a timeline.
     pub moving: bool,
-    /// A comic's bleed and inner border, in millimeters.
-    pub bleed: f64,
-    pub inner: f64,
-    /// A comic's author and first page number (Show all comic settings).
-    pub author: String,
-    pub first_page: u32,
     /// An animation's blank space round the output frame: top, bottom,
     /// left, right, in pixels.
     pub blank: [u32; 4],
@@ -463,9 +453,6 @@ impl NewDialog {
         self.height = height;
         self.dpi = dpi;
         self.name = name;
-        if project == Project::Fanzine {
-            self.pages = 16;
-        }
         if project == Project::Animation {
             // The 1920 x 1080 preset with blank space, as an animation
             // starts in Clip Studio Paint, five seconds long.
@@ -480,8 +467,6 @@ impl NewDialog {
     pub(crate) fn new(spec: &NewPicture) -> Self {
         Self {
             project: Project::Illustration,
-            pages: 8,
-            right_bound: true,
             frames: 24,
             fps: 24,
             name: spec.name.clone(),
@@ -503,10 +488,6 @@ impl NewDialog {
             mono_white: true,
             frequency: 60.0,
             moving: false,
-            bleed: 3.0,
-            inner: 10.0,
-            author: String::new(),
-            first_page: 1,
             blank: [0; 4],
             title_safe: false,
             overflow: None,
@@ -615,9 +596,6 @@ impl NewDialog {
         if let Some(frames) = number("frames") {
             self.frames = frames.max(1);
         }
-        if let Some(pages) = number("pages") {
-            self.pages = pages.max(1);
-        }
         if let Some(blank) = text("blank") {
             let values: Vec<u32> = blank.split(',').filter_map(|v| v.parse().ok()).collect();
             if let [top, bottom, left, right] = values.as_slice() {
@@ -658,9 +636,6 @@ impl NewDialog {
         }
         if self.moving {
             more.push(("moving".to_owned(), "1".to_owned()));
-        }
-        if self.project.is_comic() {
-            more.push(("pages".to_owned(), self.pages.to_string()));
         }
         // Tip 45: the paper color and Record timelapse are kept too.
         let [r, g, b] = self.paper_color;
@@ -813,19 +788,6 @@ pub(super) fn new_ui(ui: &mut Ui, new: &mut NewDialog, theme: &Theme) -> Outcome
         ui.columns(2, |columns| {
             output_frame_ui(&mut columns[0], new, theme);
             timeline_ui(&mut columns[1], new, theme);
-        });
-    } else if new.project.is_comic() {
-        // A comic's own settings stand beside its canvas, as an
-        // animation's timeline beside its frame: in one column they ran
-        // past the foot of a small window and had to be scrolled to.
-        ui.columns(2, |columns| {
-            form_grid(&mut columns[0], "sue-paint-new-canvas", theme, |form| {
-                canvas_ui(form, new, theme);
-                template_ui(form, new, theme);
-            });
-            form_grid(&mut columns[1], "sue-paint-new-comic", theme, |form| {
-                comic_ui(form, new, theme);
-            });
         });
     } else {
         // One form for the canvas and the project's own settings, so
@@ -1097,84 +1059,6 @@ fn size_rows(form: &mut sue_wm::ui::FormGrid<'_, '_>, new: &mut NewDialog, theme
             new.dpi = *value;
         }
     });
-}
-
-/// A comic's settings: pages, binding, bleed and inner border, and with
-/// Show all comic settings its author and first page number.
-fn comic_ui(form: &mut FormGrid<'_, '_>, new: &mut NewDialog, theme: &Theme) {
-    form.section(&tr!("comic-settings"));
-    let name = bare(tr!("pages"));
-    form.row(&name, |ui| {
-        count_field(
-            ui,
-            "sue-paint-new-pages",
-            &mut new.pages,
-            1..=500,
-            "",
-            &name,
-            theme,
-        );
-    });
-    let name = bare(tr!("binding"));
-    form.row(&name, |ui| {
-        let sides = [tr!("right-manga-right-to-left"), tr!("left-left-to-right")];
-        let chosen = usize::from(!new.right_bound);
-        let strip = segmented("sue-paint-new-binding", &sides, Some(chosen)).show(ui, theme);
-        tip(strip.response, &name, "", theme);
-        if let Some(picked) = strip.picked {
-            new.right_bound = picked == 0;
-        }
-    });
-    let mm = tr!("mm");
-    let reads = Reads {
-        range: 0.0..=50.0,
-        decimals: 1,
-        suffix: &mm,
-    };
-    let name = tr!("bleed-width");
-    form.row(&name, |ui| {
-        number(
-            ui,
-            "sue-paint-new-bleed",
-            &mut new.bleed,
-            &reads,
-            &name,
-            theme,
-        );
-    });
-    let name = bare(tr!("inner-border"));
-    form.row(&name, |ui| {
-        number(
-            ui,
-            "sue-paint-new-inner",
-            &mut new.inner,
-            &reads,
-            &name,
-            theme,
-        );
-    });
-    if new.project == Project::ComicAll {
-        form.section(&tr!("story-information"));
-        let name = bare(tr!("author"));
-        form.row(&name, |ui| {
-            let response = text_field("sue-paint-new-author", &mut new.author)
-                .label(&name)
-                .show(ui, theme);
-            tip(response, &name, "", theme);
-        });
-        let name = bare(tr!("first-page-number"));
-        form.row(&name, |ui| {
-            count_field(
-                ui,
-                "sue-paint-new-first",
-                &mut new.first_page,
-                0..=9999,
-                "",
-                &name,
-                theme,
-            );
-        });
-    }
 }
 
 /// Create moving illustration: an illustration with a timeline, its
@@ -1547,9 +1431,7 @@ impl SuePaint {
                 self.make_animation(cx, &spec, new.frames, new.fps);
             }
             Project::Illustration | Project::Webtoon => self.make_picture(cx, &spec),
-            Project::Comic | Project::Fanzine | Project::ComicAll => {
-                self.make_story(cx, &spec, new.pages as usize, new.right_bound);
-            }
+            Project::Comic | Project::Fanzine | Project::ComicAll => self.make_picture(cx, &spec),
             Project::Animation => self.make_animation(cx, &spec, new.frames, new.fps),
         }
         // Nothing more when the work could not be made.
@@ -1601,10 +1483,7 @@ pub(crate) fn settings_edit(
     new: &NewDialog,
 ) -> Option<Edit> {
     let mut edit = Edit::new(tr!("new-work-settings"));
-    let pages: Vec<EntityId> = match crate::story::story_of(arena, picture) {
-        Some(story) => crate::story::pages(arena, story),
-        None => vec![picture],
-    };
+    let pages = [picture];
     if new.expression != Expression::Color {
         for page in &pages {
             edit = edit.then(SetProperty::new(
@@ -1629,26 +1508,6 @@ pub(crate) fn settings_edit(
                     .then(SetProperty::new(*page, MONO_WHITE, new.mono_white))
                     .then(SetProperty::new(*page, TONE_FREQUENCY, new.frequency));
             }
-        }
-    }
-    if let Some(story) = crate::story::story_of(arena, picture) {
-        for page in &pages {
-            edit = edit
-                .then(SetProperty::new(*page, crate::story::PAGE_BLEED, new.bleed))
-                .then(SetProperty::new(*page, crate::story::PAGE_INNER, new.inner));
-        }
-        if new.project == Project::ComicAll {
-            edit = edit
-                .then(SetProperty::new(
-                    story,
-                    crate::story::AUTHOR,
-                    new.author.trim().to_owned(),
-                ))
-                .then(SetProperty::new(
-                    story,
-                    crate::story::FIRST_NUMBER,
-                    i64::from(new.first_page),
-                ));
         }
     }
     if let Some(frame) = new.output_frame() {

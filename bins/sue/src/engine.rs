@@ -16,7 +16,7 @@ use sue_platform::{
     RealtimeStatus, write_atomic,
 };
 use sue_rice::{
-    DEFAULT_RICE, HardwareProfile, RiceDeclaration, RiceParameter, RiceSchema, builtin_presets,
+    DEFAULT_RICE, HardwareProfile, RiceDeclaration, RiceParameter, RiceSchema,
 };
 use sue_wm::{
     AppletRole, Catalog, Choice, CommandButton, InfoTable, Launchpad, SettingsGroup, SettingsItem,
@@ -26,9 +26,9 @@ use sue_wm::{
 use crate::applets;
 
 /// The live rice file in the platform rice directory. It starts as a byte-for-
-/// byte copy of the built-in `default.suerice` and is written back
+/// byte copy of the built-in `default.toml` and is written back
 /// format-preservingly after every edit.
-pub const RICE_FILE: &str = "default.suerice";
+pub const RICE_FILE: &str = "default.toml";
 
 /// Where the live rice came from.
 #[derive(Debug)]
@@ -49,7 +49,7 @@ pub enum RiceSource {
 impl fmt::Display for RiceSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Default => f.write_str("built-in default.suerice"),
+            Self::Default => f.write_str("built-in default.toml"),
             Self::File(path) => write!(f, "{}", path.display()),
             Self::Recovered { backup, error } => write!(
                 f,
@@ -379,10 +379,7 @@ impl Engine {
         let group = SettingsGroup::new;
         let params = |paths: &[&str]| paths.iter().map(|path| param(path)).collect::<Vec<_>>();
 
-        let mut catalog = Catalog {
-            presets: builtin_presets(),
-            ..Catalog::default()
-        };
+        let mut catalog = Catalog::default();
         // Sue's own pages, then each studio's and tool's in the Hub's
         // order (they register theirs), then Keyboard Shortcuts,
         // Extensions and Advanced. A setting has one row in one place.
@@ -480,7 +477,6 @@ impl Engine {
                 "appearance",
                 tr!("appearance"),
                 vec![
-                    group(tr!("theme"), vec![SettingsItem::Presets]),
                     group(
                         tr!("text-and-size"),
                         params(&[
@@ -914,7 +910,7 @@ impl Engine {
 }
 
 /// Reads the live rice file: missing means the defaults, and a file that does
-/// not parse (an old TOML one, say) is set aside and the defaults used.
+/// not parse is set aside and the defaults used.
 fn load_rice(path: &Path) -> Result<(RiceSchema, RiceSource), String> {
     let text = match sue_platform::fs::read_to_string(path) {
         Ok(text) => text,
@@ -932,7 +928,7 @@ fn load_rice(path: &Path) -> Result<(RiceSchema, RiceSource), String> {
 }
 
 fn recover(path: &Path, text: &str, error: &str) -> Result<(RiceSchema, RiceSource), String> {
-    let backup = path.with_extension("suerice.broken");
+    let backup = path.with_extension("toml.broken");
     write_atomic(&backup, text.as_bytes())
         .and_then(|()| sue_platform::fs::remove_file(path))
         .map_err(|io| format!("rice: {error}, and the file cannot be set aside: {io}"))?;
@@ -983,7 +979,7 @@ pub(crate) mod tests {
                 declarations
                     .iter()
                     .any(|declaration| declaration.path == entry.path()),
-                "{} is in default.suerice but nothing declares it",
+                "{} is in default.toml but nothing declares it",
                 entry.path()
             );
         }
@@ -1059,14 +1055,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_old_toml_rice_file_is_set_aside_and_the_defaults_used() {
+    fn a_rice_file_in_another_shape_is_set_aside_and_the_defaults_used() {
         let (host, root) = temp_host("old-toml");
         let path = host.paths().rice_dir().join(RICE_FILE);
         let old = "# sue-rice format 6\n[layout]\ngap = 8\n";
         write_atomic(&path, old.as_bytes()).unwrap();
         let engine = Engine::boot(&host).unwrap();
         assert!(matches!(engine.rice_source, RiceSource::Recovered { .. }));
-        let backup = path.with_extension("suerice.broken");
+        let backup = path.with_extension("toml.broken");
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), old);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1078,7 +1074,7 @@ pub(crate) mod tests {
         write_atomic(&path, b"# sue-rice format 3\n[broken\n").unwrap();
         let engine = Engine::boot(&host).unwrap();
         assert!(matches!(engine.rice_source, RiceSource::Recovered { .. }));
-        assert!(path.with_extension("suerice.broken").exists());
+        assert!(path.with_extension("toml.broken").exists());
         assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&root);
     }

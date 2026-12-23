@@ -337,7 +337,7 @@ pub fn stays_in_cache(path: &Path) -> bool {
 pub struct FileFilter {
     /// What the user sees, e.g. `Rice files`.
     pub name: String,
-    /// Extensions without the dot, e.g. `["suerice"]`.
+    /// Extensions without the dot, e.g. `["toml"]`.
     pub extensions: Vec<String>,
 }
 

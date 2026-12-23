@@ -195,9 +195,6 @@ fn parse_hex(text: &str) -> Option<[u8; 3]> {
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
-/// How near, in screen points, a frame's corner snaps to the default
-/// border.
-const FRAME_SNAP: f32 = 12.0;
 /// How strongly a picked panel is tinted with the selection color, 0 to 1:
 /// enough to see which panel is picked, little enough to see the drawing.
 const SELECTION_TINT: f32 = 0.3;
@@ -409,22 +406,6 @@ fn is_convex(panel: &Panel) -> bool {
     count >= 3
 }
 
-/// `p` moved onto the edges of `border` (`[left, top, right, bottom]`)
-/// that are within `reach` of it, each axis on its own.
-pub(crate) fn snap_to_border(p: [f32; 2], border: [f32; 4], reach: f32) -> [f32; 2] {
-    let snap = |value: f32, edges: [f32; 2]| {
-        edges
-            .into_iter()
-            .filter(|edge| (edge - value).abs() <= reach)
-            .min_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()))
-            .unwrap_or(value)
-    };
-    [
-        snap(p[0], [border[0], border[2]]),
-        snap(p[1], [border[1], border[3]]),
-    ]
-}
-
 /// A folder made by the Frame Border tool for one frame (`Bool`): its
 /// mask follows the panels of the frame border layer in it. Saved data.
 pub(crate) const FRAME_FOLDER: &str = "frame.folder";
@@ -441,6 +422,13 @@ pub(crate) fn is_frame_folder(arena: &sue_core::Arena, folder: EntityId) -> bool
 
 /// How much of each pixel of a `size` picture the panels cover, 0 to
 /// 255: a frame folder's mask.
+fn cover_pixels(cover: Vec<u8>) -> Vec<u8> {
+    cover
+        .into_iter()
+        .flat_map(|alpha| [255, 255, 255, alpha])
+        .collect()
+}
+
 fn panel_cover(panels: &[Panel], [width, height]: [u32; 2]) -> Vec<u8> {
     let mut out = vec![0_u8; (width * height) as usize];
     for panel in panels {
@@ -611,16 +599,25 @@ impl SuePaint {
         let mut edit = Edit::new(label);
         // A frame folder's mask shows its panels as they are now.
         if key == manga::PANELS
-            && let Some(mask) = self
-                .picture()
-                .and_then(|_| doc::folder_of(&cx.world.arena, layer))
+            && let Some(picture) = self.picture()
+            && let Some(mask) = Some(())
+                .and_then(|()| doc::folder_of(&cx.world.arena, layer))
                 .filter(|folder| is_frame_folder(&cx.world.arena, *folder))
-                .and_then(|folder| doc::mask_of(&cx.world.arena, folder))
+                .and_then(|folder| {
+                    doc::layers(&cx.world.arena, picture)
+                        .into_iter()
+                        .rev()
+                        .find(|info| {
+                            doc::folder_of(&cx.world.arena, info.id) == Some(folder)
+                                && doc::is_masking(&cx.world.arena, info.id)
+                        })
+                        .map(|info| info.id)
+                })
             && let Ok(cover) = RasterTile2D::from_bytes(
                 width,
                 height,
-                PixelFormat::Gray8,
-                panel_cover(&manga::decode_panels(&text), [width, height]),
+                PixelFormat::Rgba8,
+                cover_pixels(panel_cover(&manga::decode_panels(&text), [width, height])),
             )
         {
             edit = edit.then(ReplaceComponent::new(mask, cover, label));
@@ -702,10 +699,6 @@ impl SuePaint {
             );
             return;
         }
-        // The corners snap to the page's default border.
-        let reach = self.frame_reach();
-        let a = self.frame_snap(&cx.world.arena, a, reach);
-        let b = self.frame_snap(&cx.world.arena, b, reach);
         if (b[0] - a[0]).abs() < 4.0 || (b[1] - a[1]).abs() < 4.0 {
             return;
         }
@@ -1104,13 +1097,13 @@ impl SuePaint {
         });
         let (keys, outer) = match in_frame {
             Some(folder) => (
-                doc::keys_above(arena, picture, Some(folder), 4),
+                doc::keys_above(arena, picture, Some(folder), 5),
                 doc::folder_of(arena, folder),
             ),
-            None => doc::landing(arena, picture, current, 4),
+            None => doc::landing(arena, picture, current, 5),
         };
-        let [back_key, draw_key, frame_key, folder_key] =
-            <[_; 4]>::try_from(keys).ok().unwrap_or_default();
+        let [back_key, draw_key, frame_key, mask_key, folder_key] =
+            <[_; 5]>::try_from(keys).ok().unwrap_or_default();
         let count = doc::layers(arena, picture)
             .iter()
             .filter(|info| is_frame_folder(arena, info.id))
@@ -1120,18 +1113,20 @@ impl SuePaint {
             sue_model::class::FOLDER,
         )
         .with_property(doc::OPEN, true)
-        .with_property(doc::MASK_ON, true)
+        .with_property(picture::BLEND, sue_model::BlendMode::Normal.name())
         .with_property(FRAME_FOLDER, true);
         let folder_id = folder.id();
         let Ok(mask_raster) = RasterTile2D::from_bytes(
             width,
             height,
-            PixelFormat::Gray8,
-            panel_cover(std::slice::from_ref(&panel), [width, height]),
+            PixelFormat::Rgba8,
+            cover_pixels(panel_cover(std::slice::from_ref(&panel), [width, height])),
         ) else {
             return;
         };
-        let mask = Entity::new(tr!("mask"), mask_raster).with_class(doc::MASK_CLASS);
+        let mask = Entity::new(tr!("mask"), mask_raster)
+            .with_class(sue_model::class::LAYER)
+            .with_property(doc::MASKING, true);
         let mask_id = mask.id();
         let back = Entity::empty(tr!("frame-paper"), doc::FILL_LAYER).with_property(
             doc::FILL_COLOR,
@@ -1166,11 +1161,6 @@ impl SuePaint {
         }
         let edit = Edit::new(label)
             .then(spawn_folder)
-            .then(SpawnEntity::new(mask).with_relation(Relation::new(
-                folder_id,
-                doc::MASK,
-                mask_id,
-            )))
             .then(
                 SpawnEntity::new(back)
                     .with_relation(child(back_id, back_key))
@@ -1181,6 +1171,11 @@ impl SuePaint {
                 SpawnEntity::new(frame)
                     .with_relation(child(frame_id, frame_key))
                     .with_relation(member(frame_id)),
+            )
+            .then(
+                SpawnEntity::new(mask)
+                    .with_relation(child(mask_id, mask_key))
+                    .with_relation(member(mask_id)),
             );
         if !Self::apply(cx, edit) {
             return;
@@ -1392,24 +1387,8 @@ impl SuePaint {
         self.comic_picked = Some((layer, vec![at]));
     }
 
-    /// Where a Rectangle frame's corner lands: on the page's default
-    /// border when it is within `reach` of it (picture pixels), as Clip
-    /// Studio Paint's frames snap to it.
-    fn frame_snap(&self, arena: &sue_core::Arena, p: [f32; 2], reach: f32) -> [f32; 2] {
-        self.picture()
-            .and_then(|picture| crate::story::borders(arena, picture))
-            .map_or(p, |borders| snap_to_border(p, borders.inner, reach))
-    }
-
-    /// How near a frame corner snaps to the default border, in picture
-    /// pixels at the current zoom.
-    fn frame_reach(&self) -> f32 {
-        FRAME_SNAP / self.doc().map_or(1.0, |doc| doc.view.zoom.max(0.01))
-    }
-
     /// What the canvas shows over the page for comic work: the panels the
-    /// Object tool picked, and where a Rectangle frame being dragged will
-    /// land once it snaps to the default border.
+    /// Object tool picked.
     pub(crate) fn comic_overlay(
         &self,
         ui: &egui::Ui,
@@ -1448,25 +1427,6 @@ impl SuePaint {
                     ));
                 }
                 painter.add(egui::Shape::closed_line(points, stroke));
-            }
-        }
-        if let Some(crate::studio::Gesture::Shape {
-            tool: crate::tools::Tool::Frame,
-            sub,
-            from,
-            to,
-            ..
-        }) = &self.gesture
-            && sub.mode == 0
-        {
-            let reach = self.frame_reach();
-            let a = self.frame_snap(arena, [from.x, from.y], reach);
-            let b = self.frame_snap(arena, [to.x, to.y], reach);
-            if a != [from.x, from.y] || b != [to.x, to.y] {
-                painter.add(egui::Shape::closed_line(
-                    manga::rectangle(a, b).into_iter().map(screen).collect(),
-                    stroke,
-                ));
             }
         }
     }
@@ -1672,11 +1632,4 @@ mod tests {
         assert!(!is_convex(&notch));
     }
 
-    #[test]
-    fn a_corner_snaps_to_the_default_border_within_reach() {
-        let border = [50.0, 60.0, 450.0, 640.0];
-        assert_eq!(snap_to_border([55.0, 300.0], border, 8.0), [50.0, 300.0]);
-        assert_eq!(snap_to_border([445.0, 633.0], border, 8.0), [450.0, 640.0]);
-        assert_eq!(snap_to_border([70.0, 300.0], border, 8.0), [70.0, 300.0]);
-    }
 }

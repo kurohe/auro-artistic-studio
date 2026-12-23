@@ -1,5 +1,6 @@
 //! Tool Property for the tools that paint: the pens, pencils and
-//! brushes, the airbrush, decoration, the eraser and the figure tools,
+//! brushes, the airbrush, decoration and the figure tools, the Pictor and
+//! Eraser,
 //! and the Blend tool beside them.
 
 use egui::Ui;
@@ -93,14 +94,19 @@ pub(super) fn paint_properties(
     None
 }
 
-/// The Pixtor's settings: its checklist, then Stabilization.
-pub(super) fn pixtor_properties(
+/// The Pictor's, Eraser's and Blur's settings: a checklist, then Stabilization.
+pub(super) fn pictor_properties(
     ui: &mut Ui,
     rows: &mut Rows<'_>,
     sub: &mut SubTool,
     texture: &mut crate::studio::TextureBox,
 ) {
-    option_rows::sections(ui, rows, sue_draw::PIXTOR, sub, texture);
+    let sections = match sub.tool {
+        Tool::Eraser => sue_draw::ERASER,
+        Tool::Blend => sue_draw::BLEND,
+        _ => sue_draw::PICTOR,
+    };
+    option_rows::sections(ui, rows, sections, sub, texture);
     rows.slider_u32(
         ui,
         "stabilization",
@@ -280,16 +286,29 @@ fn tip_properties(ui: &mut Ui, rows: &mut Rows<'_>, tip: &mut Tip) {
 
 /// The Blend tool: its size and strength, and what the sub tool does.
 pub(super) fn blend_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTool) {
-    rows.slider(
-        ui,
-        "blend-size",
-        Category::BrushSize,
-        &tr!("brush-size"),
-        &mut sub.tip.size,
-        2.0..=600.0,
-        &tr!("px"),
-        true,
-    );
+    // Liquify is a Pictor stroke: the Pictor's size and pressure.
+    if crate::blend::is_liquify(sub.mode) {
+        brush_size_row(ui, rows, &mut sub.tip);
+        rows.slider_u32(
+            ui,
+            "stabilization",
+            Category::Correction,
+            &tr!("stabilization"),
+            &mut sub.stabilization,
+            0..=100,
+        );
+    } else {
+        rows.slider(
+            ui,
+            "blend-size",
+            Category::BrushSize,
+            &tr!("brush-size"),
+            &mut sub.tip.size,
+            2.0..=600.0,
+            &tr!("px"),
+            true,
+        );
+    }
     rows.percent(
         ui,
         "strength",
@@ -299,10 +318,9 @@ pub(super) fn blend_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTo
         1.0,
         100.0,
     );
-    // How far out from the middle Liquify and the blenders work in full
-    // before they fall off (crash course CC-4 and CC-5).
-    let blender = crate::canvas::engine::is_blender(sub);
-    if blender || crate::blend::is_liquify(sub.mode) {
+    // How far out from the middle Liquify works in full before it falls
+    // off (crash course CC-4 and CC-5).
+    if crate::blend::is_liquify(sub.mode) {
         rows.percent(
             ui,
             "blend-hardness",
@@ -313,7 +331,7 @@ pub(super) fn blend_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTo
             100.0,
         );
     }
-    // Liquify's mode, one of its seven (`blend::LiquifyMode`).
+    // Liquify's mode, one of its five (`blend::LiquifyMode`).
     if let Some(mode) = crate::blend::LiquifyMode::of_mode(sub.mode) {
         let modes = crate::blend::LiquifyMode::ALL;
         let names: Vec<String> = modes.iter().map(|found| found.label()).collect();
@@ -329,28 +347,13 @@ pub(super) fn blend_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTo
             sub.mode = modes[chosen].mode();
         }
     }
-    if blender {
-        rows.hint(
-            ui,
-            &match sub.name.as_str() {
-                "Painterly blender" => tr!("blender-painterly-hint"),
-                "Wet bleed blender" => tr!("blender-wet-bleed-hint"),
-                "Textured blender" => tr!("blender-textured-hint"),
-                "Soothing watercolor" => tr!("blender-soothing-watercolor-hint"),
-                _ => tr!("blender-blend-hint"),
-            },
-        );
-        return;
-    }
     rows.hint(
         ui,
         &match sub.mode {
-            0 => tr!("softens-what-under-brush"),
             1 => tr!("drags-color-along-the-stroke"),
             2 => tr!("moves-picture-along-stroke"),
             3 => tr!("swells-picture-brushs-middle"),
             4 => tr!("draws-picture-into-brushs-middle"),
-            8 | 9 => tr!("moves-picture-across-stroke"),
             crate::blend::COPY_STAMP => tr!("copies-picture-from-source"),
             _ => tr!("turns-picture-around-brushs-middle"),
         },

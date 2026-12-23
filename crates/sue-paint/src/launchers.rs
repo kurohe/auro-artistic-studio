@@ -1,20 +1,13 @@
 //! Clip Studio Paint's launchers: small bars of buttons under what is
-//! being worked on. The Selection launcher sits under the selection, the
-//! Transform launcher under a transform's box, the Text launcher under the
-//! current text layer's words, and the Object launcher under the current
-//! layer's drawing while the Operation tool is out. View (and Select, for
-//! the Selection launcher) turns each of them on and off.
-//!
-//! The Selection launcher's buttons are a list of command names people
-//! arrange: its last button opens Selection Launcher Settings, where any
-//! command of the menus can be added, moved and taken off. The list is
-//! kept in `selection_launcher.txt` in Sue Paint's data folder, a file a
-//! person can share (`docs/paint-launcher-format.md`).
+//! being worked on: the Transform launcher under a transform's box, the
+//! Text launcher under the current text layer's words, and the Object
+//! launcher under the current layer's drawing while the Operation tool is
+//! out. View turns each of them on and off.
 
 use egui::{Id, Pos2, Rect, Ui, Vec2, pos2, vec2};
 use sue_wm::icons::Icon;
-use sue_wm::ui::{Density, Elevation, Radius, RowAction, Space, Tip};
-use sue_wm::{AppletContext, Facts, MenuItem, Theme};
+use sue_wm::ui::{Density, Elevation, Radius, Space, Tip};
+use sue_wm::{AppletContext, Facts, Theme};
 
 use crate::studio::SuePaint;
 use crate::tools::Tool;
@@ -136,27 +129,24 @@ impl Button {
     }
 }
 
-/// What goes on a launcher: a button, or a line between groups.
+/// What goes on a launcher.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Slot {
     Button(Button),
-    Separator,
 }
 
-/// Where a bar of `count` buttons and `lines` separators goes: centered
+/// Where a bar of `count` buttons goes: centered
 /// under `corners` (screen points), kept inside `viewport`.
 fn bar_rect(
     viewport: Rect,
     corners: &[Pos2],
     count: usize,
-    lines: usize,
     ui: &Ui,
     theme: &Theme,
-) -> (Rect, f32, f32) {
+) -> (Rect, f32) {
     let side = Density::of(ui).icon_button();
     let gap = theme.space(Space::S1);
     let pad = theme.space(Space::S1);
-    let line = theme.space(Space::S3);
     let bottom = corners
         .iter()
         .map(|corner| corner.y)
@@ -164,7 +154,6 @@ fn bar_rect(
     let middle = corners.iter().map(|corner| corner.x).sum::<f32>() / corners.len().max(1) as f32;
     let width = count as f32 * side
         + count.saturating_sub(1) as f32 * gap
-        + lines as f32 * line
         + 2.0 * pad;
     let height = side + 2.0 * pad;
     let bar = Rect::from_min_size(
@@ -177,7 +166,7 @@ fn bar_rect(
             + (viewport.right() - inset - bar.right()).min(0.0),
         (viewport.bottom() - inset - bar.bottom()).min(0.0),
     ));
-    (bar, side, line)
+    (bar, side)
 }
 
 /// Draws a launcher of `slots` centered under `corners` (screen points),
@@ -191,12 +180,7 @@ pub(crate) fn bar(
     slots: &[Slot],
     theme: &Theme,
 ) -> (Option<String>, Rect) {
-    let count = slots
-        .iter()
-        .filter(|slot| matches!(slot, Slot::Button(_)))
-        .count();
-    let lines = slots.len() - count;
-    let (bar, side, line) = bar_rect(viewport, corners, count, lines, ui, theme);
+    let (bar, side) = bar_rect(viewport, corners, slots.len(), ui, theme);
     note(ui.ctx(), bar);
     let painter = ui.painter();
     let radius = theme.radius(Radius::Lg);
@@ -209,163 +193,33 @@ pub(crate) fn bar(
     let mut clicked = None;
     let mut placed = Vec::new();
     for (index, slot) in slots.iter().enumerate() {
-        match slot {
-            Slot::Separator => {
-                let middle = x + line / 2.0 - gap / 2.0;
-                ui.painter().vline(
-                    middle,
-                    (bar.top() + pad * 2.0)..=(bar.bottom() - pad * 2.0),
-                    theme.hairline(),
-                );
-                x += line;
-            }
-            Slot::Button(button) => {
-                let at = Rect::from_min_size(pos2(x, bar.top() + pad), Vec2::splat(side));
-                x += side + gap;
-                let response = sue_wm::ui::icon_button(
-                    ("sue-paint-launcher", index, &button.id),
-                    button.icon,
-                    "",
-                )
-                .selected(button.on)
-                .enabled(button.enabled)
-                .show_at(ui, at, theme);
-                let (enabled, on, name) = (button.enabled, button.on, button.name.clone());
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Button, enabled, on, &name)
-                });
-                let tip = Tip::new(&button.name).shortcut(&button.keys);
-                let response = sue_wm::ui::tooltip(response, &tip, theme);
-                if button.enabled && response.clicked() {
-                    clicked = Some(button.id.clone());
-                }
-                placed.push((button.id.clone(), at));
-            }
+        let Slot::Button(button) = slot;
+        let at = Rect::from_min_size(pos2(x, bar.top() + pad), Vec2::splat(side));
+        x += side + gap;
+        let response = sue_wm::ui::icon_button(
+            ("sue-paint-launcher", index, &button.id),
+            button.icon,
+            "",
+        )
+        .selected(button.on)
+        .enabled(button.enabled)
+        .show_at(ui, at, theme);
+        let (enabled, on, name) = (button.enabled, button.on, button.name.clone());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, enabled, on, &name)
+        });
+        let tip = Tip::new(&button.name).shortcut(&button.keys);
+        let response = sue_wm::ui::tooltip(response, &tip, theme);
+        if button.enabled && response.clicked() {
+            clicked = Some(button.id.clone());
         }
+        placed.push((button.id.clone(), at));
     }
     ui.ctx().data_mut(|data| {
         data.get_temp_mut_or_default::<Vec<(String, Rect)>>(buttons())
             .extend(placed);
     });
     (clicked, bar)
-}
-
-// ----- The Selection launcher's set ------------------------------------------
-
-/// The file the Selection launcher's buttons are kept in.
-pub(crate) const SELECTION_FILE: &str = "selection_launcher.txt";
-
-/// The first line of the file, which names what it is.
-const SELECTION_HEADER: &str = "# Sue Paint selection launcher";
-
-/// A line between groups of buttons, in the list and in the file.
-pub(crate) const SEPARATOR: &str = "-";
-
-/// The Selection launcher's buttons as Sue Paint ships them: Clip Studio
-/// Paint's set and order (Deselect, Crop, Invert, Expand, Shrink, Delete,
-/// Delete outside, Cut and paste, Copy and paste, Scale/Rotate, Fill, New
-/// Tone). Settings is always last and is not in the list.
-pub(crate) const SELECTION_DEFAULT: [&str; 12] = [
-    "select.none",
-    "edit.crop",
-    "select.invert",
-    "select.expand",
-    "select.shrink",
-    "edit.clear",
-    "edit.clear_outside",
-    "edit.cut_paste",
-    "edit.copy_paste",
-    "edit.transform.scale",
-    "edit.fill",
-    "layer.new.tone",
-];
-
-/// The Selection launcher's buttons and its settings popover.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct LauncherSet {
-    /// Command names and [`SEPARATOR`]s, left to right; `None` until the
-    /// file has been read.
-    pub items: Option<Vec<String>>,
-    /// Selection Launcher Settings shows.
-    pub settings: bool,
-    /// What the settings' search holds.
-    pub search: String,
-}
-
-/// The Selection launcher's buttons as the file `text` lists them: a
-/// command name or [`SEPARATOR`] a line, `#` lines and blank lines left
-/// out. Names this Sue does not know are kept (a newer Sue's file loses
-/// nothing) and simply not drawn.
-#[must_use]
-pub(crate) fn selection_from(text: &str) -> Vec<String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The file's text for `items`.
-#[must_use]
-pub(crate) fn selection_text(items: &[String]) -> String {
-    let mut text = format!("{SELECTION_HEADER}\n");
-    for item in items {
-        text.push_str(item);
-        text.push('\n');
-    }
-    text
-}
-
-/// The shipped set, as names.
-fn default_items() -> Vec<String> {
-    SELECTION_DEFAULT
-        .iter()
-        .map(|&name| name.to_owned())
-        .collect()
-}
-
-/// `true` if `name` can be a launcher button: a command of the registry
-/// that names an icon, not one of a family (a recent file, a workspace)
-/// and not hidden.
-fn can_be_button(name: &str) -> bool {
-    crate::commands::registry()
-        .find(name)
-        .is_some_and(|(command, call)| {
-            Icon::from_name(command.icon).is_some()
-                && call.arg.is_empty()
-                && !command.flags.has(sue_wm::Flags::HIDDEN)
-        })
-}
-
-/// Every command of `menus` that can be a launcher button, once each, in
-/// menu order, with the menu it is in.
-fn menu_commands(menus: &[sue_wm::Menu]) -> Vec<(String, String)> {
-    fn walk(items: &[MenuItem], menu: &str, out: &mut Vec<(String, String)>) {
-        for item in items {
-            match item {
-                MenuItem::Action { command, .. } => {
-                    if can_be_button(command) && !out.iter().any(|(found, _)| found == command) {
-                        out.push((command.clone(), menu.to_owned()));
-                    }
-                }
-                MenuItem::Sub { items, .. } => walk(items, menu, out),
-                MenuItem::Separator => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for menu in menus {
-        walk(&menu.items, &menu.title, &mut out);
-    }
-    // What a selection is for comes first: the Select menu's commands,
-    // then Edit's, Layer's and Filter's, then the rest, each in menu order.
-    out.sort_by_key(|(command, _)| {
-        ["select.", "edit.", "layer.", "filter."]
-            .iter()
-            .position(|prefix| command.starts_with(prefix))
-            .unwrap_or(4)
-    });
-    out
 }
 
 /// What the menus or the registry call `command`, without a trailing
@@ -380,38 +234,6 @@ fn name_of(menus: &[sue_wm::Menu], command: &str) -> String {
 }
 
 impl SuePaint {
-    /// The Selection launcher's buttons, read from its file the first
-    /// time they are needed.
-    pub(crate) fn launcher_items(&mut self, cx: &AppletContext<'_>) -> Vec<String> {
-        if self.launcher_set.items.is_none() {
-            let read = crate::colorsets::folder(cx)
-                .and_then(|folder| {
-                    sue_platform::fs::read_to_string(folder.join(SELECTION_FILE)).ok()
-                })
-                .map(|text| selection_from(&text));
-            self.launcher_set.items = Some(read.unwrap_or_else(default_items));
-        }
-        self.launcher_set.items.clone().unwrap_or_default()
-    }
-
-    /// Changes the Selection launcher's buttons and keeps them in its
-    /// file.
-    pub(crate) fn set_launcher_items(&mut self, items: Vec<String>, cx: &mut AppletContext<'_>) {
-        let text = selection_text(&items);
-        self.launcher_set.items = Some(items);
-        let Some(folder) = crate::colorsets::folder(cx) else {
-            return;
-        };
-        let written = sue_platform::fs::create_dir_all(&folder)
-            .and_then(|()| sue_platform::fs::write(folder.join(SELECTION_FILE), text));
-        if let Err(error) = written {
-            cx.fail(tr!(
-                "cannot-keep-the-selection-launcher",
-                error = error.to_string()
-            ));
-        }
-    }
-
     /// The button for `command` as it stands now.
     fn launcher_button(
         &self,
@@ -430,222 +252,6 @@ impl SuePaint {
             on: state.checked == Some(true),
             enabled: state.enabled,
         })
-    }
-
-    /// Clip Studio Paint's Selection Launcher: the commands for a
-    /// selection, in a bar under it, and Selection Launcher Settings.
-    pub(crate) fn selection_launcher(
-        &mut self,
-        ui: &mut Ui,
-        viewport: Rect,
-        size: [u32; 2],
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        if !self.launcher || self.gesture.is_some() || self.transform.is_some() {
-            self.launcher_set.settings = false;
-            return;
-        }
-        let Some(doc) = self.docs.get(self.active) else {
-            return;
-        };
-        let Some([x0, y0, x1, y1]) = doc
-            .selection
-            .as_ref()
-            .and_then(crate::select::Selection::bounds)
-        else {
-            self.launcher_set.settings = false;
-            return;
-        };
-        let view = doc.view;
-        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-            .map(|[x, y]| view.to_screen(viewport, size, pos2(x as f32, y as f32)));
-        let items = self.launcher_items(cx);
-        let facts = Facts::of(cx);
-        let mut slots: Vec<Slot> = items
-            .iter()
-            .filter_map(|item| {
-                if item == SEPARATOR {
-                    Some(Slot::Separator)
-                } else {
-                    self.launcher_button(item, &facts, cx).map(Slot::Button)
-                }
-            })
-            .collect();
-        slots.push(Slot::Button(
-            Button::own(
-                "settings",
-                Icon::Settings,
-                tr!("selection-launcher-settings"),
-            )
-            .lit(self.launcher_set.settings),
-        ));
-        let (clicked, rect) = bar(ui, viewport, &corners, &slots, theme);
-        match clicked.as_deref() {
-            Some("launcher.settings") => self.launcher_set.settings = !self.launcher_set.settings,
-            Some(command) => {
-                let command = command.to_owned();
-                self.launcher_set.settings = false;
-                self.run(&command, cx);
-            }
-            None => {}
-        }
-        if self.launcher_set.settings {
-            self.launcher_settings(ui, rect, cx, theme);
-        }
-    }
-
-    /// Selection Launcher Settings, over the launcher: its buttons in a
-    /// list (move them up and down, take them off), every menu command
-    /// to add with a search, a separator, and the shipped set back.
-    /// Every change shows on the launcher at once and is kept.
-    fn launcher_settings(
-        &mut self,
-        ui: &mut Ui,
-        anchor: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        let mut items = self.launcher_items(cx);
-        let mut open = true;
-        let mut search = std::mem::take(&mut self.launcher_set.search);
-        let mut changed = false;
-        let menus = self.menus.clone();
-        let all = menu_commands(&menus);
-        let width = theme.space(Space::S9) * 12.0;
-        let row = Density::of(ui).row();
-        sue_wm::ui::popover(
-            ui.ctx(),
-            Id::unique("sue-paint-selection-launcher-settings"),
-            anchor,
-            &mut open,
-            theme,
-            |ui| {
-                ui.set_width(width);
-                sue_wm::ui::heading(ui, &tr!("selection-launcher-settings"), theme);
-                ui.add_space(theme.space(Space::S2));
-                let up = tr!("move-up");
-                let down = tr!("move-down");
-                let off = tr!("remove-from-launcher");
-                let actions = [
-                    RowAction::new(Icon::ArrowUp, &up),
-                    RowAction::new(Icon::ArrowDown, &down),
-                    RowAction::new(Icon::Close, &off),
-                ];
-                let mut act = None;
-                crate::transform_ui::caption(ui, &tr!("launcher-on-it"), theme);
-                egui::ScrollArea::vertical()
-                    .id_salt("sue-paint-launcher-buttons")
-                    .max_height(row * 7.0)
-                    .show(ui, |ui| {
-                        for (index, item) in items.iter().enumerate() {
-                            let (title, icon) = if item == SEPARATOR {
-                                (tr!("launcher-separator"), Icon::Minus)
-                            } else {
-                                let icon = crate::commands::registry()
-                                    .find(item)
-                                    .and_then(|(command, _)| Icon::from_name(command.icon))
-                                    .unwrap_or(Icon::Question);
-                                (name_of(&menus, item), icon)
-                            };
-                            let keys = if item == SEPARATOR {
-                                String::new()
-                            } else {
-                                crate::key_lookup::keys_with_menus(&menus, item, cx.rice())
-                            };
-                            let shown =
-                                sue_wm::ui::list_row(("launcher-item", index, item), &title)
-                                    .icon(icon)
-                                    .note(&keys)
-                                    .actions(&actions)
-                                    .show(ui, theme);
-                            if let Some(action) = shown.action {
-                                act = Some((index, action));
-                            }
-                        }
-                    });
-                if let Some((index, action)) = act {
-                    match action {
-                        0 if index > 0 => items.swap(index, index - 1),
-                        1 if index + 1 < items.len() => items.swap(index, index + 1),
-                        2 => {
-                            items.remove(index);
-                        }
-                        _ => {}
-                    }
-                    changed = true;
-                }
-                sue_wm::ui::divider(ui, theme);
-                crate::transform_ui::caption(ui, &tr!("launcher-to-add"), theme);
-                let hint = tr!("add-a-command");
-                let field = sue_wm::ui::search_field("sue-paint-launcher-search", &mut search)
-                    .hint(&hint)
-                    .show(ui, theme);
-                sue_wm::ui::tooltip(field, &Tip::new(&hint), theme);
-                let needle = search.to_lowercase();
-                let plus = tr!("add-to-launcher");
-                let add = [RowAction::new(Icon::Plus, &plus)];
-                egui::ScrollArea::vertical()
-                    .id_salt("sue-paint-launcher-commands")
-                    .max_height(row * 6.0)
-                    .show(ui, |ui| {
-                        let offered: Vec<&(String, String)> = all
-                            .iter()
-                            .filter(|(command, _)| !items.contains(command))
-                            .collect();
-                        for (command, menu) in offered {
-                            let title = name_of(&menus, command);
-                            if !needle.is_empty()
-                                && !title.to_lowercase().contains(&needle)
-                                && !menu.to_lowercase().contains(&needle)
-                            {
-                                continue;
-                            }
-                            let icon = crate::commands::registry()
-                                .find(command)
-                                .and_then(|(found, _)| Icon::from_name(found.icon))
-                                .unwrap_or(Icon::Question);
-                            let shown = sue_wm::ui::list_row(("launcher-add", command), &title)
-                                .icon(icon)
-                                .note(menu)
-                                .actions(&add)
-                                .show(ui, theme);
-                            if shown.action.is_some() || shown.response.clicked() {
-                                items.push(command.clone());
-                                changed = true;
-                            }
-                        }
-                    });
-                sue_wm::ui::divider(ui, theme);
-                ui.horizontal(|ui| {
-                    let name = tr!("launcher-add-separator");
-                    let pressed = sue_wm::ui::button("sue-paint-launcher-separator", &name)
-                        .icon(Icon::Minus)
-                        .show(ui, theme);
-                    if pressed.clicked() {
-                        items.push(SEPARATOR.to_owned());
-                        changed = true;
-                    }
-                    sue_wm::ui::tooltip(pressed, &Tip::new(&name), theme);
-                    let name = tr!("launcher-restore-default");
-                    let pressed = sue_wm::ui::button("sue-paint-launcher-default", &name)
-                        .icon(Icon::Reset)
-                        .show(ui, theme);
-                    if pressed.clicked() {
-                        items = default_items();
-                        changed = true;
-                    }
-                    sue_wm::ui::tooltip(pressed, &Tip::new(&name), theme);
-                });
-            },
-        );
-        self.launcher_set.search = search;
-        if !open {
-            self.launcher_set.settings = false;
-        }
-        if changed {
-            self.set_launcher_items(items, cx);
-        }
     }
 
     /// Cut and Paste: the selected part of the layer leaves it for a new
@@ -1037,36 +643,5 @@ pub(crate) fn one_step(
             batch.push(step);
         }
         cx.history.record(batch);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_shipped_launcher_button_is_a_command_with_an_icon() {
-        for name in SELECTION_DEFAULT {
-            assert!(can_be_button(name), "{name}");
-        }
-        assert!(!can_be_button("future.command"));
-        let menus = crate::menus::menus();
-        let offered = menu_commands(&menus);
-        assert!(offered.len() > 50, "the menus offer their commands");
-        for name in SELECTION_DEFAULT {
-            assert!(
-                offered.iter().any(|(command, _)| command == name),
-                "{name} is in a menu, so Settings can add it back"
-            );
-        }
-        // The Select menu's commands are offered first, not File's.
-        assert!(offered[0].0.starts_with("select."), "{:?}", offered[0]);
-        let first_file = offered
-            .iter()
-            .position(|(command, _)| command.starts_with("file."));
-        let last_select = offered
-            .iter()
-            .rposition(|(command, _)| command.starts_with("select."));
-        assert!(first_file > last_select, "{first_file:?} {last_select:?}");
     }
 }

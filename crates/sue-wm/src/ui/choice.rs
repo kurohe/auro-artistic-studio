@@ -1254,14 +1254,14 @@ mod tests {
     use egui::{Event, FullOutput, Ui};
 
     use super::super::button::testkit::{
-        Bench, default_theme, key, moving, node, over, presets,
+        Bench, default_theme, key, moving, node, over,
     };
     use super::*;
     use crate::ui::contrast;
 
     #[test]
-    fn every_mark_and_chip_reads_in_every_preset_and_state() {
-        for (id, theme) in presets() {
+    fn every_mark_and_chip_reads_in_every_state() {
+        for (id, theme) in [("default", default_theme())] {
             for (state, visual) in Visual::STATES {
                 let colors = mark_colors(&theme, visual);
                 // An empty box, ring or track stands out from what it lies

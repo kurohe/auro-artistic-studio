@@ -46,10 +46,7 @@ pub use selecting::{
     release,
 };
 pub use lines_tones::{LinesAndTones, lines_and_tones};
-pub use masks::{
-    MASK, MASK_CLASS, MASK_LINKED, MASK_ON, apply_mask, cover, delete_mask, mask_linked, mask_of,
-    mask_offset, mask_on, new_mask, set_mask_linked, shown_at,
-};
+pub use masks::{cover, mask_layer_over};
 pub(crate) use order::key_above;
 pub use order::{key_below, keys_above, landing, move_block, reorder};
 pub use palette::{
@@ -307,7 +304,6 @@ pub fn label(key: &str, value: &Value) -> String {
         crate::effects::COLOR => pick(&tr!("layer-color"), &tr!("no-layer-color")),
         crate::effects::COLOR_VALUE | crate::effects::COLOR_SUB => tr!("layer-color"),
         PALETTE_COLOR => tr!("change-palette-color"),
-        MASK_LINKED => pick(&tr!("link-mask-to-layer"), &tr!("unlink-mask-from-layer")),
         crate::effects::EXPRESSION | crate::effects::THRESHOLD => tr!("expression-color"),
         MASKING => pick(&tr!("set-as-mask-layer"), &tr!("unset-mask-layer")),
         SELECTING => pick(
@@ -671,61 +667,6 @@ mod tests {
         let mut half = set(correction, picture::OPACITY, 0.5);
         sue_core::ReversibleTransaction::apply(&mut half, &mut arena).unwrap();
         assert_eq!(shown(&arena), 128, "halfway at half opacity");
-    }
-
-    #[test]
-    fn masks_hide_part_of_a_layer_and_apply_to_it() {
-        let mut arena = Arena::new();
-        let mut history: sue_core::UndoStack<Arena> = sue_core::UndoStack::new();
-        let (edit, picture) = create(&NewPicture {
-            width: 4,
-            height: 1,
-            paper: None,
-            ..NewPicture::default()
-        })
-        .unwrap();
-        history.apply(&mut arena, edit).unwrap();
-        let layer = layers(&arena, picture)[0].id;
-        if let Some(bytes) = raster_mut(&mut arena, layer).and_then(RasterTile2D::bytes_mut) {
-            bytes.fill(255);
-        }
-        let shown = |arena: &Arena| -> Vec<u8> {
-            render(arena, picture, [0, 0, 4, 1], RenderOptions::default())
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|pixel| pixel[3])
-                .collect()
-        };
-        // Show only the left half.
-        let (edit, mask) = new_mask(&arena, layer, |x, _| if x < 2 { 1.0 } else { 0.0 }).unwrap();
-        history.apply(&mut arena, edit).unwrap();
-        assert_eq!(mask_of(&arena, layer), Some(mask));
-        assert_eq!(shown(&arena), vec![255, 255, 0, 0]);
-        assert!(
-            new_mask(&arena, layer, |_, _| 1.0).is_err(),
-            "one mask a layer"
-        );
-        // Off, the whole layer shows.
-        history
-            .apply(&mut arena, set(layer, MASK_ON, false))
-            .unwrap();
-        assert_eq!(shown(&arena), vec![255; 4]);
-        history.undo(&mut arena).unwrap();
-        // Applied: the hidden half is gone for good, and so is the mask.
-        let edit = apply_mask(&arena, layer).unwrap();
-        history.apply(&mut arena, edit).unwrap();
-        assert_eq!(mask_of(&arena, layer), None);
-        assert_eq!(shown(&arena), vec![255, 255, 0, 0]);
-        history.undo(&mut arena).unwrap();
-        assert_eq!(
-            mask_of(&arena, layer),
-            Some(mask),
-            "undo brings the mask back"
-        );
-        let edit = delete_mask(&arena, layer).unwrap();
-        history.apply(&mut arena, edit).unwrap();
-        assert_eq!(shown(&arena), vec![255; 4]);
     }
 
     #[test]

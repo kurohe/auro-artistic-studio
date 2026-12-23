@@ -743,10 +743,11 @@ impl SuePaint {
         let sub = self.toolbox.current_mut();
         match tool {
             tool if tool.paints() => {
-                // The Pixtor lists its own checklist: it is fitted and
-                // written as plain pixels, so most brush rows do nothing.
-                if tool == Tool::Pixtor {
-                    paint::pixtor_properties(
+                // The Pictor and the Eraser list their own checklist: they are
+                // fitted and written as plain pixels, so most brush rows do
+                // nothing.
+                if matches!(tool, Tool::Pictor | Tool::Eraser) {
+                    paint::pictor_properties(
                         ui,
                         rows,
                         self.toolbox.current_mut(),
@@ -763,7 +764,12 @@ impl SuePaint {
                 command = paint::paint_properties(ui, rows, tool, sub, &mut self.brush_work);
             }
             Tool::Fill | Tool::AutoSelect => {
-                fill::fill_properties(ui, rows, tool, sub, &mut self.select_op);
+                let sections = match tool {
+                    Tool::AutoSelect => sue_draw::AUTO_SELECT,
+                    _ if sub.mode == crate::tools::CLOSE_AND_FILL => sue_draw::CLOSE_FILL,
+                    _ => sue_draw::FILL,
+                };
+                option_rows::sections(ui, rows, sections, sub, &mut self.texture_box);
             }
             Tool::Gradient => {
                 let colors = [self.main, self.sub, self.drawing_color()];
@@ -780,6 +786,9 @@ impl SuePaint {
             Tool::Hand => hand_properties(ui, rows, sub),
             Tool::MoveLayer => operation::move_properties(ui, rows, sub),
             Tool::Ruler => command = ruler::ruler_properties(ui, rows, sub),
+            Tool::Blend if sub.mode == crate::blend::BLUR => {
+                paint::pictor_properties(ui, rows, sub, &mut self.texture_box);
+            }
             Tool::Blend => paint::blend_properties(ui, rows, sub),
             Tool::Frame => comic::frame_properties(ui, rows, sub),
             Tool::Balloon => comic::balloon_properties(ui, rows, sub),
@@ -911,8 +920,8 @@ impl SuePaint {
         let kind = slot.kind;
         let now = self.toolbox.current();
         // The sub tool each engine picks, and the engine's name.
-        let (subs, names): (Vec<usize>, Vec<String>) = if now.tool == Tool::Pixtor {
-            // The Pixtor's engines are its sub tools.
+        let (subs, names): (Vec<usize>, Vec<String>) = if now.tool == Tool::Pictor {
+            // The Pictor's engines are its sub tools.
             slot.subs()
                 .iter()
                 .enumerate()
@@ -927,10 +936,10 @@ impl SuePaint {
                 })
                 .unzip()
         };
-        if subs.is_empty() || (subs.len() < 2 && now.tool != Tool::Pixtor) {
+        if subs.is_empty() || (subs.len() < 2 && now.tool != Tool::Pictor) {
             return;
         }
-        let current = if now.tool == Tool::Pixtor {
+        let current = if now.tool == Tool::Pictor {
             subs.iter().position(|i| slot.subs()[*i].name == now.name)
         } else {
             subs.iter().position(|i| slot.subs()[*i].tool == now.tool)

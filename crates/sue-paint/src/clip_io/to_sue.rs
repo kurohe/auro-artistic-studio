@@ -44,20 +44,70 @@ impl Making<'_> {
         key
     }
 
-    /// Spawns `entity` (and its mask) in the stack; answers its id.
-    fn spawn(&mut self, entity: Entity, mask: Option<Entity>) -> EntityId {
+    /// Spawns `entity` in the stack. With a mask, `mask` goes above it as
+    /// a Mask-mode layer: inside `entity` when it is a folder, else in a
+    /// new folder holding the two. Answers the id the parent folder is to
+    /// hold, and `entity`'s own.
+    fn spawn(
+        &mut self,
+        mut entity: Entity,
+        members: Vec<EntityId>,
+        mask: Option<Entity>,
+    ) -> (EntityId, EntityId) {
+        let id = entity.id();
+        let is_folder = entity.class() == class::FOLDER;
+        let Some(mask) = mask else {
+            self.push(entity);
+            self.hold(id, members);
+            return (id, id);
+        };
+        let mask_id = mask.id();
+        if is_folder {
+            // A Through folder would pass the masked group outside it.
+            if entity.property(picture::BLEND).is_none() {
+                entity = entity.with_property(picture::BLEND, BlendMode::Normal.name());
+            }
+            self.push(mask);
+            self.push(entity);
+            let mut members = members;
+            members.push(mask_id);
+            self.hold(id, members);
+            return (id, id);
+        }
+        // How the layer meets what is below it is now the folder's to say.
+        let mut folder = Entity::empty(entity.name().to_owned(), class::FOLDER)
+            .with_property(doc::OPEN, false)
+            .with_property(picture::BLEND, BlendMode::Normal.name());
+        for key in [picture::BLEND, picture::OPACITY, picture::CLIP] {
+            if let Some(value) = entity.property(key).cloned() {
+                folder = folder.with_property(key, value);
+                entity.properties_mut().remove(key);
+            }
+        }
+        let folder_id = folder.id();
+        self.push(entity);
+        self.push(mask);
+        self.push(folder);
+        self.hold(folder_id, vec![id, mask_id]);
+        (folder_id, id)
+    }
+
+    /// Spawns `entity` at the top of the stack so far.
+    fn push(&mut self, entity: Entity) {
         let id = entity.id();
         let order = self.next_key();
-        let mut spawn = SpawnEntity::new(entity)
+        let spawn = SpawnEntity::new(entity)
             .with_relation(Relation::new(self.picture, CHILD, id).ordered(order));
+        self.edit = std::mem::replace(&mut self.edit, Edit::new("")).then(spawn);
+    }
+
+    /// Makes `members` the layers of `folder`.
+    fn hold(&mut self, folder: EntityId, members: Vec<EntityId>) {
         let mut edit = std::mem::replace(&mut self.edit, Edit::new(""));
-        if let Some(mask) = mask {
-            let mask_id = mask.id();
-            edit = edit.then(spawn);
-            spawn = SpawnEntity::new(mask).with_relation(Relation::new(id, doc::MASK, mask_id));
+        for member in members {
+            edit = edit.then(Relate::new(Relation::new(folder, MEMBER, member)));
         }
-        self.edit = edit.then(spawn);
-        id
+        self.edit = edit;
     }
 
     /// The layers `layers` (bottom first); answers their ids.
@@ -75,19 +125,14 @@ impl Making<'_> {
                 }
                 let members = self.layers(&layer.children, at)?;
                 let (entity, mask) = self.folder(layer)?;
-                let id = self.spawn(entity, mask);
-                let mut edit = std::mem::replace(&mut self.edit, Edit::new(""));
-                for member in members {
-                    edit = edit.then(Relate::new(Relation::new(id, MEMBER, member)));
-                }
-                self.edit = edit;
+                let (held, id) = self.spawn(entity, members, mask);
                 self.paths.push((path, id));
-                ids.push(id);
+                ids.push(held);
             } else {
                 let (entity, mask) = self.layer(layer)?;
-                let id = self.spawn(entity, mask);
+                let (held, id) = self.spawn(entity, Vec::new(), mask);
                 self.paths.push((path, id));
-                ids.push(id);
+                ids.push(held);
             }
             at.pop();
         }
@@ -256,12 +301,12 @@ impl Making<'_> {
         Ok(self.finish(layer, entity, mask, outcome, lost || styles_lost))
     }
 
-    /// `layer`'s mask, for a layer whose pixels cover `area` (`x0, y0,
-    /// x1, y1`, picture pixels): as Sue paints masks, gray whose value
+    /// The Mask-mode layer for `layer`'s mask, for a layer whose pixels
+    /// cover `area` (`x0, y0, x1, y1`, picture pixels): white whose alpha
     /// is the cover, over at least the layer, with what the file's mask
-    /// does not cover as the file fills it.
+    /// does not cover as the file fills it. Hidden when the file has the
+    /// mask switched off.
     fn mask(&self, layer: &ClipLayer, area: [i64; 4]) -> Result<Option<Entity>, String> {
-        let offset = [area[0], area[1]];
         let (Some(mask), Some([mx, my])) = (&layer.mask, layer.mask_at()) else {
             return Ok(None);
         };
@@ -280,29 +325,32 @@ impl Making<'_> {
         if u64::from(w) * u64::from(h) > 1 << 28 {
             return Err(tr!("clip-layer-too-big"));
         }
-        let mut gray = vec![outside; w as usize * h as usize];
+        let mut rgba = [255, 255, 255, outside].repeat(w as usize * h as usize);
         let (vw, dx, dy) = (values.width as usize, mx - x0, my - y0);
         for y in 0..values.height as usize {
             let row = (dy as usize + y) * w as usize + dx as usize;
             for x in 0..vw {
-                gray[row + x] = values.data[(y * vw + x) * step + step - 1];
+                rgba[(row + x) * 4 + 3] = values.data[(y * vw + x) * step + step - 1];
             }
         }
-        let raster = RasterTile2D::from_bytes(w, h, PixelFormat::Gray8, gray)
+        let raster = RasterTile2D::from_bytes(w, h, PixelFormat::Rgba8, rgba)
             .map_err(|error| error.to_string())?;
-        // Linked to its layer: its place is from the layer's.
-        let mut entity = Entity::new(tr!("mask"), raster).with_class(doc::MASK_CLASS);
-        let at = [x0 - offset[0], y0 - offset[1]];
-        if at[0] != 0 {
-            entity = entity.with_property(picture::X, at[0]);
+        let mut entity = Entity::new(tr!("mask"), raster)
+            .with_class(class::LAYER)
+            .with_property(doc::MASKING, true);
+        if x0 != 0 {
+            entity = entity.with_property(picture::X, x0);
         }
-        if at[1] != 0 {
-            entity = entity.with_property(picture::Y, at[1]);
+        if y0 != 0 {
+            entity = entity.with_property(picture::Y, y0);
+        }
+        if !layer.mask_enabled() {
+            entity = entity.with_property(picture::VISIBLE, false);
         }
         Ok(Some(entity))
     }
 
-    /// Puts the mask switch, the kept data and the fingerprint on
+    /// Puts the kept data and the fingerprint on
     /// `entity`, and says how it went.
     fn finish(
         &mut self,
@@ -312,10 +360,7 @@ impl Making<'_> {
         outcome: Outcome,
         lost: bool,
     ) -> (Entity, Option<Entity>) {
-        if mask.is_some() {
-            entity = entity.with_property(doc::MASK_ON, layer.mask_enabled());
-        }
-        let fingerprint = print::layer(&entity, mask.as_ref());
+        let fingerprint = print::layer(&entity, None);
         let mut alone = layer.clone();
         alone.children.clear();
         entity = entity.with_ext(Foreign::new(
@@ -423,11 +468,10 @@ pub fn new_picture(
     // The timeline may have keyed a layer after its fingerprint was taken:
     // each is taken again from the layer as it ends up.
     for (_, id) in &paths {
-        let mask = doc::mask_of(&made, *id).and_then(|mask| made.get_by_id(mask).ok());
         let Ok(entity) = made.get_by_id(*id) else {
             continue;
         };
-        let now = print::layer(entity, mask);
+        let now = print::layer(entity, None);
         let Some(foreign) = entity
             .ext::<Foreign>()
             .filter(|foreign| foreign.fingerprint != now)

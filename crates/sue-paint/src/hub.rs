@@ -324,6 +324,10 @@ impl SuePaint {
     ) -> bool {
         match purpose {
             "material-add" => {
+                if crate::materials::is_model_file(path) && self.picture().is_some() {
+                    self.import_3d(cx, path);
+                    return true;
+                }
                 let Some(folder) = crate::materials::location(cx) else {
                     return true;
                 };

@@ -48,14 +48,6 @@ fn correct(color: &mut [f32; 4], correction: &Correction, layer: &Layer<'_>, str
     }
 }
 
-/// How much the masks of the folders a layer passes through show at
-/// `(x, y)`.
-fn outer_cover(layer: &Layer<'_>, x: u32, y: u32) -> f32 {
-    layer.outer.iter().fold(1.0, |shown, (mask, at)| {
-        shown * cover(mask, i64::from(x) - at[0], i64::from(y) - at[1])
-    })
-}
-
 /// How much a layer's own mask shows at `(x, y)` (seen through its
 /// camera).
 fn own_cover(layer: &Layer<'_>, x: u32, y: u32) -> f32 {
@@ -76,7 +68,7 @@ fn own_cover(layer: &Layer<'_>, x: u32, y: u32) -> f32 {
 pub(super) fn fold(layers: &[Layer<'_>], x: u32, y: u32, state: &mut Stack) {
     for layer in layers {
         if let Source::Correction(correction) = &layer.source {
-            let strength = layer.style.opacity * own_cover(layer, x, y) * outer_cover(layer, x, y);
+            let strength = layer.style.opacity * own_cover(layer, x, y);
             correct(&mut state.color, correction, layer, strength);
             continue;
         }
@@ -104,7 +96,7 @@ pub(super) fn fold_picked(layers: &[Layer<'_>], picks: &[Pick], x: u32, y: u32) 
     for pick in picks {
         let layer = &layers[pick.index];
         if let Source::Correction(correction) = &layer.source {
-            let strength = layer.style.opacity * own_cover(layer, x, y) * outer_cover(layer, x, y);
+            let strength = layer.style.opacity * own_cover(layer, x, y);
             correct(&mut state.color, correction, layer, strength);
             continue;
         }
@@ -140,9 +132,6 @@ fn lay(
         _ => layer.sample(x, y),
     };
     source[3] *= own_cover(layer, x, y);
-    if !layer.outer.is_empty() {
-        source[3] *= outer_cover(layer, x, y);
-    }
     if let Some((color, amount)) = layer.tint {
         for channel in 0..3 {
             source[channel] += (color[channel] - source[channel]) * amount;
@@ -341,7 +330,6 @@ impl Layer<'_> {
             Source::Solid(_) | Source::Gradient(_) | Source::Material { .. } => false,
         };
         source
-            && self.outer.is_empty()
             && self.live.is_none()
             && self.warp.is_none()
             && self.tint.is_none()

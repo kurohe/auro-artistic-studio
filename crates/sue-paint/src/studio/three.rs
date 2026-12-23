@@ -41,7 +41,7 @@ impl SuePaint {
     /// Imports the model at `path` (glTF, GLB or OBJ) as a 3D layer: the
     /// file is kept inside the model, so the picture needs nothing
     /// beside it, and kept among the 3D object materials to use again.
-    pub(super) fn import_3d(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
+    pub(crate) fn import_3d(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
         if let Some(dir) = path.parent() {
             self.last_dir = Some(dir.to_path_buf());
         }

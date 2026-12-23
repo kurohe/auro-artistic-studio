@@ -320,27 +320,6 @@ pub(crate) fn text_layer(
     Some(entity)
 }
 
-/// The edit that changes text layer `layer` (on a `width` by `height`
-/// page) to say `content` (the Story Editor).
-#[must_use]
-pub(crate) fn retext(
-    arena: &sue_core::Arena,
-    layer: EntityId,
-    content: &str,
-    width: u32,
-    height: u32,
-) -> Option<Edit> {
-    let mut lettering = Lettering::of(arena.get_by_id(layer).ok()?)?;
-    lettering.content = content.to_owned();
-    let (pixels, covered) = lettering.draw(width, height);
-    let raster = RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels).ok()?;
-    let mut edit = Edit::new(tr!("edit-text"));
-    for (key, value) in lettering.properties(covered) {
-        edit = edit.then(SetProperty::new(layer, key, value));
-    }
-    Some(edit.then(ReplaceComponent::new(layer, raster, tr!("edit-text"))))
-}
-
 /// Where a text layer's text is.
 pub(crate) fn area_of(entity: &sue_core::Entity) -> Option<[f32; 4]> {
     let text = entity.property(BOX).and_then(Value::as_str)?;

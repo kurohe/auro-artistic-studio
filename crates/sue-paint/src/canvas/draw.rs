@@ -1,114 +1,23 @@
-//! The Pixtor tool: strokes on the `sue-draw` engine, drawn as vectors and
-//! written to the layer as pixels when the pen lifts.
-//!
-//! Every pointer move adds dabs to a [`Fitter`] (smooth, tolerances
-//! scaled to the brush). No pixel is written before the pen lifts: the
-//! canvas shows the simplified line, through a pixel filter for small brushes
-//! and as a plain vector from [`PIXEL_FILTER_BELOW`] up
-//! ([`paint_preview`](DrawStroke::paint_preview)). Lifting finishes
-//! and simplifies the line and writes its pixels to the layer as one undo
-//! step; no vector is kept.
-//!
-//! Left to the old engine (the press falls through to it): the eraser and
-//! the transparent color.
+//! The Pictor tool: strokes are previewed as they are drawn and written to the layer as pixels
+//! when the pen lifts, as one undo step. No vector is kept.
+//! The Eraser and the transparent color are the same stroke, taking paint away;
+//! Blur is the same stroke, softening what it covers; Liquify is the same
+//! stroke, warping along its line.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape};
-use sue_draw::{Dab, FittedLine, Fitter, IRect, Mode, Settings, Span, Vec2};
+use sue_draw::{
+    Dab, FittedLine, Fitter, IRect, Mode, Span, Vec2, dab_step, dynamic_amount, live_settings,
+    map_texture, preview_tolerance, previews_as_pixels, simplify_line, size_across,
+};
 use sue_wm::AppletContext;
 
 use crate::canvas::pen::PenSim;
 use crate::studio::{Gesture, SuePaint, TextureTile};
-use crate::tools::SubTool;
-
-/// The distance between dabs as a share of the brush size, and the least it
-/// goes down to (one picture pixel). The line is a vector fitted to the
-/// pointer, so a big brush needs no more dabs per brush width than a small
-/// one: spacing follows the size and the cost does not grow with it.
-const STEP_PER_SIZE: f32 = 0.05;
-
-/// The distance between the dabs laid along a move for a brush `size` across,
-/// in picture pixels.
-fn dab_step(size: f32) -> f32 {
-    (size * STEP_PER_SIZE).max(1.0)
-}
-
-/// The fit's position and radius tolerance, as a share of the brush size.
-/// `FIT_FLOOR` is what a stroke keeps to the pen at no Stabilization,
-/// `FIT_LOOSE` what it may stray at full Stabilization. Both only go down to
-/// a quarter of a pixel, which is all a one-pixel line needs.
-const FIT_FLOOR: f32 = 0.01;
-const FIT_LOOSE: f32 = 0.075;
-/// The finest fit, in pixels.
-const FIT_LEAST: f32 = 0.25;
-
-/// The share of the brush size the preview's flat pieces may stray from the
-/// curve, and the least of that, in pixels.
-const PREVIEW_PER_SIZE: f32 = 0.02;
-const PREVIEW_LEAST: f32 = 0.5;
-
-/// The most a simplified line may stray from the drawn one, as a share of
-/// the brush width at that knot (its radius, for the width of the stroke).
-/// 30% off is 70% on: however far Simplify is pushed, the line is at least
-/// 70% true to what was drawn.
-const MAX_DRIFT: f32 = 0.30;
-
-/// The most Simplify can be, in percent.
-const SIMPLIFY_MAX: f32 = 100.0;
-
-/// Simplify percent for each pixel of brush size.
-const SIMPLIFY_PER_PIXEL: f32 = 0.75;
-/// The least and the most Simplify a brush size gives, in percent.
-const SIMPLIFY_RANGE: (f32, f32) = (15.0, 70.0);
-
-/// The Simplify (percent) for a brush `size` across: it grows with the size,
-/// within [`SIMPLIFY_RANGE`].
-fn dynamic_amount(size: f32) -> f32 {
-    (size * SIMPLIFY_PER_PIXEL).clamp(SIMPLIFY_RANGE.0, SIMPLIFY_RANGE.1)
-}
-
-/// The fit a stroke of a brush `size` across is drawn with: smooth mode,
-/// and position and radius may be off by a share of the brush's radius
-/// (never under the pixel accuracy a thin line needs). The pixels are made at lift (see
-/// `draw_release`), by the same rule.
-///
-/// `steady` is Stabilization, 0 (keeps to what was drawn) to 1.
-fn live_settings(size: f32, steady: f32) -> Settings {
-    // Every tolerance is a share of the brush, with a pixel's worth as the
-    // floor for thin brushes only: nothing is capped from above, so the
-    // centerline of a big brush has as few knots, per brush width, as a
-    // small one.
-    let floor = (size * FIT_FLOOR).max(FIT_LEAST);
-    let loose = (size * FIT_LOOSE).max(floor);
-    let tol = floor + (loose - floor) * steady;
-    Settings { pos_tol: tol, rad_tol: tol, ..Settings::smooth() }
-}
-
-/// `source` with fewer knots. Simplify `amount` is a strength from 0 to
-/// [`SIMPLIFY_MAX`] percent, and what it allows is a share of the brush:
-/// how far a knot may be from the line without it is a share of the knot's
-/// own radius, so the bigger the brush (and the harder the pen pressed) the
-/// more is simplified. The strength is taken to the square root, so the
-/// slider does most of its work in its first part: a quarter of the way
-/// is already half of what it can do. At the top the line may be off by
-/// [`MAX_DRIFT`] of the brush width and no more, which keeps it 70% true.
-fn simplify_line(source: &FittedLine, amount: f32) -> FittedLine {
-    let strength = (amount / SIMPLIFY_MAX).clamp(0.0, 1.0);
-    if strength <= 0.0 {
-        return source.clone();
-    }
-    let drift = MAX_DRIFT * strength.sqrt();
-    // The share of the radius: a share of the width is twice a share of
-    // the radius for position, one for the radius itself.
-    source.simplified_relative(2.0 * drift, drift)
-}
-
-/// Brushes under this size across are previewed through the pixel filter;
-/// from it up the preview is the plain vector.
-const PIXEL_FILTER_BELOW: f32 = 50.0;
+use crate::tools::{SubTool, Tool};
 
 /// Sorts the runs by row and joins those that overlap, so that no pixel
 /// is painted twice by a see-through stroke.
@@ -213,6 +122,133 @@ fn lay_soft(pixels: &mut [u8], width: u32, cover: &Coverage, color: [u8; 3], opa
     }
 }
 
+/// Takes `opacity` of the paint away from `pixels` where `cover` says.
+fn erase_soft(pixels: &mut [u8], width: u32, cover: &Coverage, opacity: f32) {
+    for (i, &c) in cover.mask.iter().enumerate() {
+        if c <= 1e-3 {
+            continue;
+        }
+        let (x, y) = (cover.x0 + i % cover.w, cover.y0 + i / cover.w);
+        let alpha = &mut pixels[(y * width as usize + x) * 4 + 3];
+        *alpha = (f32::from(*alpha) * (1.0 - opacity * c.min(1.0))).round() as u8;
+    }
+}
+
+/// The Pictor's engine on an area rather than a line: `mask` (one byte a
+/// picture pixel of `size`) is its cover over a layer of `layer` pixels at
+/// `offset`. `color` none erases. The paint bucket and Lasso fill are
+/// wrappers round this.
+#[allow(clippy::too_many_arguments, reason = "a fill names its whole setting")]
+pub(super) fn lay_area_cover(
+    pixels: &mut [u8],
+    [width, height]: [u32; 2],
+    offset: [i64; 2],
+    mask: &[u8],
+    size: [u32; 2],
+    color: Option<[u8; 3]>,
+    opacity: f32,
+    alpha_lock: bool,
+) {
+    let (w, h) = (width as usize, height as usize);
+    let cover = Coverage {
+        x0: 0,
+        y0: 0,
+        w,
+        h,
+        mask: (0..w * h)
+            .map(|i| {
+                let x = (i % w) as i64 + offset[0];
+                let y = (i / w) as i64 + offset[1];
+                if x < 0 || y < 0 || x >= i64::from(size[0]) || y >= i64::from(size[1]) {
+                    return 0.0;
+                }
+                f32::from(mask[y as usize * size[0] as usize + x as usize]) / 255.0
+            })
+            .collect(),
+    };
+    match color {
+        // Lock Transparent Pixels: the color moves, the alpha stays.
+        Some(color) if alpha_lock => {
+            for (pixel, &c) in pixels.chunks_exact_mut(4).zip(&cover.mask) {
+                for (channel, over) in pixel.iter_mut().zip(color) {
+                    let old = f32::from(*channel);
+                    *channel = (old + (f32::from(over) - old) * opacity * c).round() as u8;
+                }
+            }
+        }
+        Some(color) => lay_soft(pixels, width, &cover, color, opacity),
+        None if alpha_lock => {}
+        None => erase_soft(pixels, width, &cover, opacity),
+    }
+}
+
+/// Blurs `pixels` where `cover` says, `opacity` of the way, each pixel the
+/// average (by alpha) of a square `reach` pixels round it as it was.
+fn blur_soft(pixels: &mut [u8], width: u32, height: u32, cover: &Coverage, reach: usize, opacity: f32) {
+    let (width, height) = (width as usize, height as usize);
+    let (x0, y0) = (cover.x0.saturating_sub(reach), cover.y0.saturating_sub(reach));
+    let x1 = (cover.x0 + cover.w + reach).min(width);
+    let y1 = (cover.y0 + cover.h + reach).min(height);
+    let w = x1 - x0;
+    // Running sums of premultiplied color and alpha, so a big brush costs
+    // no more per pixel than a small one.
+    let mut sums = vec![[0.0_f64; 4]; (w + 1) * (y1 - y0 + 1)];
+    for y in y0..y1 {
+        let mut row = [0.0_f64; 4];
+        for x in x0..x1 {
+            let at = (y * width + x) * 4;
+            let a = f64::from(pixels[at + 3]) / 255.0;
+            for c in 0..3 {
+                row[c] += f64::from(pixels[at + c]) * a;
+            }
+            row[3] += a;
+            let (i, j) = (x - x0 + 1, y - y0 + 1);
+            for c in 0..4 {
+                sums[j * (w + 1) + i][c] = sums[(j - 1) * (w + 1) + i][c] + row[c];
+            }
+        }
+    }
+    for (i, &covered) in cover.mask.iter().enumerate() {
+        if covered <= 1e-3 {
+            continue;
+        }
+        let (x, y) = (cover.x0 + i % cover.w, cover.y0 + i / cover.w);
+        let (left, right) = (x.saturating_sub(reach).max(x0) - x0, (x + reach + 1).min(x1) - x0);
+        let (top, bottom) = (y.saturating_sub(reach).max(y0) - y0, (y + reach + 1).min(y1) - y0);
+        let sum: [f64; 4] = std::array::from_fn(|c| {
+            sums[bottom * (w + 1) + right][c] - sums[top * (w + 1) + right][c]
+                - sums[bottom * (w + 1) + left][c]
+                + sums[top * (w + 1) + left][c]
+        });
+        let at = (y * width + x) * 4;
+        let t = f64::from(opacity * covered.min(1.0));
+        let old_alpha = f64::from(pixels[at + 3]) / 255.0;
+        let soft_alpha = sum[3] / ((right - left) * (bottom - top)) as f64;
+        let alpha = old_alpha + (soft_alpha - old_alpha) * t;
+        if alpha > 0.0 {
+            for c in 0..3 {
+                let old = f64::from(pixels[at + c]) * old_alpha;
+                let soft = if sum[3] > 0.0 { sum[c] / sum[3] * soft_alpha } else { 0.0 };
+                pixels[at + c] = ((old + (soft - old) * t) / alpha).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        pixels[at + 3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// What a stroke does to the pixels it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Effect {
+    Paint,
+    Erase,
+    Blur,
+    /// The Blend tool's mode, one of Liquify's.
+    Liquify(u8),
+}
+
+/// How far Blur reads round a pixel, as a share of the brush size.
+const BLUR_PER_SIZE: f32 = 0.15;
+
 /// Lays `tile` on top of what the stroke painted, tiled along the line: a
 /// pixel's place on the tile is how far along the line its nearest point
 /// is (arc length) and how far to its side, so the picture turns with the
@@ -228,83 +264,38 @@ fn lay_texture(
     scale: f32,
     opacity: f32,
 ) {
-    let (w, h) = (cover.w, cover.h);
     let scale = scale.max(1.0);
-    let (ox, oy) = (cover.x0 as f32, cover.y0 as f32);
-    // For each pixel: the squared distance to the line's nearest piece, and
-    // where along it and aside it that is.
-    let mut best = vec![f32::INFINITY; w * h];
-    let mut along = vec![0.0_f32; w * h];
-    let mut aside = vec![0.0_f32; w * h];
-    let mut walked = 0.0_f32;
-    let mut pieces = line.polyline(0.25);
-    if pieces.is_empty() {
-        // A dot: one piece of no length at its knot.
-        if let Some(k) = line.knots().first() {
-            pieces.push((k.pos, k.radius, k.pos, k.radius));
-        }
-    }
-    for (a, ra, b, rb) in pieces {
-        let d = b - a;
-        let len2 = d.len2();
-        let len = len2.sqrt();
-        let reach = ra.max(rb) + 2.0;
-        let lo = |v: f32, o: f32| (v - reach - o).floor().max(0.0) as usize;
-        let hi = |v: f32, o: f32, max: usize| ((v + reach - o).ceil().max(0.0) as usize + 1).min(max);
-        let (px0, px1) = (lo(a.x.min(b.x), ox), hi(a.x.max(b.x), ox, w));
-        let (py0, py1) = (lo(a.y.min(b.y), oy), hi(a.y.max(b.y), oy, h));
-        for py in py0..py1 {
-            for px in px0..px1 {
-                let i = py * w + px;
-                if cover.mask[i] <= 1e-3 {
-                    continue;
-                }
-                let p = Vec2::new(ox + px as f32 + 0.5, oy + py as f32 + 0.5);
-                let t = if len2 > 1e-8 { (d.dot(p - a) / len2).clamp(0.0, 1.0) } else { 0.0 };
-                let near = a + d * t;
-                let gap = p - near;
-                let d2 = gap.len2();
-                if d2 >= best[i] {
-                    continue;
-                }
-                best[i] = d2;
-                along[i] = walked + t * len;
-                // Which side of the line: the sign of the cross product.
-                let side = if len > 1e-4 && d.x * (p.y - a.y) - d.y * (p.x - a.x) < 0.0 {
-                    -1.0
-                } else {
-                    1.0
-                };
-                aside[i] = side * d2.sqrt();
-            }
-        }
-        walked += len;
-    }
-    for (i, &c) in cover.mask.iter().enumerate() {
-        if c <= 1e-3 || !best[i].is_finite() {
+    let area = [cover.x0, cover.y0, cover.w, cover.h];
+    let spots = map_texture(line, area, &cover.mask);
+    for (i, (&c, (along, aside, far))) in cover.mask.iter().zip(spots).enumerate() {
+        if c <= 1e-3 || !far.is_finite() {
             continue;
         }
-        let [r, g, b, a] = tile.sample(along[i] / scale, aside[i] / scale + 0.5);
+        let [r, g, b, a] = tile.sample(along / scale, aside / scale + 0.5);
         let alpha = opacity * c.min(1.0) * a;
         if alpha <= 0.0 {
             continue;
         }
-        let (x, y) = (cover.x0 + i % w, cover.y0 + i / w);
+        let (x, y) = (cover.x0 + i % cover.w, cover.y0 + i / cover.w);
         let at = (y * width as usize + x) * 4;
         let color = [r.round() as u8, g.round() as u8, b.round() as u8];
         lay_over(&mut pixels[at..at + 4], color, alpha);
     }
 }
 
-/// A Pixtor stroke under way.
+/// A Pictor stroke under way.
 #[derive(Debug)]
 pub(crate) struct DrawStroke {
     /// Where the layer sits in the picture.
     offset: [i64; 2],
     fitter: Fitter,
     color: [u8; 3],
+    /// Unless it paints, [`Self::color`] is only the preview's.
+    effect: Effect,
     /// How much the stroke covers what is under it, 0 to 1.
     opacity: f32,
+    /// Liquify's Hardness, 0 to 1.
+    hardness: f32,
     /// How soft the edge is (pixels).
     blur: f32,
     /// The brush size across, and whether pressure changes it.
@@ -366,6 +357,57 @@ impl DrawStroke {
         }
     }
 
+    /// The pointer or pen moved to `at` (picture pixels).
+    fn move_to(&mut self, at: Pos2, pressure: f32, time: f64) {
+        let local = Vec2::new(
+            at.x - self.offset[0] as f32,
+            at.y - self.offset[1] as f32,
+        );
+        self.take(local, pressure, time);
+        self.stale = true;
+    }
+
+    /// The pen lifted: the line takes every point, even one that came
+    /// after the last [`Self::refresh`], and its last span ends.
+    fn finish(&mut self) {
+        self.refit();
+        self.fitter.finish();
+    }
+
+    /// Liquify's dabs along the line, each its place (layer pixels), how
+    /// far the pen moved to it and its radius. Spaced as the Blend tool's
+    /// dabs are, so a stroke that never moved has none.
+    fn warps(&self) -> Vec<([f32; 2], [f32; 2], f32)> {
+        let mut dabs = Vec::new();
+        // How far along the line since the last dab.
+        let mut since = 0.0;
+        let line = self.steadied();
+        for (a, ra, b, rb) in line.polyline(preview_tolerance(self.size)) {
+            let length = (b - a).len();
+            if length <= 0.0 {
+                continue;
+            }
+            let unit = (b - a) * (1.0 / length);
+            let mut along = 0.0;
+            loop {
+                let radius = (ra + (rb - ra) * (along / length)).max(1.0);
+                let step = (radius * 0.2).max(1.0);
+                let next = along + (step - since).max(0.0);
+                if next > length {
+                    break;
+                }
+                along = next;
+                since = 0.0;
+                let at = a + unit * along;
+                let radius = (ra + (rb - ra) * (along / length)).max(1.0);
+                let motion = unit * step;
+                dabs.push(([at.x, at.y], [motion.x, motion.y], radius));
+            }
+            since += length - along;
+        }
+        dabs
+    }
+
     /// Fits the simulated stroke again from its points: the ending moves
     /// with the pointer, so dabs already laid change size.
     fn refit(&mut self) {
@@ -402,16 +444,10 @@ impl DrawStroke {
         if std::mem::take(&mut self.stale) {
             self.refit();
             self.line = self.steadied();
-            if self.pixel_preview() {
+            if previews_as_pixels(self.size, self.opacity) {
                 self.filter();
             }
         }
-    }
-
-    /// Small brushes are previewed by their pixels, and so is every
-    /// see-through stroke: the vector's pieces overlap and would darken.
-    fn pixel_preview(&self) -> bool {
-        self.size < PIXEL_FILTER_BELOW || self.opacity < 1.0
     }
 
     /// Brings [`Self::rows`] up to date with [`Self::line`].
@@ -447,13 +483,14 @@ impl DrawStroke {
     /// takes a picture point to the screen.
     pub(crate) fn paint_preview(&self, painter: &Painter, screen: &impl Fn([f32; 2]) -> Pos2) {
         let [r, g, b] = self.color;
-        let alpha = (self.opacity * 255.0).round() as u8;
+        let shown = if matches!(self.effect, Effect::Blur | Effect::Liquify(_)) { self.opacity * 0.35 } else { self.opacity };
+        let alpha = (shown * 255.0).round() as u8;
         let color = Color32::from_rgba_unmultiplied(r, g, b, alpha);
         let (ox, oy) = (self.offset[0] as f32, self.offset[1] as f32);
         let mut mesh = Mesh::default();
         // Small brushes: the true pixel filter, flat rectangles over the
         // very pixels lifting will write.
-        if self.pixel_preview() {
+        if previews_as_pixels(self.size, self.opacity) {
             let spans = self.rows.values().flatten().chain(&self.dot);
             for span in joined(spans.copied().collect()) {
                 let (x0, x1) = (span.x0 as f32 + ox, span.x1 as f32 + ox);
@@ -472,73 +509,119 @@ impl DrawStroke {
         }
         // Big brushes: the vector as it is, no filter.
         let place = |p: Vec2| screen([p.x + ox, p.y + oy]);
-        let quad = |mesh: &mut Mesh, p: [Vec2; 4]| {
-            let base = mesh.vertices.len() as u32;
-            for v in p {
-                mesh.colored_vertex(place(v), color);
-            }
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base, base + 2, base + 3);
-        };
-        let disc = |mesh: &mut Mesh, c: Vec2, r: f32| {
-            let n = (r.ceil() as usize).clamp(8, 40);
-            let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(place(c), color);
-            for k in 0..n {
-                let a = k as f32 / n as f32 * std::f32::consts::TAU;
-                mesh.colored_vertex(place(Vec2::new(c.x + r * a.cos(), c.y + r * a.sin())), color);
-            }
-            for k in 0..n as u32 {
-                mesh.add_triangle(base, base + 1 + k, base + 1 + (k + 1) % n as u32);
-            }
-        };
         // A pixel line never thins below half a pixel across.
         let rad = |r: f32| r.max(0.5);
-        let pieces = self.line.polyline((self.size * PREVIEW_PER_SIZE).max(PREVIEW_LEAST));
-        let mut prev: Option<Vec2> = None;
-        for (a, ra, b, rb) in &pieces {
-            let (ra, rb) = (rad(*ra), rad(*rb));
-            let d = *b - *a;
-            let len = d.len();
-            if len < 1e-4 {
-                disc(&mut mesh, *a, ra);
-                continue;
-            }
-            let dir = d * (1.0 / len);
-            let n = Vec2::new(-dir.y, dir.x);
-            quad(&mut mesh, [*a + n * ra, *b + n * rb, *b + n * -rb, *a + n * -ra]);
-            // Two slabs that turn leave a wedge open between them, wide on a
-            // big brush: round the start and the sharp turns, and close
-            // every gentler join with a triangle on each side.
-            match prev {
-                Some(p) if p.x * dir.x + p.y * dir.y >= 0.97 => {
-                    let m = Vec2::new(-p.y, p.x);
-                    for side in [ra, -ra] {
-                        let base = mesh.vertices.len() as u32;
-                        for v in [*a, *a + m * side, *a + n * side] {
-                            mesh.colored_vertex(place(v), color);
-                        }
-                        mesh.add_triangle(base, base + 1, base + 2);
-                    }
-                }
-                _ => disc(&mut mesh, *a, ra),
-            }
-            prev = Some(dir);
+        let mut pieces = self.line.polyline(preview_tolerance(self.size));
+        if pieces.is_empty()
+            && let Some(k) = self.line.knots().first()
+        {
+            pieces.push((k.pos, k.radius, k.pos, k.radius));
         }
-        if let Some((_, _, b, rb)) = pieces.last() {
-            disc(&mut mesh, *b, rad(*rb));
-        } else if let Some(k) = self.line.knots().first() {
-            disc(&mut mesh, k.pos, rad(k.radius));
+        for piece in &mut pieces {
+            piece.1 = rad(piece.1);
+            piece.3 = rad(piece.3);
         }
+        let mesh = vector_mesh(&pieces, color, &place);
         if !mesh.is_empty() {
             painter.add(Shape::mesh(mesh));
         }
     }
 }
 
+/// The Pictor's vector side: the mesh of a line of `pieces` (start, radius,
+/// end, radius), round at its ends and turns. `place` takes a point of the
+/// pieces to the screen.
+pub(crate) fn vector_mesh(
+    pieces: &[(Vec2, f32, Vec2, f32)],
+    color: Color32,
+    place: &impl Fn(Vec2) -> Pos2,
+) -> Mesh {
+    let mut mesh = Mesh::default();
+    let quad = |mesh: &mut Mesh, p: [Vec2; 4]| {
+        let base = mesh.vertices.len() as u32;
+        for v in p {
+            mesh.colored_vertex(place(v), color);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    };
+    let disc = |mesh: &mut Mesh, c: Vec2, r: f32| {
+        let n = (r.ceil() as usize).clamp(8, 40);
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(place(c), color);
+        for k in 0..n {
+            let a = k as f32 / n as f32 * std::f32::consts::TAU;
+            mesh.colored_vertex(place(Vec2::new(c.x + r * a.cos(), c.y + r * a.sin())), color);
+        }
+        for k in 0..n as u32 {
+            mesh.add_triangle(base, base + 1 + k, base + 1 + (k + 1) % n as u32);
+        }
+    };
+    let mut prev: Option<Vec2> = None;
+    for (a, ra, b, rb) in pieces {
+        let (ra, rb) = (*ra, *rb);
+        let d = *b - *a;
+        let len = d.len();
+        if len < 1e-4 {
+            disc(&mut mesh, *a, ra);
+            continue;
+        }
+        let dir = d * (1.0 / len);
+        let n = Vec2::new(-dir.y, dir.x);
+        quad(&mut mesh, [*a + n * ra, *b + n * rb, *b + n * -rb, *a + n * -ra]);
+        // Two slabs that turn leave a wedge open between them, wide on a
+        // big brush: round the start and the sharp turns, and close
+        // every gentler join with a triangle on each side.
+        match prev {
+            Some(p) if p.x * dir.x + p.y * dir.y >= 0.97 => {
+                let m = Vec2::new(-p.y, p.x);
+                for side in [ra, -ra] {
+                    let base = mesh.vertices.len() as u32;
+                    for v in [*a, *a + m * side, *a + n * side] {
+                        mesh.colored_vertex(place(v), color);
+                    }
+                    mesh.add_triangle(base, base + 1, base + 2);
+                }
+            }
+            _ => disc(&mut mesh, *a, ra),
+        }
+        prev = Some(dir);
+    }
+    if let Some((_, _, b, rb)) = pieces.last() {
+        disc(&mut mesh, *b, *rb);
+    }
+    mesh
+}
+
+/// A line through `points` (screen), drawn by the Pictor's vector side.
+pub(super) fn vector_line(painter: &Painter, points: &[Pos2], stroke: egui::Stroke) {
+    let half = 0.5 * stroke.width;
+    let point = |p: Pos2| Vec2::new(p.x, p.y);
+    let pieces: Vec<_> = points
+        .windows(2)
+        .map(|pair| (point(pair[0]), half, point(pair[1]), half))
+        .collect();
+    let mesh = vector_mesh(&pieces, stroke.color, &|p| Pos2::new(p.x, p.y));
+    if !mesh.is_empty() {
+        painter.add(Shape::mesh(mesh));
+    }
+}
+
+/// How far the lasso's line may stray from where the pen went (picture
+/// pixels).
+const LASSO_TOL: f32 = 0.5;
+
+/// The lasso's traced `points` (picture pixels) as the Pictor's line.
+pub(super) fn fitted_outline(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let traced: Vec<Vec2> = points.iter().map(|&[x, y]| Vec2::new(x, y)).collect();
+    sue_draw::fit_trace(&traced, LASSO_TOL)
+        .into_iter()
+        .map(|p| [p.x, p.y])
+        .collect()
+}
+
 impl SuePaint {
-    /// The Pixtor pressed. `false` when this stroke is the old engine's
-    /// (see the module note); nothing was started then.
+    /// The Pictor, the Eraser, Blur or Liquify pressed.
     pub(super) fn draw_press(
         &mut self,
         pos: Pos2,
@@ -546,30 +629,53 @@ impl SuePaint {
         viewport: Rect,
         size: [u32; 2],
         cx: &mut AppletContext<'_>,
-    ) -> bool {
-        if sub.tip.eraser || self.transparent {
-            return false;
-        }
-        let Some(doc) = self.docs.get(self.active) else {
-            return false;
+    ) {
+        let effect = if sub.tool == Tool::Blend && crate::blend::is_liquify(sub.mode) {
+            Effect::Liquify(sub.mode)
+        } else if sub.tool == Tool::Blend {
+            Effect::Blur
+        } else if sub.tool == Tool::Eraser || sub.tip.eraser || self.transparent {
+            Effect::Erase
+        } else {
+            Effect::Paint
         };
         let Ok(info) = self.drawable(&cx.world.arena) else {
-            return false;
+            return;
         };
-        let mut size_across = sub.tip.size;
-        if sub.tip.screen_size {
-            size_across /= doc.view.zoom.max(0.01);
-        }
+        let Some(stroke) = self.new_stroke(sub, effect, info.style.offset, size) else {
+            return;
+        };
+        self.gesture = Some(Gesture::Draw(Box::new(stroke)));
+        self.draw_drag(pos, viewport, size);
+    }
+
+    fn new_stroke(
+        &self,
+        sub: &SubTool,
+        effect: Effect,
+        offset: [i64; 2],
+        size: [u32; 2],
+    ) -> Option<DrawStroke> {
+        let doc = self.docs.get(self.active)?;
+        let size_across = size_across(sub.tip.size, sub.tip.screen_size, doc.view.zoom);
         let steady = sub.stabilization.min(100) as f32 / 100.0;
-        self.gesture = Some(Gesture::Draw(Box::new(DrawStroke {
-            offset: info.style.offset,
+        Some(DrawStroke {
+            offset,
             // Fitted as finely as the brush can show and no finer (see
             // `live_settings`), so a big brush has few knobs and a cheap
             // fit; Simplify is worked on the finished stroke (see
             // `dynamic_amount`) from this line.
             fitter: Fitter::new(live_settings(size_across.max(0.5), steady)),
-            color: self.drawing_color(),
+            // An eraser previews as white, the look of bare paper; Blur as
+            // gray, faint (below).
+            color: match effect {
+                Effect::Paint => self.drawing_color(),
+                Effect::Erase => [255; 3],
+                Effect::Blur | Effect::Liquify(_) => [128; 3],
+            },
+            effect,
             opacity: sub.tip.opacity.clamp(0.0, 1.0),
+            hardness: sub.tip.hardness,
             // The edge is as soft as Blur edge says; there is no Hardness.
             blur: sub.tip.blur,
             size: size_across.max(0.5),
@@ -579,23 +685,21 @@ impl SuePaint {
                 .then(|| Box::new(PenSim::new(size_across.max(0.5)))),
             last: None,
             clip: IRect::new(
-                (-info.style.offset[0]).max(0) as i32,
-                (-info.style.offset[1]).max(0) as i32,
-                (i64::from(size[0]) - info.style.offset[0]) as i32,
-                (i64::from(size[1]) - info.style.offset[1]) as i32,
+                (-offset[0]).max(0) as i32,
+                (-offset[1]).max(0) as i32,
+                (i64::from(size[0]) - offset[0]) as i32,
+                (i64::from(size[1]) - offset[1]) as i32,
             ),
             line: FittedLine::new(Mode::Smooth, 0.25),
             rows: HashMap::new(),
             dot: Vec::new(),
             steady,
             stale: false,
-            texture: self.texture_box.tile(),
-        })));
-        self.draw_drag(pos, viewport, size);
-        true
+            texture: if effect == Effect::Paint { self.texture_box.tile() } else { None },
+        })
     }
 
-    /// The Pixtor moved to `pos`: dabs along the move, and only the open
+    /// The Pictor moved to `pos`: dabs along the move, and only the open
     /// tail of the line re-fitted. No pixel is made here.
     pub(super) fn draw_drag(&mut self, pos: Pos2, viewport: Rect, size: [u32; 2]) {
         let Some(view) = self.docs.get(self.active).map(|doc| doc.view) else {
@@ -607,22 +711,17 @@ impl SuePaint {
         let Some(Gesture::Draw(stroke)) = self.gesture.as_mut() else {
             return;
         };
-        let at = Vec2::new(p.x - stroke.offset[0] as f32, p.y - stroke.offset[1] as f32);
-        // A pen resting in place changes nothing.
-        if stroke.last.is_some_and(|(last, _)| (at - last).len() < 1e-3) {
-            return;
-        }
-        stroke.take(at, pressure, time);
-        stroke.stale = true;
+        stroke.move_to(p, pressure, time);
     }
 
-    /// The Pixtor lifted: the runs the preview showed are written to the
+    /// The Pictor lifted: the runs the preview showed are written to the
     /// layer's raster as one undo step. Nothing of the vector is kept.
     pub(super) fn draw_release(&mut self, mut stroke: DrawStroke, cx: &mut AppletContext<'_>) {
-        if stroke.simulated.is_some() {
-            stroke.refit();
+        stroke.finish();
+        if let Effect::Liquify(mode) = stroke.effect {
+            self.warp_release(&stroke, mode, cx);
+            return;
         }
-        stroke.fitter.finish();
         // By the rules of pixel mode: a pixel is on when its center is
         // within the stroke.
         let line = stroke.steadied().with_mode(Mode::Pixel);
@@ -630,40 +729,45 @@ impl SuePaint {
         let (color, opacity) = (stroke.color, stroke.opacity);
         let blur = stroke.blur;
         let (texture, scale) = (stroke.texture.take(), stroke.size);
-        self.rewrite(cx, &tr!("tool-pixtor"), |pixels, width, height| {
+        let effect = stroke.effect;
+        let label = match effect {
+            Effect::Paint => tr!("tool-pictor"),
+            Effect::Erase => tr!("eraser"),
+            Effect::Blur | Effect::Liquify(_) => tr!("blend"),
+        };
+        let reach = (scale * BLUR_PER_SIZE).round().max(1.0) as usize;
+        self.rewrite(cx, &label, |pixels, width, height| {
             let Some(cover) = coverage([width, height], &spans, blur) else {
                 return;
             };
+            match effect {
+                Effect::Erase => return erase_soft(pixels, width, &cover, opacity),
+                Effect::Blur => return blur_soft(pixels, width, height, &cover, reach, opacity),
+                Effect::Paint => {}
+                // Warped above, along the line rather than over its cover.
+                Effect::Liquify(_) => return,
+            }
             lay_soft(pixels, width, &cover, color, opacity);
             if let Some(tile) = texture {
                 lay_texture(pixels, width, &cover, &line, &tile, scale, opacity);
             }
         });
     }
-}
 
-#[cfg(test)]
-mod scale_tests {
-    use super::*;
-
-    #[test]
-    fn the_fit_is_the_same_share_of_a_big_brush_as_of_a_small_one() {
-        let loose = |size: f32| live_settings(size, 1.0).pos_tol / size;
-        let tight = |size: f32| live_settings(size, 0.0).pos_tol / size;
-        assert!((loose(200.0) - loose(400.0)).abs() < 1e-4);
-        assert!((tight(200.0) - tight(400.0)).abs() < 1e-4);
-        // No cap from above: a big brush is fitted far looser in pixels.
-        assert!(live_settings(400.0, 1.0).pos_tol > 10.0 * live_settings(20.0, 1.0).pos_tol);
-    }
-
-    #[test]
-    fn a_thin_line_keeps_its_pixel_accuracy() {
-        assert_eq!(live_settings(2.0, 0.0).pos_tol, FIT_LEAST);
-    }
-
-    #[test]
-    fn dabs_are_spaced_by_the_brush() {
-        assert_eq!(dab_step(2.0), 1.0);
-        assert!(dab_step(200.0) >= 10.0);
+    /// A Liquify stroke lifted: its warps run along the line, as one undo
+    /// step.
+    fn warp_release(&mut self, stroke: &DrawStroke, mode: u8, cx: &mut AppletContext<'_>) {
+        let Some(kind) = crate::blend::BlendKind::of_mode(mode) else {
+            return;
+        };
+        let dabs = stroke.warps();
+        let (strength, hardness) = (stroke.opacity, stroke.hardness);
+        self.rewrite(cx, &tr!("blend"), |pixels, width, height| {
+            for (at, motion, radius) in dabs {
+                crate::blend::dab_hard(
+                    pixels, width, height, kind, at, radius, strength, motion, hardness,
+                );
+            }
+        });
     }
 }

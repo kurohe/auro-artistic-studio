@@ -10,7 +10,7 @@ use sue_core::{Arena, ComponentKind, Entity, EntityId, PixelFormat, RasterTile2D
 use sue_io::clip::{
     ClipBitmap, ClipContent, ClipDocument, ClipLayer, ClipLayerPath, ClipMask, RASTER,
 };
-use sue_model::picture::{self, LayerKind};
+use sue_model::picture::{self, LayerKind, LayerStyle};
 use sue_model::{BlendMode, Foreign, class};
 
 use super::report::{Line, Outcome, Report};
@@ -100,9 +100,26 @@ impl Writing<'_> {
             .iter()
             .filter(|info| doc::folder_of(self.arena, info.id) == parent)
         {
+            // A folder's Mask layer goes out as the folder's mask.
+            if doc::is_masking(self.arena, info.id) {
+                if parent.is_none() {
+                    self.report
+                        .lines
+                        .push(Line::new(info.name.clone(), Outcome::LeftOut));
+                }
+                continue;
+            }
             let Ok(entity) = self.arena.get_by_id(info.id) else {
                 continue;
             };
+            let mask_layer = stack
+                .iter()
+                .rev()
+                .find(|other| {
+                    folder_is(self.arena, other.id, info.id)
+                        && doc::is_masking(self.arena, other.id)
+                })
+                .map(|other| other.id);
             at.push(u32::try_from(out.len()).unwrap_or(u32::MAX));
             let folder = doc::is_folder(self.arena, info.id);
             let children = if folder {
@@ -112,10 +129,8 @@ impl Writing<'_> {
             };
             let path = ClipLayerPath(at.clone());
             at.pop();
-            let mask =
-                doc::mask_of(self.arena, info.id).and_then(|mask| self.arena.get_by_id(mask).ok());
-            let now = print::layer(entity, mask);
-            if let Some(foreign) = kept(entity, "layer").filter(|foreign| foreign.unchanged(&now))
+            let now = print::layer(entity, None);
+            if let Some(foreign) = kept(entity, "layer").filter(|foreign| mask_layer.is_none() && foreign.unchanged(&now))
                 && let Ok(mut layer) = keep::layer_from(&foreign.data)
             {
                 layer.children = children;
@@ -160,9 +175,15 @@ impl Writing<'_> {
                 layer.draw_color = color;
             }
             layer.palette_color = layers::palette_out(entity);
-            if let Some(mask) = self.mask(info, &layer) {
+            if let Some(id) = mask_layer
+                && let Some(mask) = self.mask(id, &layer)
+            {
                 layer.mask = Some(mask);
-                layer.set_mask_enabled(doc::mask_on(self.arena, info.id));
+                layer.set_mask_enabled(
+                    self.arena
+                        .get_by_id(id)
+                        .is_ok_and(|entity| LayerStyle::of(entity).visible),
+                );
             }
             self.report
                 .lines
@@ -294,10 +315,9 @@ impl Writing<'_> {
     }
 
     /// `layer`'s mask, as a one channel bitmap where it sits.
-    fn mask(&self, info: &doc::LayerInfo, layer: &ClipLayer) -> Option<ClipMask> {
-        let mask = doc::mask_of(self.arena, info.id)?;
-        let raster = doc::raster(self.arena, mask)?;
-        let at = doc::mask_offset(self.arena, info.id)?;
+    fn mask(&self, id: EntityId, layer: &ClipLayer) -> Option<ClipMask> {
+        let raster = doc::raster(self.arena, id)?;
+        let at = LayerStyle::of(self.arena.get_by_id(id).ok()?).offset;
         let (w, h) = (raster.width(), raster.height());
         let mut values = Vec::with_capacity(w as usize * h as usize);
         for y in 0..i64::from(h) {
@@ -311,6 +331,11 @@ impl Writing<'_> {
             bitmap: ClipBitmap::gray(w, h, &values, false),
         })
     }
+}
+
+/// `true` if `layer` is directly in `folder`.
+fn folder_is(arena: &Arena, layer: EntityId, folder: EntityId) -> bool {
+    doc::folder_of(arena, layer) == Some(folder)
 }
 
 /// `picture` as a [`ClipDocument`], and what became of each layer.

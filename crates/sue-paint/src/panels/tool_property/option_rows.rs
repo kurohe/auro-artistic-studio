@@ -4,7 +4,9 @@ use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2};
 use sue_draw::{BrushOption, Section, SectionKind};
 use sue_wm::ui::Density;
 
+use super::fill::CLOSE_TARGETS;
 use super::{Category, Rows, brush::dynamic_row, field_room};
+use crate::brush::AntiAlias;
 use crate::studio::TextureBox;
 use crate::tools::SubTool;
 
@@ -17,9 +19,12 @@ pub(super) fn sections(
     texture: &mut TextureBox,
 ) {
     for section in sections {
-        let (id, label) = match section.kind {
-            SectionKind::Basic => ("basic", tr!("basic-section")),
-            SectionKind::Shape => ("shape", tr!("shape-section")),
+        let (id, label, category) = match section.kind {
+            SectionKind::Basic => ("basic", tr!("basic-section"), Category::BrushSize),
+            SectionKind::Shape => ("shape", tr!("shape-section"), Category::BrushSize),
+            SectionKind::Fill => ("fill-section", tr!("basic-section"), Category::Ink),
+            SectionKind::Area => ("area-section", Category::Area.label(), Category::Area),
+            SectionKind::Reference => ("reference-section", Category::Reference.label(), Category::Reference),
         };
         let key = egui::Id::unique(("sue-paint-option-section", id));
         let mut open = ui.data(|data| data.get_temp(key)).unwrap_or(true);
@@ -27,7 +32,7 @@ pub(super) fn sections(
         // one can still be looked through.
         let locked = !std::mem::replace(&mut rows.enabled, true);
         let top = ui.cursor().top();
-        rows.check(ui, id, Category::BrushSize, &label, None, &mut open);
+        rows.check(ui, id, category, &label, None, &mut open);
         rows.enabled = !locked;
         // A chevron at the header's right end (down while the section is
         // shown, right while it is hidden), and a line under the header.
@@ -111,6 +116,111 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
         // A box of its own, drawn by `sections`.
         BrushOption::Texture => {}
         BrushOption::BlurEdge => blur_edge_row(ui, rows, &mut tip.blur, &mut tip.blur_knobs),
+        BrushOption::AreaOpacity => {
+            rows.percent(
+                ui,
+                "fill-opacity",
+                Category::Ink,
+                &tr!("opacity"),
+                &mut tip.opacity,
+                0.0,
+                100.0,
+            );
+        }
+        BrushOption::AreaAntiAlias => {
+            let levels: Vec<String> = AntiAlias::ALL.iter().map(|level| level.label()).collect();
+            let mut level = AntiAlias::ALL
+                .iter()
+                .position(|found| *found == sub.area_aa)
+                .unwrap_or(0);
+            if rows.choice(
+                ui,
+                "area-anti-aliasing",
+                Category::AntiAliasing,
+                &tr!("anti-aliasing"),
+                &mut level,
+                &levels,
+            ) {
+                sub.area_aa = AntiAlias::ALL[level];
+            }
+        }
+        BrushOption::CloseTarget => {
+            let names: Vec<String> = CLOSE_TARGETS
+                .iter()
+                .map(|target| crate::dialogs::target_label(*target))
+                .collect();
+            let mut chosen = CLOSE_TARGETS
+                .iter()
+                .position(|target| *target == sub.close_target)
+                .unwrap_or(0);
+            if rows.choice(
+                ui,
+                "close-target",
+                Category::Area,
+                &tr!("target-color"),
+                &mut chosen,
+                &names,
+            ) {
+                sub.close_target = CLOSE_TARGETS[chosen];
+            }
+        }
+        BrushOption::ConnectedOnly => {
+            rows.check(
+                ui,
+                "connected-only",
+                Category::Area,
+                &tr!("apply-to-connected-pixels-only"),
+                Some(&tr!("apply-to-connected-pixels-only-hint")),
+                &mut sub.connected_only,
+            );
+        }
+        BrushOption::CloseGap => {
+            let gaps = [
+                tr!("none"),
+                tr!("weak"),
+                tr!("medium"),
+                tr!("strong"),
+                tr!("max"),
+            ];
+            let mut gap = (sub.gap as usize).min(gaps.len() - 1);
+            if rows.choice(
+                ui,
+                "close-gap",
+                Category::Area,
+                &tr!("close-gap"),
+                &mut gap,
+                &gaps,
+            ) {
+                sub.gap = gap as u32;
+            }
+        }
+        BrushOption::Tolerance => {
+            rows.percent(
+                ui,
+                "tolerance",
+                Category::Area,
+                &tr!("tolerance"),
+                &mut sub.tolerance,
+                0.0,
+                100.0,
+            );
+        }
+        BrushOption::AreaScaling => {
+            let mut spread = sub.spread as f32;
+            if rows.slider(
+                ui,
+                "area-scaling",
+                Category::Area,
+                &tr!("area-scaling"),
+                &mut spread,
+                -20.0..=20.0,
+                &tr!("px"),
+                false,
+            ) {
+                sub.spread = spread.round() as i32;
+            }
+        }
+        BrushOption::Refer => super::fill::refer_rows(ui, rows, sub),
     }
 }
 

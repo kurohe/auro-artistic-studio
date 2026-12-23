@@ -14,6 +14,7 @@
 
 use sue_core::txn::SetProperty;
 use sue_core::{Arena, EntityId, Value};
+use sue_draw::{Cubic, FittedLine, Vec2, fit_trace};
 
 use crate::doc::Edit;
 
@@ -46,65 +47,67 @@ pub struct Path {
     pub closed: bool,
 }
 
+/// How far a ruler's points may stray from its vector line (picture
+/// pixels).
+const TRACE_TOL: f32 = 0.05;
+
+/// How closely the ruler pen's line is fitted (picture pixels).
+const PEN_TOL: f32 = 1.0;
+
+/// The handle length of a cubic quarter circle, as a share of the radius.
+const QUARTER: f32 = 0.552_284_8;
+
+fn vector([x, y]: [f32; 2]) -> Vec2 {
+    Vec2::new(x, y)
+}
+
+/// The open path along `line`, a line of `sue-draw`.
+fn along(line: &FittedLine) -> Path {
+    let first = line.knots().first().map(|knot| knot.pos);
+    let rest = line.polyline(TRACE_TOL).into_iter().map(|(_, _, b, _)| b);
+    Path {
+        points: first.into_iter().chain(rest).map(|p| [p.x, p.y]).collect(),
+        closed: false,
+    }
+}
+
 impl Path {
     /// A Bezier curve ruler: from the first of `points` to the last, the
     /// ones between pulling it (one for a quadratic curve, two for a
-    /// cubic), sampled every 2 pixels or so.
+    /// cubic). Any other count is a curve through them.
     #[must_use]
     pub fn bezier(points: &[[f32; 2]]) -> Self {
-        let n = points.len();
-        if n < 3 {
-            return Self::curve(points);
-        }
-        let reach: f32 = points
-            .windows(2)
-            .map(|pair| distance(pair[0], pair[1]))
-            .sum();
-        let steps = (reach / 2.0).ceil().clamp(8.0, 2000.0) as usize;
-        // De Casteljau: the curve of any number of points.
-        let at = |t: f32| {
-            let mut work = points.to_vec();
-            for round in 1..n {
-                for index in 0..n - round {
-                    let (a, b) = (work[index], work[index + 1]);
-                    work[index] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-                }
+        let p = match *points {
+            [a, b, c] => {
+                let (a, b, c) = (vector(a), vector(b), vector(c));
+                [a, a + (b - a) * (2.0 / 3.0), c + (b - c) * (2.0 / 3.0), c]
             }
-            work[0]
+            [a, b, c, d] => [vector(a), vector(b), vector(c), vector(d)],
+            _ => return Self::curve(points),
         };
+        let cubic = Cubic { p, r: [0.5; 2] };
         Self {
-            points: (0..=steps)
-                .map(|step| at(step as f32 / steps as f32))
+            points: std::iter::once(p[0])
+                .chain(cubic.trace(TRACE_TOL))
+                .map(|p| [p.x, p.y])
                 .collect(),
             closed: false,
         }
     }
 
-    /// A curve ruler through `points`: a smooth curve (Catmull-Rom) sampled
-    /// every 2 pixels.
+    /// A curve ruler through `points`: the smooth vector line with a knot
+    /// at each.
     #[must_use]
     pub fn curve(points: &[[f32; 2]]) -> Self {
-        let mut out = Vec::new();
-        for index in 0..points.len().saturating_sub(1) {
-            let p1 = points[index];
-            let p2 = points[index + 1];
-            let p0 = if index == 0 { p1 } else { points[index - 1] };
-            let p3 = points.get(index + 2).copied().unwrap_or(p2);
-            let steps = (distance(p1, p2) / 2.0).ceil().max(1.0) as usize;
-            for step in 0..steps {
-                let u = step as f32 / steps as f32;
-                let (u2, u3) = (u * u, u * u * u);
-                out.push([0, 1].map(|axis| {
-                    0.5 * (2.0 * p1[axis]
-                        + (p2[axis] - p0[axis]) * u
-                        + (2.0 * p0[axis] - 5.0 * p1[axis] + 4.0 * p2[axis] - p3[axis]) * u2
-                        + (3.0 * p1[axis] - p0[axis] - 3.0 * p2[axis] + p3[axis]) * u3)
-                }));
-            }
-        }
-        out.extend(points.last());
+        along(&FittedLine::through(points.iter().copied().map(vector)))
+    }
+
+    /// The ruler pen's ruler: `points` fitted as the Pictor fits a stroke.
+    #[must_use]
+    pub fn pen(points: &[[f32; 2]]) -> Self {
+        let traced: Vec<Vec2> = points.iter().copied().map(vector).collect();
         Self {
-            points: out,
+            points: fit_trace(&traced, PEN_TOL).into_iter().map(|p| [p.x, p.y]).collect(),
             closed: false,
         }
     }
@@ -118,17 +121,28 @@ impl Path {
             [a[0].max(b[0]), a[1].max(b[1])],
         );
         let points = if ellipse {
-            let center = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
-            let radius = [(max[0] - min[0]) / 2.0, (max[1] - min[1]) / 2.0];
-            (0..96)
-                .map(|step| {
-                    let theta = step as f32 * std::f32::consts::TAU / 96.0;
-                    [
-                        center[0] + radius[0] * theta.cos(),
-                        center[1] + radius[1] * theta.sin(),
-                    ]
-                })
-                .collect()
+            let c = Vec2::new((min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0);
+            let (rx, ry) = ((max[0] - min[0]) / 2.0, (max[1] - min[1]) / 2.0);
+            // Four quarters, from the right, each a cubic of the engine.
+            let ends = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
+            let place = |[x, y]: [f32; 2]| Vec2::new(c.x + rx * x, c.y + ry * y);
+            let mut points = vec![place(ends[0])];
+            for k in 0..4 {
+                let (from, to) = (ends[k], ends[(k + 1) % 4]);
+                let cubic = Cubic {
+                    p: [
+                        place(from),
+                        place([from[0] + to[0] * QUARTER, from[1] + to[1] * QUARTER]),
+                        place([to[0] + from[0] * QUARTER, to[1] + from[1] * QUARTER]),
+                        place(to),
+                    ],
+                    r: [0.5; 2],
+                };
+                points.extend(cubic.trace(TRACE_TOL));
+            }
+            // `closed` joins the last point to the first.
+            points.pop();
+            points.into_iter().map(|p| [p.x, p.y]).collect()
         } else {
             vec![min, [max[0], min[1]], max, [min[0], max[1]]]
         };

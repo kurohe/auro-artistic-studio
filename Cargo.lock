@@ -3452,6 +3452,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sue-core",
+ "sue-draw",
  "sue-io",
  "sue-lang",
  "sue-model",

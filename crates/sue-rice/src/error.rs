@@ -6,14 +6,14 @@ use sue_core::TxnError;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RiceError {
-    /// Malformed `.suerice` syntax.
+    /// Malformed rice file syntax.
     Syntax {
         /// Line of the error.
         line: usize,
         /// What is wrong.
         message: String,
     },
-    /// A value form that `.suerice` does not support.
+    /// A value form that a rice file does not support.
     Unsupported {
         /// Line of the construct.
         line: usize,
@@ -78,7 +78,7 @@ impl fmt::Display for RiceError {
             Self::Unsupported { line, feature } => {
                 write!(
                     f,
-                    "line {line}: {feature} are not supported in .suerice files"
+                    "line {line}: {feature} are not supported in rice files"
                 )
             }
             Self::Metadata { line, message } => write!(f, "line {line}: {message}"),

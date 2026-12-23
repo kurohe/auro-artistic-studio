@@ -29,7 +29,6 @@
 use egui::{Modifiers, Pos2, Rect};
 use sue_wm::AppletContext;
 
-use crate::select::Op;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{SubTool, Tool};
 
@@ -62,8 +61,6 @@ struct Press {
     /// In picture pixels.
     p: Pos2,
     modifiers: Modifiers,
-    /// How a selection made by this press combines with the one there.
-    op: Op,
     /// Space is held for the view (as the Space key setting says).
     space: bool,
     viewport: Rect,
@@ -101,7 +98,6 @@ impl SuePaint {
             | Tool::Pencil
             | Tool::Brush
             | Tool::Airbrush
-            | Tool::Eraser
             | Tool::Decoration => self.brush_press(tool, &press, sub, cx),
             Tool::Text => self.text_press(&press, sub, cx),
             Tool::Blend => self.blend_press(&press, &sub, cx),
@@ -109,14 +105,13 @@ impl SuePaint {
             Tool::Balloon => self.balloon_press(&press, sub, cx),
             Tool::Frame => self.frame_press(&press, sub, cx),
             Tool::Figure => self.figure_press(&press, sub, cx),
-            Tool::Fill => self.fill_press(&press, sub, cx),
+            Tool::Fill | Tool::AutoSelect => self.fill_press(&press, sub, cx),
             Tool::Gradient => self.gradient_press(&press, sub, cx),
             // Selection starts a selection layer (`studio/selection_mode.rs`).
             Tool::Select => {}
-            Tool::AutoSelect => self.auto_select(press.p, &sub, press.op, press.size, cx),
             Tool::MoveLayer => self.move_press(&press, &sub, cx),
             Tool::Operation => self.operation_press(&press, &sub, cx),
-            Tool::Pixtor => self.pixtor_press(&press, sub, cx),
+            Tool::Pictor | Tool::Eraser => self.pictor_press(&press, sub, cx),
             Tool::CorrectLine => {}
         }
     }

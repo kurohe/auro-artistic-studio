@@ -3,7 +3,7 @@
 
 use sue_core::txn::{Relate, SpawnEntity};
 use sue_core::{Arena, CHILD, Entity, EntityId, OrderKey, PixelFormat, RasterTile2D, Relation};
-use sue_io::psd::{Psd, PsdKind, PsdLayer, blend_key, blend_name};
+use sue_io::psd::{Psd, PsdKind, PsdLayer, PsdMask, blend_key, blend_name};
 use sue_model::BlendMode;
 use sue_model::class;
 use sue_model::picture::{self, LayerKind, LayerStyle};
@@ -74,23 +74,42 @@ fn emit(
     }
 }
 
-/// `pixels` (RGBA8, `width` across, their top left corner at picture
-/// pixel `at`) with the mask of the layer `info` laid into their alpha,
-/// when it has one that is on: whatever the mask's pixels (a `Gray8`
-/// mask, an old `Rgba8` one) and wherever it sits.
-fn masked(arena: &Arena, info: &doc::LayerInfo, pixels: &mut [u8], width: u32, at: [i64; 2]) {
-    if let Some(mask) = doc::mask_of(arena, info.id)
-        .filter(|_| doc::mask_on(arena, info.id))
-        .and_then(|mask| doc::raster(arena, mask))
-        && let Some(place) = doc::mask_offset(arena, info.id)
-    {
-        let width = width as usize;
-        let shift = [at[0] - place[0], at[1] - place[1]];
-        for (index, pixel) in pixels.chunks_mut(4).enumerate() {
-            let (x, y) = ((index % width) as i64, (index / width) as i64);
-            let shown = doc::cover(mask, x + shift[0], y + shift[1]);
-            let shown = (shown * 255.0).round() as u32;
-            pixel[3] = ((u32::from(pixel[3]) * shown) / 255) as u8;
+/// Lays the Mask layers that mask `info` (those above it, or above a
+/// folder around it, in the same folder) into the alpha of its pixels,
+/// whose top left sits at picture pixel `at`.
+fn masked(
+    arena: &Arena,
+    picture_id: EntityId,
+    info: &doc::LayerInfo,
+    pixels: &mut [u8],
+    width: u32,
+    at: [i64; 2],
+) {
+    let stack = doc::layers(arena, picture_id);
+    let mut chain = vec![info.id];
+    chain.extend(doc::folders_around(arena, info.id));
+    for node in chain {
+        let Some(index) = stack.iter().position(|other| other.id == node) else {
+            continue;
+        };
+        let parent = doc::folder_of(arena, node);
+        for other in &stack[index + 1..] {
+            if doc::folder_of(arena, other.id) != parent
+                || !doc::is_masking(arena, other.id)
+                || !other.style.visible
+            {
+                continue;
+            }
+            let Some(mask) = doc::raster(arena, other.id) else {
+                continue;
+            };
+            let place = other.style.offset;
+            for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let x = at[0] + (index % width as usize) as i64 - place[0];
+                let y = at[1] + (index / width as usize) as i64 - place[1];
+                let shown = doc::cover(mask, x, y);
+                pixel[3] = (f32::from(pixel[3]) * shown).round() as u8;
+            }
         }
     }
 }
@@ -147,6 +166,9 @@ fn pixels_of(
     info: &doc::LayerInfo,
     size: [u32; 2],
 ) -> Option<PsdLayer> {
+    if doc::is_masking(arena, info.id) {
+        return None;
+    }
     let entity = arena.get_by_id(info.id).ok()?;
     let (mut pixels, width, height, [x, y]) = match info.kind {
         LayerKind::Raster => {
@@ -155,7 +177,7 @@ fn pixels_of(
                 return None;
             }
             let mut pixels = raster.bytes()?.to_vec();
-            masked(arena, info, &mut pixels, raster.width(), info.style.offset);
+            masked(arena, picture_id, info, &mut pixels, raster.width(), info.style.offset);
             (pixels, raster.width(), raster.height(), info.style.offset)
         }
         LayerKind::Paper => {
@@ -170,7 +192,7 @@ fn pixels_of(
         // correction shows nothing of its own and is left out.
         LayerKind::Other => {
             let (mut pixels, width, height, at) = drawn(arena, picture_id, info.id)?;
-            masked(arena, info, &mut pixels, width, at);
+            masked(arena, picture_id, info, &mut pixels, width, at);
             (pixels, width, height, at)
         }
     };
@@ -270,11 +292,24 @@ pub fn import(
                 } else {
                     Vec::new()
                 };
-                let folder = Entity::empty(record.name.clone(), class::FOLDER)
+                let mut folder = Entity::empty(record.name.clone(), class::FOLDER)
                     .with_property(doc::OPEN, shown)
                     .with_property(picture::OPACITY, f64::from(record.opacity) / 255.0)
                     .with_property(picture::VISIBLE, record.visible);
                 let id = folder.id();
+                let mut members = members;
+                if let Some(mask) = &record.mask {
+                    // A Through folder would pass the masked group outside it.
+                    folder = folder.with_property(picture::BLEND, BlendMode::Normal.name());
+                    let mask = mask_entity(mask, [width, height])?;
+                    let mask_id = mask.id();
+                    edit = edit.then(
+                        SpawnEntity::new(mask).with_relation(
+                            Relation::new(picture, CHILD, mask_id).ordered(next_key()),
+                        ),
+                    );
+                    members.push(mask_id);
+                }
                 edit = edit.then(
                     SpawnEntity::new(folder)
                         .with_relation(Relation::new(picture, CHILD, id).ordered(next_key())),
@@ -326,11 +361,36 @@ pub fn import(
                 if blend != BlendMode::Normal {
                     layer = layer.with_property(picture::BLEND, blend.name());
                 }
-                let id = layer.id();
-                edit = edit.then(
-                    SpawnEntity::new(layer)
-                        .with_relation(Relation::new(picture, CHILD, id).ordered(next_key())),
-                );
+                let mut id = layer.id();
+                if let Some(mask) = &record.mask {
+                    // The layer and its Mask layer go in a folder of their
+                    // own, which takes over how they meet what is below.
+                    let mut folder = Entity::empty(layer.name().to_owned(), class::FOLDER)
+                        .with_property(doc::OPEN, false)
+                        .with_property(picture::BLEND, BlendMode::Normal.name());
+                    for key in [picture::BLEND, picture::OPACITY, picture::CLIP] {
+                        if let Some(value) = layer.property(key).cloned() {
+                            folder = folder.with_property(key, value);
+                            layer.properties_mut().remove(key);
+                        }
+                    }
+                    let mask = mask_entity(mask, [width, height])?;
+                    let (layer_id, mask_id, folder_id) = (id, mask.id(), folder.id());
+                    for entity in [layer, mask, folder] {
+                        let entity_id = entity.id();
+                        edit = edit.then(SpawnEntity::new(entity).with_relation(
+                            Relation::new(picture, CHILD, entity_id).ordered(next_key()),
+                        ));
+                    }
+                    edit = edit
+                        .then(Relate::new(Relation::new(folder_id, MEMBER, layer_id)))
+                        .then(Relate::new(Relation::new(folder_id, MEMBER, mask_id)));
+                    id = folder_id;
+                } else {
+                    edit = edit.then(SpawnEntity::new(layer).with_relation(
+                        Relation::new(picture, CHILD, id).ordered(next_key()),
+                    ));
+                }
                 if let Some(list) = open.last_mut() {
                     list.push(id);
                 }
@@ -344,6 +404,38 @@ pub fn import(
         }
     }
     Ok(edit)
+}
+
+/// A PSD layer mask as a Mask layer over the canvas, hidden when the mask
+/// is switched off.
+fn mask_entity(mask: &PsdMask, [width, height]: [u32; 2]) -> Result<Entity, String> {
+    let mut rgba = vec![255_u8; (width * height * 4) as usize];
+    for y in 0..height {
+        for x in 0..width {
+            let (mx, my) = (
+                i64::from(x) - i64::from(mask.left),
+                i64::from(y) - i64::from(mask.top),
+            );
+            let inside = mx >= 0
+                && my >= 0
+                && mx < i64::from(mask.width)
+                && my < i64::from(mask.height);
+            rgba[((y * width + x) * 4 + 3) as usize] = if inside {
+                mask.pixels[(my * i64::from(mask.width) + mx) as usize]
+            } else {
+                mask.outside
+            };
+        }
+    }
+    let raster = RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, rgba)
+        .map_err(|error| error.to_string())?;
+    let mut entity = Entity::new(tr!("mask"), raster)
+        .with_class(class::LAYER)
+        .with_property(doc::MASKING, true);
+    if !mask.enabled {
+        entity = entity.with_property(picture::VISIBLE, false);
+    }
+    Ok(entity)
 }
 
 /// 0 to 1 as 0 to 255.
@@ -506,54 +598,6 @@ mod tests {
             .unwrap();
         assert_eq!((ramp.width, ramp.height), (8, 6));
         assert!(ramp.pixels[0] < ramp.pixels[(8 - 1) * 4], "dark to light");
-    }
-
-    /// A layer's gray mask goes out in the layer's alpha, read where the
-    /// mask sits (here two pixels right of its layer).
-    #[test]
-    fn a_gray_mask_goes_out_in_its_layers_alpha() {
-        let mut arena = Arena::new();
-        let (mut edit, picture) = doc::create(&doc::NewPicture {
-            name: "Page".to_owned(),
-            width: 8,
-            height: 2,
-            paper: None,
-            ..doc::NewPicture::default()
-        })
-        .unwrap();
-        edit.apply(&mut arena).unwrap();
-        let top = doc::layers(&arena, picture).last().map(|layer| layer.id);
-        let raster =
-            RasterTile2D::from_bytes(8, 2, PixelFormat::Rgba8, [0, 0, 0, 255].repeat(16)).unwrap();
-        let (spawn, ink) =
-            doc::add_layer_pixels(&arena, picture, top, "Ink".to_owned(), raster).unwrap();
-        let mut edit = Edit::new("Ink").then(spawn);
-        edit.apply(&mut arena).unwrap();
-        let (mut edit, mask) =
-            doc::new_mask(&arena, ink, |x, _| if x < 4 { 1.0 } else { 0.0 }).unwrap();
-        edit.apply(&mut arena).unwrap();
-        assert_eq!(
-            doc::raster(&arena, mask).unwrap().format(),
-            PixelFormat::Gray8
-        );
-        let alpha = |arena: &Arena| -> Vec<u8> {
-            let psd = to_psd(arena, picture).unwrap();
-            let layer = psd.layers.iter().find(|layer| layer.name == "Ink").unwrap();
-            let mut row = vec![0_u8; 8];
-            for x in 0..layer.width as usize {
-                let at = x * 4 + 3;
-                row[layer.left as usize + x] = layer.pixels[at];
-            }
-            row
-        };
-        assert_eq!(alpha(&arena), [255, 255, 255, 255, 0, 0, 0, 0]);
-        let mut moved = Edit::new("Move").then(SetProperty::new(mask, picture::X, 2_i64));
-        moved.apply(&mut arena).unwrap();
-        assert_eq!(
-            alpha(&arena),
-            [0, 0, 255, 255, 255, 255, 0, 0],
-            "read where the mask sits"
-        );
     }
 
     #[test]

@@ -27,7 +27,6 @@ mod help;
 mod layer;
 mod select;
 mod state;
-mod story;
 pub(crate) mod subtool;
 mod tool;
 mod tool_palette;
@@ -38,7 +37,6 @@ mod window;
 pub(crate) use assets::{
     FOLDER_PREFIX, MOVE_BY_PREFIX, PALETTE_IN_FOLDER, PALETTE_ON_CANVAS,
 };
-pub(crate) use story::{WEBTOON_READING, webtoon_right_to_left};
 pub(crate) use view::{ViewMarks, special_snaps};
 
 /// Commands the shell's own keys run (`keys.undo`, `keys.redo`,
@@ -59,7 +57,6 @@ pub fn registry() -> &'static CommandRegistry<SuePaint> {
         let mut registry = CommandRegistry::new("paint", KEYS_SECTION);
         registry.add(file::COMMANDS);
         registry.add(edit::COMMANDS);
-        registry.add(story::COMMANDS);
         registry.add(anim::COMMANDS);
         registry.add(layer::COMMANDS);
         registry.add(select::COMMANDS);

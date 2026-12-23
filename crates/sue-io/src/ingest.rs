@@ -488,7 +488,7 @@ mod tests {
         let mut arena = Arena::new();
         let bytes = b"[layout]\ngap = 8\n".to_vec();
         let ingested =
-            ingest_bytes(&mut arena, "my.suerice", bytes, &NativeJxlPipeline, OPTIONS).unwrap();
+            ingest_bytes(&mut arena, "my.toml", bytes, &NativeJxlPipeline, OPTIONS).unwrap();
         assert_eq!(ingested.view, IngestView::Text);
         let entity = arena.get(ingested.handle).unwrap();
         assert_eq!(

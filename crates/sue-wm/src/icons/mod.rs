@@ -850,8 +850,8 @@ icons! {
     /// moves fast. The speed line tool.
     ToolSpeedLine = "tool-speed-line" => PLACEHOLDER,
     /// A pen outline with two small square pixels by its tip: a stroke of
-    /// pixels that is also a line. The Pixtor tool.
-    ToolPixtor = "tool-pixtor" => PLACEHOLDER,
+    /// pixels that is also a line. The Pictor tool.
+    ToolPictor = "tool-pictor" => PLACEHOLDER,
     /// A page of a comic cut into three panels: a slanted gutter across
     /// it and an upright one below. The tool that draws panel frames.
     ToolFrame = "tool-frame" => PLACEHOLDER,

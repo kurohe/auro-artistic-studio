@@ -11,7 +11,6 @@ use sue_wm::AppletContext;
 
 use super::Press;
 use crate::modifier_keys::{Action, HOLD, HeldTool, Input, Keys, ModifierKeys};
-use crate::select::Op;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{SubTool, Tool};
 
@@ -172,18 +171,10 @@ impl SuePaint {
                 return None;
             }
         }
-        let (tool, sub, modifiers, op) = match borrowed {
+        let (tool, sub, modifiers) = match borrowed {
             // A borrowed tool sees none of the keys that borrowed it.
-            Some((tool, sub)) => (tool, sub, Modifiers::NONE, self.select_op),
-            None => {
-                let op = match (modifiers.shift, modifiers.alt) {
-                    (true, true) => Op::Intersect,
-                    (true, false) => Op::Add,
-                    (false, true) => Op::Subtract,
-                    (false, false) => self.select_op,
-                };
-                (current, self.toolbox.current().clone(), modifiers, op)
-            }
+            Some((tool, sub)) => (tool, sub, Modifiers::NONE),
+            None => (current, self.toolbox.current().clone(), modifiers),
         };
         Some((
             tool,
@@ -192,7 +183,6 @@ impl SuePaint {
                 pos,
                 p,
                 modifiers,
-                op,
                 space: view_tool && keys.space,
                 viewport,
                 size,
@@ -225,7 +215,6 @@ impl SuePaint {
             pos,
             p: view.to_picture(viewport, size, pos),
             modifiers: Modifiers::NONE,
-            op: self.select_op,
             space: false,
             viewport,
             size,

@@ -1,6 +1,6 @@
 //! What the engine tells applets about the running system: the Settings
 //! pages, live choices for text parameters (audio devices, applets), read-only
-//! tables (models, packages, codecs) and theme presets.
+//! tables (models, packages, codecs).
 //!
 //! Pages are data registered at runtime, like applets: Sue's own come from
 //! the engine, and each studio or tool hands its own page
@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use sue_rice::{Keybinds, ThemePreset};
+use sue_rice::Keybinds;
 
 use crate::shortcuts::Shortcut;
 use crate::{Menu, MenuItem};
@@ -234,8 +234,6 @@ pub enum SettingsItem {
     Section(String),
     /// A table from [`Catalog::tables`].
     Table(String),
-    /// The theme preset switcher.
-    Presets,
     /// A row of command buttons.
     Actions(Vec<CommandButton>),
     /// A fact from [`Catalog::facts`], as `label: value`.
@@ -390,8 +388,6 @@ pub struct Catalog {
     pub tables: BTreeMap<String, InfoTable>,
     /// Facts, by id: `(label, value)`.
     pub facts: BTreeMap<String, (String, String)>,
-    /// Theme presets.
-    pub presets: Vec<ThemePreset>,
     /// Well-known folders by name: `home`, `models`, `rice`, `notes`.
     pub folders: BTreeMap<String, PathBuf>,
     /// The keyboard shortcuts of each studio and tool.

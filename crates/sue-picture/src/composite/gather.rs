@@ -81,8 +81,6 @@ pub(super) struct Layer<'a> {
     pub(super) mask: Option<&'a RasterTile2D>,
     /// The picture pixel where the mask's top left sits.
     pub(super) mask_offset: [i64; 2],
-    /// The masks of the Through folders it is in, and where each sits.
-    pub(super) outer: Vec<(&'a RasterTile2D, [i64; 2])>,
     /// Seen through a camera: where each picture pixel looks on the layer.
     pub(super) warp: Option<[f32; 6]>,
     /// Its Layer Property effects.
@@ -111,7 +109,6 @@ impl<'a> Layer<'a> {
             tint: None,
             mask: None,
             mask_offset: style.offset,
-            outer: Vec::new(),
             warp: None,
             effects: crate::effects::Effects::default(),
             edge: None,
@@ -410,16 +407,13 @@ fn isolated(arena: &Arena, folder: EntityId) -> bool {
 }
 
 /// `style` of layer `id` as the Through folders around it pass it on:
-/// hidden with any folder around it, and as see-through, and masked, as
-/// each Through folder up to the first folder that is composited on its
-/// own (that folder's composite takes the rest). The masks it passes
-/// through go to `outer`.
-fn passed_through<'a>(
-    arena: &'a Arena,
+/// hidden with any folder around it, and as see-through as each Through
+/// folder up to the first folder that is composited on its own.
+fn passed_through(
+    arena: &Arena,
     id: EntityId,
     view: Option<&FrameView>,
     style: &mut LayerStyle,
-    outer: &mut Vec<(&'a RasterTile2D, [i64; 2])>,
 ) {
     let mut through = true;
     for folder in crate::doc::folders_around(arena, id) {
@@ -439,21 +433,7 @@ fn passed_through<'a>(
             continue;
         }
         style.opacity *= around.opacity;
-        if let Some(mask) = mask_raster(arena, folder) {
-            outer.push(mask);
-        }
     }
-}
-
-/// The raster of `layer`'s mask while it is on, and where it sits.
-fn mask_raster(arena: &Arena, layer: EntityId) -> Option<(&RasterTile2D, [i64; 2])> {
-    let mask = crate::doc::mask_of(arena, layer).filter(|_| crate::doc::mask_on(arena, layer))?;
-    let raster = arena
-        .get_by_id(mask)
-        .ok()?
-        .component(ComponentKind::RasterTile2D)?
-        .as_raster()?;
-    Some((raster, crate::doc::mask_offset(arena, layer)?))
 }
 
 /// The layer color the folders around `id` give it when it has none of
@@ -477,8 +457,7 @@ fn gather_layer<'a>(
     if let Some(opacity) = how.view.and_then(|view| view.opacity_of(entity.id())) {
         style.opacity = opacity;
     }
-    let mut outer = Vec::new();
-    passed_through(arena, entity.id(), how.view, &mut style, &mut outer);
+    passed_through(arena, entity.id(), how.view, &mut style);
     let mut tint = None;
     let mut placed = None;
     if let Some(view) = how.view
@@ -537,10 +516,6 @@ fn gather_layer<'a>(
         }
         LayerKind::Other => return None,
     };
-    let (mask, mask_offset) = match mask_raster(arena, entity.id()) {
-        Some((mask, at)) => (Some(mask), at),
-        None => (None, style.offset),
-    };
     // Seen through the camera and keyed folders around it and its own
     // keyframes.
     let warp = placed.or_else(|| how.view?.warp(arena, entity.id()));
@@ -565,9 +540,6 @@ fn gather_layer<'a>(
     Some(Layer {
         id: Some(entity.id()),
         tint,
-        mask,
-        mask_offset,
-        outer,
         warp,
         effects,
         ..Layer::new(source, style)
@@ -589,8 +561,7 @@ fn gather_group<'a>(
     if let Some(opacity) = how.view.and_then(|view| view.opacity_of(folder)) {
         style.opacity = opacity;
     }
-    let mut outer = Vec::new();
-    passed_through(arena, folder, how.view, &mut style, &mut outer);
+    passed_through(arena, folder, how.view, &mut style);
     if let Some(view) = how.view
         && view.hidden.contains(&folder)
     {
@@ -599,15 +570,8 @@ fn gather_group<'a>(
     if style.draft && !how.options.drafts {
         style.visible = false;
     }
-    let (mask, mask_offset) = match mask_raster(arena, folder) {
-        Some((mask, at)) => (Some(mask), at),
-        None => (None, [0, 0]),
-    };
     Some(Layer {
         id: Some(folder),
-        mask,
-        mask_offset,
-        outer,
         ..Layer::new(Source::Group(members), style)
     })
 }
@@ -631,8 +595,7 @@ fn mask_below<'a>(
         return false;
     };
     let mut style = LayerStyle::of(entity);
-    let mut outer = Vec::new();
-    passed_through(arena, entity.id(), how.view, &mut style, &mut outer);
+    passed_through(arena, entity.id(), how.view, &mut style);
     if how
         .view
         .is_some_and(|view| view.hidden.contains(&entity.id()))

@@ -131,12 +131,12 @@ pub(crate) fn selection_path(painter: &Painter, points: Vec<Pos2>, closed: bool,
     let rim = core + 2.0 * thin(theme);
     let [light, dark] = path_tones();
     let strokes = [Stroke::new(rim, light), Stroke::new(core, dark)];
+    let mut points = points;
+    if closed {
+        points.extend(points.first().copied());
+    }
     for stroke in strokes {
-        painter.add(if closed {
-            Shape::closed_line(points.clone(), stroke)
-        } else {
-            Shape::line(points.clone(), stroke)
-        });
+        super::draw::vector_line(painter, &points, stroke);
     }
 }
 

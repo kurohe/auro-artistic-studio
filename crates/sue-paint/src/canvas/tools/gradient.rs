@@ -229,7 +229,7 @@ impl SuePaint {
             if edit.apply(arena).is_err() {
                 return;
             }
-            let mask = doc::new_mask(arena, layer, |x, y| {
+            let mask = doc::mask_layer_over(arena, layer, |x, y| {
                 if x < 0 || y < 0 {
                     0.0
                 } else {
@@ -239,7 +239,7 @@ impl SuePaint {
             if edit.revert(arena).is_err() {
                 return;
             }
-            if let Ok((mask, _)) = mask {
+            if let Ok(mask) = mask {
                 edit = edit.then(mask);
             }
         }

@@ -27,7 +27,7 @@ use sue_rice::{Keybind, RiceEntry, RiceParameter, RiceSchema, RiceValue, SetRice
 use sue_wm::icons::Icon;
 use sue_wm::ui::{self, Density, ScrollView, Space, TextRole, Tip};
 use sue_wm::{
-    AppletContext, AppletManifest, AppletRole, Catalog, RiceEdit, SettingsGroup, SettingsItem,
+    AppletContext, AppletManifest, AppletRole, Catalog, SettingsGroup, SettingsItem,
     SettingsPage, ShellRequest, SueApplet, Theme,
 };
 
@@ -893,29 +893,6 @@ impl Settings {
             SettingsItem::Keys(id) => self.keys_ui(ui, id, needle, cx),
             SettingsItem::Icons if needle.is_empty() => self.icons_ui(ui, cx),
             SettingsItem::Packages if needle.is_empty() => self.packages_ui(ui, cx),
-            SettingsItem::Presets if needle.is_empty() => {
-                ui.horizontal_wrapped(|ui| {
-                    for preset in cx.catalog.presets.clone() {
-                        let active = preset.is_active(cx.rice());
-                        let response = ui::toggle_button(
-                            ("sue-preset", preset.name.as_str()),
-                            &preset.name,
-                            active,
-                        )
-                        .show(ui, &theme);
-                        let help = tr!("preset-hint");
-                        let response =
-                            ui::tooltip(response, &Tip::new(&preset.name).help(&help), &theme);
-                        if response.clicked() && !active {
-                            let txn = preset.transaction(cx.rice());
-                            if let Err(error) = cx.apply(RiceEdit(txn)) {
-                                self.error = Some(error.to_string());
-                            }
-                        }
-                    }
-                });
-                ui.add_space(theme.space(Space::S3));
-            }
             _ => {}
         }
     }

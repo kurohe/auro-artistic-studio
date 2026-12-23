@@ -923,17 +923,17 @@ mod tests {
         assert_eq!(value, RiceValue::Keybind(binds("F12")));
         rice.set(&path, value).unwrap();
 
-        let written = rice.to_suerice();
+        let written = rice.to_toml();
         assert!(
             written.contains(
-                "custom = \"view.grid=Ctrl+G or F7 anim.next_frame=. subtool.g_pen=Ctrl+=\""
+                "value = \"view.grid=Ctrl+G or F7 anim.next_frame=. subtool.g_pen=Ctrl+=\""
             ),
             "{written}"
         );
         assert!(!written.contains("view_grid"), "{written}");
         assert!(!written.contains("layer_merge_down"), "{written}");
         assert_eq!(
-            written.lines().filter(|line| line.contains(" = ")).count(),
+            written.lines().filter(|line| line.starts_with('[')).count(),
             3,
             "three settings for five commands: {written}"
         );
@@ -959,7 +959,7 @@ mod tests {
             Some(&binds("Ctrl+="))
         );
         assert_eq!(
-            back.to_suerice(),
+            back.to_toml(),
             written,
             "nothing changes on a second save"
         );
@@ -1007,7 +1007,7 @@ mod tests {
             assert_eq!(path, "demo_keys.custom");
             rice.set(&path, value).unwrap();
         }
-        let written = rice.to_suerice();
+        let written = rice.to_toml();
         let mut back = RiceSchema::parse(&written).unwrap();
         back.register_all(&declarations("demo_keys", &table))
             .unwrap();
@@ -1016,7 +1016,7 @@ mod tests {
         for (command, chords) in given {
             assert_eq!(keys.get(command), Some(&binds(chords)), "{written}");
         }
-        assert_eq!(back.to_suerice(), written);
+        assert_eq!(back.to_toml(), written);
     }
 
     #[test]
@@ -1038,7 +1038,7 @@ mod tests {
             Shortcut::new("view.grid", "Grid", "Ctrl+'"),
             Shortcut::new("view.ruler", "Ruler", ""),
         ];
-        let mut next = RiceSchema::parse(&rice.to_suerice()).unwrap();
+        let mut next = RiceSchema::parse(&rice.to_toml()).unwrap();
         next.register_all(&declarations("demo_keys", &new)).unwrap();
         let changes = adopt(&next, "demo_keys");
         assert_eq!(

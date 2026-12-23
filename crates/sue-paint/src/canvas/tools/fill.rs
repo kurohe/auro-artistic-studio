@@ -13,7 +13,10 @@ impl SuePaint {
     /// The Fill tool pressed.
     pub(super) fn fill_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
         let Press { p, .. } = *press;
-        if let Err(error) = self.area_target(&cx.world.arena) {
+        // The wand paints a new layer, so the current one does not matter.
+        if sub.tool != crate::tools::Tool::AutoSelect
+            && let Err(error) = self.area_target(&cx.world.arena)
+        {
             cx.fail(error);
             return;
         }

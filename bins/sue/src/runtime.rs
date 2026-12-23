@@ -1191,7 +1191,7 @@ impl Runtime {
         }
         self.saved_revision = revision;
         let path = self.engine.rice_path();
-        Some(write_atomic(&path, self.engine.world.rice.to_suerice().as_bytes()).map(|()| path))
+        Some(write_atomic(&path, self.engine.world.rice.to_toml().as_bytes()).map(|()| path))
     }
 
     /// Carries out what applets and the shell asked the engine for.
@@ -1361,7 +1361,7 @@ impl Runtime {
             "open" => self.open_path(path, textures, now),
             "save-project" => self.save_to(path),
             "export-rice" => {
-                let text = self.engine.world.rice.to_suerice();
+                let text = self.engine.world.rice.to_toml();
                 match write_atomic(path, text.as_bytes()) {
                     Ok(()) => self.shell.notify_saved(path, "rice"),
                     Err(error) => self.shell.notify(tr!("export-failed", error = error), true),
@@ -1887,8 +1887,8 @@ impl Runtime {
         // The system's dialog asks where; `picked` writes it.
         let start = self.engine.paths.home_dir.clone();
         self.engine.requests.push(ShellRequest::PickFile(
-            FilePick::save(None, "export-rice", &tr!("export-rice"), "my.suerice")
-                .extensions(&["suerice"])
+            FilePick::save(None, "export-rice", &tr!("export-rice"), "my.toml")
+                .extensions(&["toml"])
                 .starting_in(Some(start)),
         ));
     }

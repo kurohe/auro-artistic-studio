@@ -1,4 +1,4 @@
-//! A mouse stroke sized as a pen's would be: the Pixtor's own, with no
+//! A mouse stroke sized as a pen's would be: the Pictor's own, with no
 //! brush engine behind it.
 //!
 //! A mouse has no pressure, so nothing thins the ends of its line. This

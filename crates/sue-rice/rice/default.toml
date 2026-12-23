@@ -1,10 +1,10 @@
 # Sue's rice: every setting, its value, and how Settings shows it.
-# Generated from default.suerice and appearance.conf.
 #   value    the setting's value
 #   doc      the description Settings shows
 #   range    [least, most] for a slider
 #   choices  the options of a dropdown
 #   kind     text, keybind, color or shader: forces that widget
+#   min, max a one-sided bound, when there is no range
 
 [general.confirm_on_exit]
 value = false
@@ -273,8 +273,8 @@ range = [1, 90]
 doc = "How far Rotate Left and Rotate Right turn the view (degrees; Preferences, Canvas)"
 
 [sue_paint.layout_style]
-value = "classic"
-choices = ["classic", "sue_paint"]
+value = "sue_paint"
+choices = ["sue_paint"]
 doc = "How Sue Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style)"
 
 [sue_paint.remember_layout]

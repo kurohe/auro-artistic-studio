@@ -1,20 +1,17 @@
-//! Tool Property for Fill, Auto Select and Gradient, and for a gradient
-//! layer while the Gradient or Object tool is on it.
+//! Tool Property for Gradient and for a gradient layer while the Gradient
+//! or Object tool is on it, and the Refer multiple rows.
 
 use egui::Ui;
 use sue_wm::Theme;
 use sue_wm::icons::Icon;
 use sue_wm::ui::{self, Density, Space, Tip};
 
-use super::select::select_ops;
 use super::{Category, Rows};
-use crate::brush::AntiAlias;
 use crate::fill::{Exclude, Refer, Target};
 use crate::gradient::{Edge, MIN_ASPECT, Shape};
 use crate::gradient_bar::{GradientLibrary, gradient_bar, stop_ui};
 use crate::gradient_map::GradientMap;
-use crate::select::Op;
-use crate::tools::{CLOSE_AND_FILL, CONTOUR_FILL, SubTool, Tool};
+use crate::tools::{CONTOUR_FILL, SubTool};
 
 /// The choices of Refer multiple: every way of looking at more than the
 /// editing layer, in Tool Property's order.
@@ -31,122 +28,6 @@ pub(crate) const CLOSE_TARGETS: [Target; 7] = [
     Target::WhiteOrClear,
     Target::NotWhiteOrClear,
 ];
-
-/// Fill and Auto Select, in Clip Studio Paint's order: Auto Select's
-/// selection mode (Close and fill's Target color), then Apply to
-/// connected pixels only, Close gap, Tolerance, Area scaling, Refer
-/// multiple with what it leaves out, Anti-aliasing, and Fill's opacity.
-pub(super) fn fill_properties(
-    ui: &mut Ui,
-    rows: &mut Rows<'_>,
-    tool: Tool,
-    sub: &mut SubTool,
-    select_op: &mut Op,
-) {
-    if tool == Tool::AutoSelect {
-        select_ops(ui, rows, select_op);
-    }
-    if tool == Tool::Fill && sub.mode == CLOSE_AND_FILL {
-        let names: Vec<String> = CLOSE_TARGETS
-            .iter()
-            .map(|target| crate::dialogs::target_label(*target))
-            .collect();
-        let mut chosen = CLOSE_TARGETS
-            .iter()
-            .position(|target| *target == sub.close_target)
-            .unwrap_or(0);
-        if rows.choice(
-            ui,
-            "close-target",
-            Category::Area,
-            &tr!("target-color"),
-            &mut chosen,
-            &names,
-        ) {
-            sub.close_target = CLOSE_TARGETS[chosen];
-        }
-    }
-    rows.check(
-        ui,
-        "connected-only",
-        Category::Area,
-        &tr!("apply-to-connected-pixels-only"),
-        Some(&tr!("apply-to-connected-pixels-only-hint")),
-        &mut sub.connected_only,
-    );
-    area_rows(ui, rows, sub);
-    refer_rows(ui, rows, sub);
-    let levels: Vec<String> = AntiAlias::ALL.iter().map(|level| level.label()).collect();
-    let mut level = AntiAlias::ALL
-        .iter()
-        .position(|found| *found == sub.area_aa)
-        .unwrap_or(0);
-    if rows.choice(
-        ui,
-        "area-anti-aliasing",
-        Category::AntiAliasing,
-        &tr!("anti-aliasing"),
-        &mut level,
-        &levels,
-    ) {
-        sub.area_aa = AntiAlias::ALL[level];
-    }
-    if tool == Tool::Fill {
-        rows.percent(
-            ui,
-            "fill-opacity",
-            Category::Ink,
-            &tr!("opacity"),
-            &mut sub.tip.opacity,
-            0.0,
-            100.0,
-        );
-    }
-}
-
-/// Close gap, Tolerance and Area scaling: how an area is found.
-fn area_rows(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTool) {
-    let gaps = [
-        tr!("none"),
-        tr!("weak"),
-        tr!("medium"),
-        tr!("strong"),
-        tr!("max"),
-    ];
-    let mut gap = (sub.gap as usize).min(gaps.len() - 1);
-    if rows.choice(
-        ui,
-        "close-gap",
-        Category::Area,
-        &tr!("close-gap"),
-        &mut gap,
-        &gaps,
-    ) {
-        sub.gap = gap as u32;
-    }
-    rows.percent(
-        ui,
-        "tolerance",
-        Category::Area,
-        &tr!("tolerance"),
-        &mut sub.tolerance,
-        0.0,
-        100.0,
-    );
-    let mut spread = sub.spread as f32;
-    if rows.slider(
-        ui,
-        "area-scaling",
-        Category::Area,
-        &tr!("area-scaling"),
-        &mut spread,
-        -20.0..=20.0,
-        &tr!("px"),
-        false,
-    ) {
-        sub.spread = spread.round() as i32;
-    }
-}
 
 /// Refer multiple: whether more than the editing layer is looked at,
 /// which layers, and the five kinds of layer it can leave out, as a row
@@ -278,8 +159,11 @@ pub(super) fn gradient_properties(
     }
     edge_row(ui, rows, &mut sub.gradient_edge);
     if contour {
-        area_rows(ui, rows, sub);
-        refer_rows(ui, rows, sub);
+        for section in &sue_draw::FILL[1..] {
+            for option in section.options {
+                super::option_rows::draw(ui, rows, *option, sub);
+            }
+        }
     } else {
         rows.slider(
             ui,

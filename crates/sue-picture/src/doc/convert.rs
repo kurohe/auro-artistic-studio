@@ -5,7 +5,7 @@ use sue_core::txn::SetProperty;
 use sue_core::{Arena, EntityId, PixelFormat, RasterTile2D, Value};
 use sue_model::picture;
 
-use super::{Edit, MAX_SIDE, layers, mask_of, raster, size_of};
+use super::{Edit, MAX_SIDE, layers, raster, size_of};
 
 /// RGBA8 pixels resized to `to`: averaged over each new pixel's area when
 /// smaller, bilinear when larger, premultiplied so edges stay clean.
@@ -152,17 +152,6 @@ pub fn resize_canvas(
             [shift[0] as f32, shift[1] as f32],
             [1.0, 1.0],
         );
-        // Every 8-bit raster layer ends at the canvas's corner.
-        let placed =
-            if raster(arena, info.id).is_some_and(|tile| tile.format() == PixelFormat::Rgba8) {
-                [0, 0]
-            } else {
-                info.style.offset
-            };
-        edit = mask_resized(arena, info.id, edit, [0, 0], placed, |mask, at| {
-            let pixels = placed_cover(mask, [at[0] + shift[0], at[1] + shift[1]], size);
-            Some((pixels, size))
-        })?;
         let Some(raster) = raster(arena, info.id) else {
             continue;
         };
@@ -271,38 +260,6 @@ pub fn resample(
         .then(SetProperty::new(picture, picture::DPI, dpi));
     for info in layers(arena, picture) {
         edit = live_moved(arena, info.id, edit, [0.0, 0.0], scale);
-        // A raster layer's mask is remade over the layer's pixels, scaled
-        // with them, so it sits where the layer does and has its size, as
-        // painting a mask expects; any other layer's over the canvas.
-        let (from, into, placed) = match raster(arena, info.id) {
-            Some(tile) if tile.format() == PixelFormat::Rgba8 => {
-                let placed = [
-                    (info.style.offset[0] as f32 * scale[0]).round() as i64,
-                    (info.style.offset[1] as f32 * scale[1]).round() as i64,
-                ];
-                (
-                    (info.style.offset, [tile.width(), tile.height()]),
-                    (
-                        placed,
-                        [
-                            ((tile.width() as f32 * scale[0]).round() as u32).max(1),
-                            ((tile.height() as f32 * scale[1]).round() as u32).max(1),
-                        ],
-                    ),
-                    placed,
-                )
-            }
-            _ => (([0, 0], [old_w, old_h]), ([0, 0], size), info.style.offset),
-        };
-        edit = mask_resized(arena, info.id, edit, into.0, placed, |mask, at| {
-            let full = placed_cover(mask, [at[0] - from.0[0], at[1] - from.0[1]], from.1);
-            let rgba: Vec<u8> = full
-                .iter()
-                .flat_map(|cover| [255, 255, 255, *cover])
-                .collect();
-            let small = resampled(&rgba, from.1, into.1);
-            Some((small.iter().skip(3).step_by(4).copied().collect(), into.1))
-        })?;
         let Some(raster) = raster(arena, info.id) else {
             continue;
         };
@@ -434,19 +391,6 @@ pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Resul
         } else {
             place(info.id, moved, turned)
         };
-        if let (Some(mask), Some(at)) =
-            (mask_of(arena, info.id), super::mask_offset(arena, info.id))
-        {
-            // Turned where it sits on the canvas; a linked mask's place
-            // is then taken relative to its layer's new one.
-            let (turned, mask_moved) = turn(mask, at, edit)?;
-            let own = if super::mask_linked(arena, info.id) {
-                [mask_moved[0] - moved[0], mask_moved[1] - moved[1]]
-            } else {
-                mask_moved
-            };
-            edit = place(mask, own, turned);
-        }
     }
     Ok(edit)
 }
@@ -541,19 +485,6 @@ pub fn flip_canvas(
         } else {
             place(info.id, moved, mirrored)
         };
-        if let (Some(mask), Some(at)) =
-            (mask_of(arena, info.id), super::mask_offset(arena, info.id))
-        {
-            // Mirrored where it sits on the canvas; a linked mask's place
-            // is then taken relative to its layer's new one.
-            let (mirrored, mask_moved) = mirror(mask, at, edit)?;
-            let own = if super::mask_linked(arena, info.id) {
-                [mask_moved[0] - moved[0], mask_moved[1] - moved[1]]
-            } else {
-                mask_moved
-            };
-            edit = place(mask, own, mirrored);
-        }
     }
     Ok(edit)
 }
@@ -595,79 +526,6 @@ fn live_flipped(
     edit
 }
 
-
-/// The cover of `mask` (placed with its top left at picture pixel `at`)
-/// over a picture of `size`, one byte a pixel: 0 where it does not reach.
-pub(super) fn placed_cover(mask: &RasterTile2D, at: [i64; 2], size: [u32; 2]) -> Vec<u8> {
-    let mut out = vec![0_u8; (size[0] * size[1]) as usize];
-    for y in 0..size[1] {
-        for x in 0..size[0] {
-            let shown = super::cover(mask, i64::from(x) - at[0], i64::from(y) - at[1]);
-            out[(y * size[0] + x) as usize] = (shown * 255.0).round() as u8;
-        }
-    }
-    out
-}
-
-/// `edit` followed by giving `layer`'s mask, if it has one, the cover
-/// `remake` makes of it (from its raster and where it sits) as a raster
-/// whose top left sits at picture pixel `corner`, in the mask's own
-/// format. `placed` is where the layer sits once the edit is done: a
-/// linked mask's place is relative to it.
-pub(super) fn mask_resized(
-    arena: &Arena,
-    layer: EntityId,
-    mut edit: Edit,
-    corner: [i64; 2],
-    placed: [i64; 2],
-    remake: impl Fn(&RasterTile2D, [i64; 2]) -> Option<(Vec<u8>, [u32; 2])>,
-) -> Result<Edit, String> {
-    let (Some(mask), Some(at)) = (mask_of(arena, layer), super::mask_offset(arena, layer)) else {
-        return Ok(edit);
-    };
-    let Some(tile) = raster(arena, mask) else {
-        return Ok(edit);
-    };
-    let Some((cover, size)) = remake(tile, at) else {
-        return Ok(edit);
-    };
-    let pixels = if tile.format() == PixelFormat::Gray8 {
-        cover
-    } else {
-        cover
-            .iter()
-            .flat_map(|value| [255, 255, 255, *value])
-            .collect()
-    };
-    let format = if tile.format() == PixelFormat::Gray8 {
-        PixelFormat::Gray8
-    } else {
-        PixelFormat::Rgba8
-    };
-    let fresh = RasterTile2D::from_bytes(size[0], size[1], format, pixels)
-        .map_err(|error| error.to_string())?;
-    edit = edit.then(sue_core::txn::ReplaceComponent::new(
-        mask,
-        fresh,
-        tr!("change-canvas-size"),
-    ));
-    // At `corner`: a linked mask's place is relative to its layer's.
-    let own = if super::mask_linked(arena, layer) {
-        [corner[0] - placed[0], corner[1] - placed[1]]
-    } else {
-        corner
-    };
-    for (key, value) in [(picture::X, own[0]), (picture::Y, own[1])] {
-        if value != 0
-            || arena
-                .get_by_id(mask)
-                .is_ok_and(|entity| entity.property(key).is_some())
-        {
-            edit = edit.then(SetProperty::new(mask, key, value));
-        }
-    }
-    Ok(edit)
-}
 
 /// `edit` followed by moving a gradient's line or an image material's
 /// place by `shift`, then scaling them by `scale`.

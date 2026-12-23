@@ -1,6 +1,6 @@
 [package]
 name = "sue-rice"
-description = "Sue's introspective rice engine: .suerice parser, live Settings GUI descriptors and hardware profiles."
+description = "Sue's introspective rice engine: TOML rice parser, live Settings GUI descriptors and hardware profiles."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

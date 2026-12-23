@@ -11,7 +11,7 @@
 
 use std::collections::VecDeque;
 
-use egui::{Color32, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Rect, Stroke, Ui, pos2, vec2};
 use sue_core::{Arena, EntityId, Value};
 use sue_model::picture::{self, LayerKind};
 use sue_platform::time::Instant;
@@ -30,11 +30,6 @@ use crate::studio::SuePaint;
 /// they do. View, Snap to Special Ruler is the view's own switch; a
 /// stroke follows these rulers only while both are on.
 pub(crate) const SPECIAL_SNAP: &str = "ruler.special.snap";
-
-/// How far inside the finished page the safety margin runs, in
-/// millimeters: what is inside it is never cut off by a trim that is a
-/// little off.
-pub(crate) const SAFETY_MARGIN_MM: f32 = 5.0;
 
 /// Which layers show the paths of their vector lines (View, Show Vector
 /// Paths).
@@ -65,8 +60,6 @@ pub(crate) enum PointsOn {
 /// paths of vector lines and the playback rate.
 #[derive(Debug, Default)]
 pub(crate) struct ViewMarks {
-    /// View, Safety Margin.
-    pub safety_margin: bool,
     /// View, Show Vector Paths: which layers.
     pub paths: PathsOn,
     /// View, Show Vector Paths: which control points.
@@ -151,40 +144,8 @@ impl SuePaint {
         };
         let arena = &cx.world.arena;
         let view = doc.view;
-        let screen = |[x, y]: [f32; 2]| view.to_screen(viewport, size, pos2(x, y));
+        let _screen = |[x, y]: [f32; 2]| view.to_screen(viewport, size, pos2(x, y));
         let painter = ui.painter().with_clip_rect(viewport);
-        if self.view_marks.safety_margin && crate::story::story_of(arena, doc.picture).is_some() {
-            let number = |key: &str| {
-                arena
-                    .get_by_id(doc.picture)
-                    .ok()
-                    .and_then(|entity| entity.property(key))
-                    .and_then(Value::as_f64)
-            };
-            let mm = number(picture::DPI).unwrap_or(72.0) as f32 / 25.4;
-            let bleed =
-                number(crate::story::PAGE_BLEED).map_or(3.0 * mm, |value| value as f32 * mm);
-            let inset = bleed + SAFETY_MARGIN_MM * mm;
-            let (w, h) = (size[0] as f32, size[1] as f32);
-            if w > 2.0 * inset && h > 2.0 * inset {
-                let corners = [
-                    [inset, inset],
-                    [w - inset, inset],
-                    [w - inset, h - inset],
-                    [inset, h - inset],
-                ];
-                // Dark under light dashes, so it reads on any picture.
-                let mut around = corners.map(screen).to_vec();
-                around.push(around[0]);
-                painter.add(Shape::line(around.clone(), Stroke::new(1.0, theme.void)));
-                painter.extend(Shape::dashed_line(
-                    &around,
-                    Stroke::new(1.0, theme.text),
-                    4.0,
-                    4.0,
-                ));
-            }
-        }
         if self.view_marks.paths != PathsOn::Off {
             let _layers: Vec<EntityId> = match self.view_marks.paths {
                 PathsOn::Selected => doc.layer.into_iter().chain(doc.picked.clone()).collect(),
@@ -276,9 +237,6 @@ switch!(selection, selection_on, show_selection);
 switch!(ruler_bar, ruler_bar_on, ruler_bar);
 switch!(scroll_bar, scroll_bar_on, scroll_bars);
 switch!(snap_grid, snap_grid_on, snap_grid);
-switch!(crop_frame, crop_frame_on, crop_frame);
-switch!(bleed, bleed_on, bleed);
-switch!(page_image, page_image_on, page_image);
 switch!(tone_area, tone_area_on, tone_area);
 switch!(profile_preview, profile_preview_on, proof_on);
 doc_switch!(snap_ruler, snap_ruler_on, snap_ruler);
@@ -298,18 +256,6 @@ fn flip_v_on(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
 
 fn paper_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paper(paint, facts.arena).map_or(ItemState::off(), |paper| flag(paper.style.visible))
-}
-
-/// Safety Margin: on a page of a story, which has a trim to keep inside.
-fn safety_margin_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let page = paint
-        .picture()
-        .is_some_and(|picture| crate::story::story_of(facts.arena, picture).is_some());
-    if page {
-        flag(paint.view_marks.safety_margin)
-    } else {
-        ItemState::off()
-    }
 }
 
 fn paths_selected_on(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
@@ -516,10 +462,6 @@ fn print_size(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     zoom_to(paint, cx, 96.0 / dpi.max(1.0));
 }
 
-fn safety_margin(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.view_marks.safety_margin = !paint.view_marks.safety_margin;
-}
-
 /// Shows the paths of `which` layers, or none when they show already.
 fn show_paths(paint: &mut SuePaint, which: PathsOn) {
     let marks = &mut paint.view_marks;
@@ -685,21 +627,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         pixel_grid,
     )
     .state(pixel_grid_on),
-    c(
-        "view.crop_frame",
-        "crop-marks-inner-border",
-        "crop",
-        crop_frame,
-    )
-    .state(crop_frame_on),
-    c("view.bleed", "bleed-2", "page", bleed).state(bleed_on),
-    c(
-        "view.page_image",
-        "show-page-image",
-        "page-empty",
-        page_image,
-    )
-    .state(page_image_on),
     c("view.paper", "paper-2", "layer-paper", paper_toggle).state(paper_on),
     c("view.tone_area", "show-tone-area", "tone", tone_area).state(tone_area_on),
     c("view.snap_ruler", "snap-to-ruler", "snap-ruler", snap_ruler)
@@ -723,14 +650,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         "settings",
         profile_settings,
     ),
-    // New in 0.0.8 (gap FGV-51 of the tutorial ledger).
-    c(
-        "view.safety_margin",
-        "safety-margin",
-        "doc-print-book",
-        safety_margin,
-    )
-    .state(safety_margin_on),
     c(
         "view.vector_paths.selected",
         "show-vector-paths-on-selected-layers",
@@ -919,7 +838,7 @@ mod tests {
                 // Esc closes what opened (Preview Settings).
                 paint.dialog = None;
             }
-            for name in ["view.safety_margin", "view.playback_fps"] {
+            for name in ["view.playback_fps"] {
                 assert!(!item(paint, cx, name).enabled, "{name}");
             }
         });

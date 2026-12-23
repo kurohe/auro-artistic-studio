@@ -241,7 +241,6 @@ impl Compositor {
     #[allow(clippy::type_complexity)]
     fn kept_focus(
         &mut self,
-        arena: &Arena,
         layers: &[Layer<'_>],
         painted: Option<EntityId>,
         signature: &[(EntityId, u64)],
@@ -253,10 +252,9 @@ impl Compositor {
         if layers.iter().any(|layer| layer.effects.needs_area()) {
             return None;
         }
-        let mask = crate::doc::mask_of(arena, painted);
         let others: Vec<(EntityId, u64)> = signature
             .iter()
-            .filter(|(id, _)| *id != painted && Some(*id) != mask)
+            .filter(|(id, _)| *id != painted)
             .copied()
             .collect();
         let keep = self.focus.take().filter(|focus| {
@@ -364,7 +362,7 @@ impl Compositor {
         );
         prepare(&mut layers, bounds);
         self.attach(arena, &mut layers, false);
-        let focus = self.kept_focus(arena, &layers, painted, &signature, &[]);
+        let focus = self.kept_focus(&layers, painted, &signature, &[]);
         // One sample per block, the blocks' rows shared out over the cores.
         let jobs: Vec<([u32; 4], u32)> = rects
             .iter()
@@ -545,10 +543,9 @@ impl Compositor {
     /// that. Any other change is left for [`Self::sync`].
     pub fn accept(&mut self, arena: &Arena, painted: EntityId) {
         let signature = self.signature(arena);
-        let mask = crate::doc::mask_of(arena, painted);
         let only = signature.len() == self.seen.len()
             && signature.iter().zip(&self.seen).all(|(now, seen)| {
-                now == seen || (now.0 == seen.0 && (now.0 == painted || Some(now.0) == mask))
+                now == seen || (now.0 == seen.0 && now.0 == painted)
             });
         if only {
             self.seen = signature;
@@ -639,7 +636,7 @@ impl Compositor {
                 }
             }
         }
-        let focus = self.kept_focus(arena, &layers, painted, &signature, &wanted);
+        let focus = self.kept_focus(&layers, painted, &signature, &wanted);
         // Each row's spans, then the rows painted on every core.
         let mut spans: Vec<Vec<(u32, u32)>> = vec![Vec::new(); (bounds[3] - bounds[1]) as usize];
         for [x0, y0, x1, y1] in &rects {

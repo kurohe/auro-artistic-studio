@@ -604,17 +604,6 @@ pub(super) fn print_ui(
             }
             tip(response, &name, "", theme);
         });
-        form.wide(|ui| {
-            let name = tr!("every-page-of-the-story");
-            check(
-                ui,
-                "sue-paint-print-all",
-                &mut settings.all_pages,
-                &name,
-                "",
-                theme,
-            );
-        });
     });
     if printing {
         note(ui, &tr!("pages-open-as-pdf-your-viewer"), theme);

@@ -1,12 +1,11 @@
-//! Fills and selections by area: the flood mask, the bucket, lasso
-//! fill, auto select and gradients.
+//! Fills by area: the flood mask, the bucket (Fill and the wand), lasso
+//! fill and gradients.
 //!
 //! What a fill looks at is what the canvas shows at the frame shown (an
 //! animation's other cels stay out of it); where it lays its color is
 //! [`AreaTarget`]: the editing layer, and the transparent color clears
 //! instead of painting.
 
-use egui::Pos2;
 use sue_core::{Arena, EntityId};
 use sue_wm::AppletContext;
 
@@ -110,7 +109,7 @@ impl SuePaint {
 
     /// The area a flood fill from each of `seeds` (picture pixels)
     /// reaches together, as a picture-sized mask; `clip` keeps it inside
-    /// the selection (a fill does, Auto Select makes the next selection).
+    /// the selection.
     /// A seed inside the area already taken adds nothing.
     pub(in crate::canvas) fn flood_mask(
         &self,
@@ -186,45 +185,31 @@ impl SuePaint {
             color,
             alpha_lock,
         } = target;
-        match doc::rewrite(
-            &cx.world.arena,
-            id,
-            label,
-            |pixels, width, height| match color {
-                Some(rgb) if blend != sue_model::BlendMode::Normal => fill::paint_blended(
-                    pixels,
-                    [width, height],
-                    offset,
-                    mask,
-                    size,
-                    Some(rgb),
-                    opacity,
-                    blend,
-                    alpha_lock,
-                ),
-                Some(rgb) => fill::paint_mask(
-                    pixels,
-                    [width, height],
-                    offset,
-                    mask,
-                    size,
-                    rgb,
-                    opacity,
-                    alpha_lock,
-                ),
-                None => fill::paint_blended(
-                    pixels,
-                    [width, height],
-                    offset,
-                    mask,
-                    size,
-                    None,
-                    opacity,
-                    sue_model::BlendMode::Normal,
-                    alpha_lock,
-                ),
-            },
-        ) {
+        match doc::rewrite(&cx.world.arena, id, label, |pixels, width, height| match color {
+            // A blending mode other than Normal is the one thing the
+            // Pictor's engine does not lay.
+            Some(rgb) if blend != sue_model::BlendMode::Normal => fill::paint_blended(
+                pixels,
+                [width, height],
+                offset,
+                mask,
+                size,
+                Some(rgb),
+                opacity,
+                blend,
+                alpha_lock,
+            ),
+            color => super::draw::lay_area_cover(
+                pixels,
+                [width, height],
+                offset,
+                mask,
+                size,
+                color.map(|rgb| rgb.map(|v| (v * 255.0).round() as u8)),
+                opacity,
+                alpha_lock,
+            ),
+        }) {
             Ok(Some(edit)) => {
                 if Self::apply(cx, edit) && color.is_some() {
                     self.recent.push(self.drawing_color());
@@ -244,18 +229,37 @@ impl SuePaint {
         size: [u32; 2],
         cx: &mut AppletContext<'_>,
     ) {
-        let target = match self.area_target(&cx.world.arena) {
+        // Taken before the wand adds its layer, so it looks at the picture
+        // as clicked.
+        let Some(mask) = self.flood_mask(seeds, sub, size, &cx.world.arena, true) else {
+            return;
+        };
+        // The wand fills a selection layer of its own, then confirms it.
+        let wand = sub.tool == crate::tools::Tool::AutoSelect;
+        if wand {
+            self.begin_selection(cx);
+            if self.selection_session.is_none() {
+                return;
+            }
+        }
+        let mut target = match self.area_target(&cx.world.arena) {
             Ok(target) => target,
             Err(error) => {
                 cx.fail(error);
                 return;
             }
         };
-        let Some(mask) = self.flood_mask(seeds, sub, size, &cx.world.arena, true) else {
-            return;
-        };
-        let paint = (sub.tip.opacity, sue_model::BlendMode::Normal);
+        let mut sub_opacity = sub.tip.opacity;
+        if wand {
+            // Only the alpha says what is taken: whole, and never clearing.
+            target.color = Some([0.0; 3]);
+            sub_opacity = 1.0;
+        }
+        let paint = (sub_opacity, sue_model::BlendMode::Normal);
         self.lay_area(target, &mask, size, paint, &tr!("fill"), cx);
+        if wand {
+            self.confirm_selection(cx);
+        }
     }
 
     /// Lasso fill and Close and fill: the area drawn round (or, closing,
@@ -279,7 +283,7 @@ impl SuePaint {
             return;
         };
         let mut shape = Selection::new(size[0], size[1]);
-        shape.polygon(points, Op::Replace);
+        shape.polygon(&super::draw::fitted_outline(points), Op::Replace);
         let selection = self.doc().and_then(|doc| doc.selection.clone());
         let lasso: Vec<u8> = (0..size[0] * size[1])
             .map(|index| {
@@ -362,28 +366,6 @@ impl SuePaint {
         };
         self.lay_area(target, &mask, size, (sub.tip.opacity, blend), &label, cx);
     }
-
-    /// The auto select tool: a flood fill that makes a selection.
-    pub(super) fn auto_select(
-        &mut self,
-        p: Pos2,
-        sub: &SubTool,
-        op: Op,
-        size: [u32; 2],
-        cx: &mut AppletContext<'_>,
-    ) {
-        let Some(mask) = self.flood_mask(&[[p.x, p.y]], sub, size, &cx.world.arena, false) else {
-            return;
-        };
-        if let Some(doc) = self.doc_mut() {
-            let mut selection = doc
-                .selection
-                .clone()
-                .unwrap_or_else(|| Selection::new(size[0], size[1]));
-            selection.apply_mask(&mask, op);
-            doc.set_selection(Some(selection));
-        }
-    }
 }
 
 #[cfg(test)]
@@ -393,6 +375,7 @@ pub(in crate::canvas) mod tests {
     //! the tool's own canvas code.
 
     use super::*;
+    use egui::Pos2;
     use crate::tools::Tool;
     use sue_core::{PixelFormat, RasterTile2D};
 
@@ -491,13 +474,6 @@ pub(in crate::canvas) mod tests {
         out
     }
 
-    pub(in crate::canvas) fn selection(paint: &SuePaint) -> Selection {
-        paint
-            .doc()
-            .and_then(|doc| doc.selection.clone())
-            .expect("a selection")
-    }
-
     pub(in crate::canvas) fn sub(tool: Tool, mode: u8) -> SubTool {
         SubTool::new(tool, "test", mode, crate::brush::Tip::default())
     }
@@ -514,27 +490,10 @@ pub(in crate::canvas) mod tests {
     }
 
     #[test]
-    fn auto_select_and_fill_take_every_like_pixel_when_not_connected_only() {
+    fn fill_takes_every_like_pixel_when_not_connected_only() {
         // FGV-21, ABV-26, A25V-23: Apply to connected pixels only.
         let wall = picture(|x, _| (36..45).contains(&x));
         with_layers(vec![(wall, false)], |paint, cx, ids| {
-            let mut auto = sub(Tool::AutoSelect, 0);
-            paint.auto_select(Pos2::new(10.0, 10.0), &auto, Op::Replace, SIZE, cx);
-            let joined = selection(paint);
-            assert!(joined.at(10, 10) > 0.0 && joined.at(70, 10) == 0.0);
-            auto.connected_only = false;
-            paint.auto_select(Pos2::new(10.0, 10.0), &auto, Op::Replace, SIZE, cx);
-            let every = selection(paint);
-            assert!(every.at(70, 10) > 0.0, "the other side is like it");
-            assert_eq!(
-                every.at(40, 10),
-                0.0,
-                "the wall is not (the area tucks a pixel under it)"
-            );
-            // Fill the same way, as one undo step that undoes whole.
-            if let Some(doc) = paint.doc_mut() {
-                doc.set_selection(None);
-            }
             let mut fill = sub(Tool::Fill, 0);
             fill.connected_only = false;
             let before = doc::raster(&cx.world.arena, ids[0])
