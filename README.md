@@ -6,7 +6,7 @@ You need to add glb/gltf 3d models manually, it is required that you download th
 
 Use your preferred language by importing an .ftl file from https://github.com/kurohe/auropulsar/tree/languages
 
-# Auropulsar studio(sue fork - sayn license) WIP
+# Auro artistic studio(sue fork - sayn license) WIP
 
 > 
 
