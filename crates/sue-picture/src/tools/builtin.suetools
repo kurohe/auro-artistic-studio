@@ -50,7 +50,6 @@ group	Fill
 sub	fill	Refer Other Layers
 sub	fill	Refer Only Editing Layer
 sub	fill	Close and fill
-sub	figure	Lasso fill
 sub	fill	Paint unpainted area
 tool	Gradient	gradient	G
 group	Gradient
@@ -68,33 +67,12 @@ group	Contour line
 sub	gradient	Contour Fill
 sub	gradient	Contour Bands
 tool	Figure	figure	U
-group	Direct draw
-sub	figure	Straight Line
-sub	figure	Rectangle
-sub	figure	Ellipse
-sub	figure	Filled Rectangle
-sub	figure	Filled Ellipse
-sub	figure	Polyline
-sub	figure	Curve
-sub	figure	Continuous Curve
-sub	figure	Bezier Curve
-sub	figure	Polygon
-group	Saturated Line
-sub	figure	Saturated Line
-sub	figure	Scattered saturated line
-sub	figure	Dense saturated line
-sub	figure	Dark saturated line
-sub	figure	Burst
-group	Speed Line
-sub	figure	Speed Line
-sub	figure	Scattered speed line
-sub	figure	Dark speed line
-sub	figure	Rain
+group	Figure
+sub	figure	Lasso fill
 tool	Frame Border	frame_border	U
 group	Frame Border
 sub	frame_border	Rectangle Frame
 sub	frame_border	Polyline frame
-sub	frame_border	Frame pen
 sub	frame_border	Frame Border Division
 tool	Ruler	ruler	U
 group	Create ruler
@@ -104,19 +82,9 @@ sub	ruler	Omni Ruler
 tool	Text	text	T
 group	Text
 sub	text	Text
-sub	text	Text on Curve
 tool	Balloon	balloon	T
 group	Balloon
-sub	balloon	Ellipse Balloon
-sub	balloon	Rounded Rectangle Balloon
-sub	balloon	Cloud Balloon
-sub	balloon	Flash Balloon
-sub	balloon	Curve Balloon
-sub	balloon	Polyline Balloon
-sub	balloon	Balloon Pen
-group	Balloon Tail
-sub	balloon	Balloon Tail
-sub	balloon	Thought Balloon Tail
+sub	balloon	Balloon
 tool	Correct Line	correct_line	Y
 group	Correct Line
 sub	correct_line	Control point

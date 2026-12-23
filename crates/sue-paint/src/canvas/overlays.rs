@@ -8,7 +8,6 @@ use egui::{Color32, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2};
 use super::marks;
 use sue_wm::{AppletContext, Theme};
 
-use super::shape::ellipse_points;
 use crate::doc;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::Tool;
@@ -192,35 +191,8 @@ impl SuePaint {
                 }
             }
         }
-        // The Figure tool's shapes and lines under way (canvas/shape.rs).
-        let guides = super::shape::Guides::of(&cx.world.arena, doc, instancing);
-        let figure = super::shape::Preview {
-            painter: &painter,
-            screen: &screen,
-            stroke: super::shape::Preview::line_of(theme.border_active),
-            pointer: self.pointer.map(|at| {
-                let at = view.to_picture(viewport, size, at);
-                [at.x, at.y]
-            }),
-            shift: self.modifiers.shift,
-            angle_step: self.toolbox.current().angle_step,
-            guides: &guides,
-        };
-        if let Some(bend) = &self.figure_draft.bend
-            && self.toolbox.tool() == Tool::Figure
-            && bend.picture == doc.picture
-        {
-            figure.bend(bend);
-        }
         // What a drag is drawing.
         match &self.gesture {
-            Some(Gesture::Shape {
-                tool: Tool::Figure,
-                sub,
-                from,
-                to,
-                ..
-            }) => figure.drag(sub, *from, *to),
             Some(Gesture::Shape {
                 tool,
                 sub,
@@ -249,13 +221,7 @@ impl SuePaint {
                             theme,
                         );
                     }
-                    Tool::Figure | Tool::Frame | Tool::Balloon | Tool::Ruler
-                        if (tool == &Tool::Figure
-                            && matches!(sub.mode, 0 | crate::tools::SPEED_LINES))
-                            || (tool != &Tool::Figure && sub.mode == 1)
-                            || (tool == &Tool::Balloon
-                                && sub.mode == crate::comic::THOUGHT_TAIL)
-                            || tool == &Tool::Ruler =>
+                    Tool::Frame | Tool::Ruler if sub.mode == 1 || tool == &Tool::Ruler =>
                     {
                         // A ruler keeps to its
                         // Step of angle, or Shift's 45 degrees, as it
@@ -282,19 +248,6 @@ impl SuePaint {
                             painter.line_segment([screen([from.x, from.y]), screen(end)], outline);
                         }
                     }
-                    _ if (tool == &Tool::Figure
-                            && matches!(sub.mode, 2 | 4 | crate::tools::SATURATED_LINES))
-                        || (tool == &Tool::Balloon
-                            && matches!(
-                                sub.mode,
-                                crate::comic::ELLIPSE_BALLOON
-                                    | crate::comic::CLOUD_BALLOON
-                                    | crate::comic::FLASH_BALLOON
-                            )) =>
-                    {
-                        let points = ellipse_points(*from, *to).into_iter().map(screen).collect();
-                        painter.add(Shape::closed_line(points, outline));
-                    }
                     _ => {
                         let points = [
                             [min.x, min.y],
@@ -306,11 +259,6 @@ impl SuePaint {
                         painter.add(Shape::closed_line(points.to_vec(), outline));
                     }
                 }
-            }
-            Some(Gesture::Outline { points, .. }) => {
-                // Two tones, so the path reads on any color of drawing.
-                let path = points.iter().copied().map(screen).collect::<Vec<_>>();
-                marks::selection_path(&painter, path, false, theme);
             }
             Some(Gesture::LassoFill { points, .. }) => {
                 // The very line whose inside fills when the pen lifts.
@@ -359,48 +307,19 @@ impl SuePaint {
             }
             _ => {}
         }
-        // Corners being clicked out, and the line on to the pointer; a
-        // curve balloon shows its curve.
-        if let Some((Tool::Figure, mode)) = self.polyline_for
-            && !self.polyline.is_empty()
-        {
-            // A Bezier Curve anchor being dragged out: the line runs to
-            // it, not to the pointer pulling its handle.
-            let pending = match &self.gesture {
-                Some(Gesture::Shape {
-                    tool: Tool::Figure,
-                    sub,
-                    from,
-                    to,
-                    ..
-                }) if sub.mode == crate::tools::BEZIER_CURVE => {
-                    Some(([from.x, from.y], [to.x, to.y]))
-                }
-                _ => None,
-            };
-            figure.corners(mode, &self.polyline, &self.figure_draft.handles, pending);
-        } else if !self.polyline.is_empty() {
+        // Corners being clicked out, and the line on to the pointer.
+        if !self.polyline.is_empty() {
             let mut points = self.polyline.clone();
             if let Some(hover) = response.hover_pos() {
                 let at = view.to_picture(viewport, size, hover);
                 points.push([at.x, at.y]);
             }
-            let curve = self.polyline_for == Some((Tool::Balloon, crate::comic::CURVE_BALLOON))
-                && points.len() >= 3;
-            if curve {
-                let path = crate::manga::smooth_closed(&points, 10)
-                    .into_iter()
-                    .map(screen)
-                    .collect();
-                marks::guide(&painter, path, true, theme);
-            } else {
-                marks::guide(
-                    &painter,
-                    points.iter().copied().map(screen).collect(),
-                    false,
-                    theme,
-                );
-            }
+            marks::guide(
+                &painter,
+                points.iter().copied().map(screen).collect(),
+                false,
+                theme,
+            );
             for corner in &self.polyline {
                 marks::dot(&painter, screen(*corner), false, theme);
             }

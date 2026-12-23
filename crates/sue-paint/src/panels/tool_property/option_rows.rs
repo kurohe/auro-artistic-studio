@@ -6,7 +6,6 @@ use sue_wm::ui::Density;
 
 use super::fill::CLOSE_TARGETS;
 use super::{Category, Rows, brush::dynamic_row, field_room};
-use crate::brush::AntiAlias;
 use crate::studio::TextureBox;
 use crate::tools::SubTool;
 
@@ -102,19 +101,11 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
                 &mut tip.smooth,
             );
         }
-        BrushOption::Hardness => {
-            rows.percent(
-                ui,
-                "hardness",
-                Category::Ink,
-                &tr!("hardness"),
-                &mut tip.hardness,
-                0.0,
-                100.0,
-            );
-        }
         // A box of its own, drawn by `sections`.
         BrushOption::Texture => {}
+        BrushOption::BlendMode => {
+            super::blend_mode_row(ui, rows, "stroke-blend", &mut sub.blend);
+        }
         BrushOption::BlurEdge => blur_edge_row(ui, rows, &mut tip.blur, &mut tip.blur_knobs),
         BrushOption::AreaOpacity => {
             rows.percent(
@@ -126,23 +117,6 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
                 0.0,
                 100.0,
             );
-        }
-        BrushOption::AreaAntiAlias => {
-            let levels: Vec<String> = AntiAlias::ALL.iter().map(|level| level.label()).collect();
-            let mut level = AntiAlias::ALL
-                .iter()
-                .position(|found| *found == sub.area_aa)
-                .unwrap_or(0);
-            if rows.choice(
-                ui,
-                "area-anti-aliasing",
-                Category::AntiAliasing,
-                &tr!("anti-aliasing"),
-                &mut level,
-                &levels,
-            ) {
-                sub.area_aa = AntiAlias::ALL[level];
-            }
         }
         BrushOption::CloseTarget => {
             let names: Vec<String> = CLOSE_TARGETS

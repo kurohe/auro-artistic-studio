@@ -11,9 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use sue_core::pixels::TILE_SIZE;
 use sue_core::{Arena, RasterTile2D};
 
-use super::gather::{Layer, Occupancy, Source, gather_view, prepare};
+use super::gather::{Layer, Source, gather_view, prepare};
 use super::rows::{fold_picked, fold_plain_picked, pick_rows, picks, picks_plain, shown};
 use super::{Compositor, RenderOptions, next_version, workers};
 
@@ -40,12 +41,16 @@ fn mix(a: u64, b: u64) -> u64 {
 /// A number that changes whenever what `layer` itself puts on the screen
 /// may: its pixels, place, style, mask and effects; of a folder, its own
 /// settings but not its members. Not its name, lock, palette row or
-/// anything else the picture does not show.
-fn own_key(arena: &Arena, layer: &Layer<'_>) -> u64 {
+/// anything else the picture does not show. Without `pixels`, the writes
+/// to its raster and mask are left out, for a caller that stamps them a
+/// tile at a time (see [`pixels_under`]).
+fn own_key(arena: &Arena, layer: &Layer<'_>, pixels: bool) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let stamp = |raster: &RasterTile2D, hasher: &mut std::collections::hash_map::DefaultHasher| {
         (raster.width(), raster.height()).hash(hasher);
-        raster.tile_revisions().hash(hasher);
+        if pixels {
+            raster.tile_revisions().hash(hasher);
+        }
     };
     layer.id.map(|id| id.to_u128()).hash(&mut hasher);
     format!(
@@ -84,41 +89,100 @@ fn own_key(arena: &Arena, layer: &Layer<'_>) -> u64 {
     hasher.finish().max(1)
 }
 
+/// The revisions of the raster tiles of `raster`, placed at `offset`,
+/// that lie under screen tile `index` of a picture `columns` tiles wide,
+/// as one number (0 where the raster does not reach).
+fn pixels_under(raster: &RasterTile2D, offset: [i64; 2], index: usize, columns: usize) -> u64 {
+    let corner = [index % columns, index / columns];
+    let size = [raster.width(), raster.height()];
+    // The raster tiles reached along each axis, the end excluded.
+    let [across, down] = [0, 1].map(|axis| {
+        let start = corner[axis] as i64 * i64::from(TILE) - offset[axis];
+        let side = i64::from(size[axis]);
+        let from = start.clamp(0, side) as u32;
+        let to = (start + i64::from(TILE)).clamp(0, side) as u32;
+        if from < to {
+            from / TILE_SIZE..to.div_ceil(TILE_SIZE)
+        } else {
+            0..0
+        }
+    });
+    let stride = size[0].div_ceil(TILE_SIZE) as usize;
+    let revisions = raster.tile_revisions();
+    let mut out = 0;
+    for row in down {
+        for column in across.clone() {
+            if let Some(revision) = revisions.get(row as usize * stride + column as usize) {
+                out = mix(out, *revision);
+            }
+        }
+    }
+    out
+}
+
 /// Where a layer can show anything, and a number for what it shows there.
 enum Shows {
     Nothing,
     /// Anywhere: paper, a fill, a layer with a border or seen through a
     /// camera, one whose tiles are not known.
     Everywhere(u64),
-    /// In the tiles it has pixels in.
-    Tiles(u64, Arc<Occupancy>),
-    /// A folder composited on its own: a number a tile (0 where no member
-    /// shows).
+    /// A number a tile (0 where it shows nothing): a layer whose writes
+    /// are told apart by place, or a folder composited on its own.
     Each(Vec<u64>),
 }
 
 impl Shows {
-    fn of(arena: &Arena, layer: &Layer<'_>, count: usize) -> Self {
+    fn of(arena: &Arena, layer: &Layer<'_>, count: usize, columns: usize) -> Self {
         if !layer.style.visible {
             return Self::Nothing;
         }
-        let key = own_key(arena, layer);
-        match &layer.source {
-            Source::Group(members) => Self::Each(
-                stack_hashes(arena, members, count)
-                    .into_iter()
-                    .map(|inner| if inner == 0 { 0 } else { mix(key, inner) })
-                    .collect(),
-            ),
-            // As `Layer::empty_at` tells an empty tile.
-            Source::Raster { .. }
-                if layer.live.is_none() && layer.warp.is_none() && layer.effects.is_plain() =>
-            {
-                match &layer.occupancy {
-                    Some(tiles) => Self::Tiles(key, tiles.clone()),
-                    None => Self::Everywhere(key),
+        // A write shows only where it was made unless the layer is moved
+        // by a camera, looks at neighboring pixels or has a stroke on it.
+        // A material's image lands wherever it is placed.
+        let local = layer.warp.is_none()
+            && layer.live.is_none()
+            && !layer.effects.needs_area()
+            && matches!(layer.source, Source::Raster { .. } | Source::Group(_));
+        let key = own_key(arena, layer, !local);
+        let stamped = |index: usize| {
+            let mut out = key;
+            if local {
+                if let Some(mask) = layer.mask {
+                    out = mix(out, pixels_under(mask, layer.mask_offset, index, columns));
+                }
+                if let Source::Raster { raster, offset } = &layer.source {
+                    out = mix(out, pixels_under(raster, *offset, index, columns));
                 }
             }
+            out
+        };
+        match &layer.source {
+            Source::Group(members) => Self::Each(
+                stack_hashes(arena, members, count, columns)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, inner)| {
+                        if inner == 0 {
+                            0
+                        } else {
+                            mix(stamped(index), inner)
+                        }
+                    })
+                    .collect(),
+            ),
+            Source::Raster { .. } if local => Self::Each(
+                (0..count)
+                    .map(|index| {
+                        // As `Layer::empty_at` tells an empty tile.
+                        let empty = layer.effects.is_plain()
+                            && layer
+                                .occupancy
+                                .as_ref()
+                                .is_some_and(|tiles| !tiles.has_tile(index));
+                        if empty { 0 } else { stamped(index) }
+                    })
+                    .collect(),
+            ),
             _ => Self::Everywhere(key),
         }
     }
@@ -128,13 +192,6 @@ impl Shows {
         match self {
             Self::Nothing => 0,
             Self::Everywhere(key) => *key,
-            Self::Tiles(key, tiles) => {
-                if tiles.has_tile(index) {
-                    *key
-                } else {
-                    0
-                }
-            }
             Self::Each(keys) => keys.get(index).copied().unwrap_or(0),
         }
     }
@@ -144,11 +201,6 @@ impl Shows {
         match self {
             Self::Nothing => {}
             Self::Everywhere(key) => (0..count).for_each(|index| add(index, *key)),
-            Self::Tiles(key, tiles) => tiles.each_tile(|index| {
-                if index < count {
-                    add(index, *key);
-                }
-            }),
             Self::Each(keys) => {
                 for (index, key) in keys.iter().enumerate().take(count) {
                     if *key != 0 {
@@ -165,7 +217,7 @@ impl Shows {
 /// first, each with what it shows (and, for a clipped layer, what it is
 /// clipped to). Two stacks with the same number for a tile composite to
 /// the same pixels in it; 0 is a tile nothing shows in.
-fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize) -> Vec<u64> {
+fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize, columns: usize) -> Vec<u64> {
     let mut out = vec![0_u64; count];
     // What the next clipped layers clip to; none at the very bottom,
     // where they show as they are.
@@ -173,14 +225,14 @@ fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize) -> Vec<u64> {
     for layer in layers {
         if matches!(layer.source, Source::Correction(_)) {
             if layer.style.visible {
-                let key = own_key(arena, layer);
+                let key = own_key(arena, layer, true);
                 for slot in &mut out {
                     *slot = mix(*slot, key);
                 }
             }
             continue;
         }
-        let shows = Shows::of(arena, layer, count);
+        let shows = Shows::of(arena, layer, count, columns);
         if layer.style.clip {
             match &base {
                 Some(base) => shows.each(count, |index, key| {
@@ -205,7 +257,7 @@ fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize) -> Vec<u64> {
 /// 64 pixel tile in rows from the top left.
 pub(super) fn tile_hashes(arena: &Arena, layers: &[Layer<'_>], size: [u32; 2]) -> Vec<u64> {
     let count = (size[0].div_ceil(TILE) * size[1].div_ceil(TILE)) as usize;
-    stack_hashes(arena, layers, count)
+    stack_hashes(arena, layers, count, size[0].div_ceil(TILE) as usize)
 }
 
 /// A kept tile: when it was last used, and its pixels.
@@ -635,7 +687,7 @@ impl Compositor {
                 .looks
                 .as_ref()
                 .is_none_or(|looks| looks.signature != self.seen);
-            if stale && self.live.is_none() && self.pending.is_empty() && size != [0, 0] {
+            if stale && self.live.is_none() && size != [0, 0] {
                 self.calm = self.calm.saturating_add(1);
                 if self.calm >= 2 {
                     let mut layers = gather_view(
@@ -709,18 +761,11 @@ impl Compositor {
                         self.waiting.insert(tile as u32);
                     }
                 }
-                let columns = self.columns().max(1);
-                let coarse = std::mem::take(&mut self.pending);
-                self.waiting
-                    .extend(coarse.into_iter().map(|(tx, ty)| ty * columns + tx));
-                self.pending_layer = None;
                 self.waiting.append(&mut self.rough);
             }
             None => {
                 self.waiting = (0..hashes.len() as u32).collect();
                 self.rough.clear();
-                self.pending.clear();
-                self.pending_layer = None;
             }
         }
         self.looks = Some(super::Looks {

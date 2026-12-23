@@ -187,7 +187,7 @@ pub(crate) fn page(title: &str) -> SettingsPage {
             ),
             group(
                 tr!("settings-group-advanced"),
-                params(&[crate::dialogs::PEN_PRESSURE]),
+                params(&[crate::dialogs::PEN_PRESSURE, crate::canvas::BLUR_FPS_KEY]),
             )
             .advanced(),
         ],

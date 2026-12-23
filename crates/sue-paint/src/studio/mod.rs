@@ -266,11 +266,6 @@ pub(crate) enum Gesture {
     },
     /// The Object tool moving a panel or effect lines.
     Comic(Box<crate::comic::ComicEdit>),
-    /// A balloon drawn by hand (the Balloon pen).
-    Outline {
-        sub: Box<crate::tools::SubTool>,
-        points: Vec<[f32; 2]>,
-    },
     /// The Light table tool moving, scaling or turning the light table's
     /// layers: each one's place as the drag began (and the value it was
     /// kept as, for an exact undo), where the drag began
@@ -773,7 +768,6 @@ pub struct SuePaint {
     pub(crate) kept_styles: Vec<(&'static str, Vec<String>)>,
     /// A Figure line under way between clicks: a Curve to bend, a
     /// Bezier Curve's handles (see `canvas/shape.rs`).
-    pub(crate) figure_draft: crate::canvas::FigureDraft,
     /// What the modifier keys, the wheel and the right and middle
     /// buttons do on the canvas, read from its file on first use.
     pub(crate) modifier_keys: Option<crate::modifier_keys::ModifierKeys>,
@@ -1018,7 +1012,6 @@ impl Default for SuePaint {
             strip_as_tab: false,
             current_workspace: None,
             kept_styles: Vec::new(),
-            figure_draft: crate::canvas::FigureDraft::default(),
             modifier_keys: None,
             held_tool: None,
             move_lift: false,

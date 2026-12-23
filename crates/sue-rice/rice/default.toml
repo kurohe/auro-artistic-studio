@@ -272,6 +272,11 @@ value = 15
 range = [1, 90]
 doc = "How far Rotate Left and Rotate Right turn the view (degrees; Preferences, Canvas)"
 
+[sue_paint.blur_chunk_fps]
+value = 60
+range = [15, 144]
+doc = "The frame rate the canvas tries to hold: higher blurs chunks sooner, lower keeps them sharp (FPS)"
+
 [sue_paint.layout_style]
 value = "sue_paint"
 choices = ["sue_paint"]

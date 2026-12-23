@@ -14,7 +14,7 @@
 pub mod brush_rows;
 pub mod layout;
 
-use crate::brush::{AntiAlias, Tip};
+use crate::brush::Tip;
 use crate::fill::{Exclude, Refer, Target};
 use crate::gradient::{Edge, Shape};
 use crate::gradient_map::{GradientMap, StopColor};
@@ -44,21 +44,9 @@ pub const BEZIER_CURVE: u8 = 11;
 /// [`SubTool::corners`] corners dragged out.
 pub const POLYGON: u8 = 12;
 
-/// The Balloon tool's sub tools, by mode (0 is the ellipse balloon, 1 the
-/// tail).
-pub const ROUNDED_BALLOON: u8 = 2;
-pub const CLOUD_BALLOON: u8 = 3;
-pub const FLASH_BALLOON: u8 = 4;
-pub const BALLOON_PEN: u8 = 5;
-pub const THOUGHT_TAIL: u8 = 6;
-pub const ELLIPSE_BALLOON: u8 = 0;
-pub const CURVE_BALLOON: u8 = 7;
-pub const POLYLINE_BALLOON: u8 = 8;
 /// The Frame Border tool's polyline frame (0 is the rectangle, 1 the
 /// division).
 pub const POLYLINE_FRAME: u8 = 2;
-/// The Frame Border tool's frame pen: a frame drawn round freehand.
-pub const FRAME_PEN: u8 = 3;
 /// The Operation tool's Light table and Edit timeline sub tools, by
 /// mode (0 is Object, 1 Select layer).
 pub const OPERATION_LIGHT_TABLE: u8 = 2;
@@ -361,7 +349,7 @@ impl Tool {
             // The brushes: one plain sub tool per tool for now.
             Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush => brushes(self),
             // Clip Studio Paint Ver. 4's order (A25V-22); its Lasso fill
-            // is the Figure tool's, placed here by the layout.
+            // is placed by the layout.
             Self::Fill => vec![
                 {
                     // Draft layers left out, as Clip Studio Paint's Refer
@@ -380,38 +368,16 @@ impl Tool {
                 plain("Paint unpainted area", PAINT_UNPAINTED),
             ],
             Self::Gradient => gradients(),
-            Self::Figure => {
-                let line = tip(6.0, |t| {
-                    t.size_by.pressure = false;
-                });
-                vec![
-                    SubTool::new(self, "Straight Line", 0, line),
-                    SubTool::new(self, "Rectangle", 1, line),
-                    SubTool::new(self, "Ellipse", 2, line),
-                    SubTool::new(self, "Filled Rectangle", 3, line),
-                    SubTool::new(self, "Filled Ellipse", 4, line),
-                    // Clip Studio Paint's Saturated line and Speed line,
-                    // each on a layer of its own.
-                    SubTool::new(self, "Saturated Line", SATURATED_LINES, line),
-                    SubTool {
-                        effect: crate::manga::EffectStyle::speed(),
-                        ..SubTool::new(self, "Speed Line", SPEED_LINES, line)
-                    },
-                    // Draw round an area and it fills.
-                    SubTool::new(self, "Lasso fill", LASSO_FILL, line),
-                    // A click at each corner; a double-click (or Enter)
-                    // ends it, a click on the first closes it.
-                    SubTool::new(self, "Polyline", POLYLINE, line),
-                    // Drag the ends, move to bend, click.
-                    SubTool::new(self, "Curve", CURVE, line),
-                    SubTool::new(self, "Continuous Curve", CONTINUOUS_CURVE, line),
-                    SubTool::new(self, "Bezier Curve", BEZIER_CURVE, line),
-                    SubTool::new(self, "Polygon", POLYGON, line),
-                ]
-                .into_iter()
-                .chain(effect_line_tools())
-                .collect()
-            }
+            // Only Lasso fill: draw round an area and it fills.
+            Self::Figure => vec![SubTool::new(
+                self,
+                "Lasso fill",
+                LASSO_FILL,
+                tip(2.0, |t| {
+                    t.hardness = 1.0;
+                    t.size_by.pressure = true;
+                }),
+            )],
             // Clip Studio Paint's order: rectangle, polyline, then cut.
             Self::Frame => {
                 // The border is drawn 6 pixels wide, as frames always were;
@@ -423,35 +389,18 @@ impl Tool {
                 vec![
                     border("Rectangle Frame", 0),
                     border("Polyline frame", POLYLINE_FRAME),
-                    border("Frame pen", FRAME_PEN),
                     border("Frame Border Division", 1),
                 ]
             }
-            Self::Balloon => {
-                let outline = tip(3.0, |t| {
-                    t.size_by.pressure = false;
-                });
-                // Clip Studio Paint's Balloon sub tools.
-                vec![
-                    SubTool::new(self, "Ellipse Balloon", 0, outline),
-                    SubTool::new(self, "Rounded Rectangle Balloon", ROUNDED_BALLOON, outline),
-                    SubTool::new(self, "Cloud Balloon", CLOUD_BALLOON, outline),
-                    SubTool::new(self, "Flash Balloon", FLASH_BALLOON, outline),
-                    SubTool::new(self, "Curve Balloon", CURVE_BALLOON, outline),
-                    SubTool::new(self, "Polyline Balloon", POLYLINE_BALLOON, outline),
-                    SubTool::new(self, "Balloon Pen", BALLOON_PEN, outline),
-                    SubTool::new(self, "Balloon Tail", 1, outline),
-                    SubTool::new(self, "Thought Balloon Tail", THOUGHT_TAIL, outline),
-                ]
-            }
+            // A stub: the button stays, and pressing does nothing.
+            Self::Balloon => vec![plain("Balloon", 0)],
             // Clip Studio Paint's Create ruler group, in its order.
             Self::Ruler => vec![
                 plain("Curve Ruler", 6),
                 plain("Ruler Pen", 8),
                 plain("Omni Ruler", 9),
             ],
-            // Clip Studio Paint's Text: 48 pixel words, across; and words
-            // along a curve drawn first.
+            // Clip Studio Paint's Text: 48 pixel words, across.
             Self::Text => {
                 let words = Tip {
                     size: 48.0,
@@ -459,7 +408,6 @@ impl Tool {
                 };
                 vec![
                     SubTool::new(self, "Text", 0, words),
-                    SubTool::new(self, "Text on Curve", 1, words),
                 ]
             }
             Self::Blend => {
@@ -479,7 +427,8 @@ impl Tool {
                         "Liquify",
                         crate::blend::LiquifyMode::Push.mode(),
                         Tip {
-                            hardness: 0.5,
+                            blur: 50.0,
+                            blur_knobs: [0.5, 0.75, 1.0],
                             ..soft
                         },
                     ),
@@ -562,112 +511,6 @@ impl Tool {
     }
 }
 
-/// The Figure tool's other effect line sub tools, Sue's own settings for
-/// the kinds of saturated and speed lines a comic uses: each keeps its
-/// own [`crate::manga::EffectStyle`] and lands on a layer of its own.
-fn effect_line_tools() -> Vec<SubTool> {
-    use crate::manga::EffectStyle;
-    let made = |name: &str, mode: u8, size: f32, effect: EffectStyle| {
-        let mut tip = Tip {
-            size,
-            ..Tip::default()
-        };
-        tip.size_by.pressure = false;
-        SubTool {
-            effect,
-            ..SubTool::new(Tool::Figure, name, mode, tip)
-        }
-    };
-    let saturated = EffectStyle::default();
-    let speed = EffectStyle::speed();
-    vec![
-        // Fewer lines, far apart, their lengths all different.
-        made(
-            "Scattered saturated line",
-            SATURATED_LINES,
-            5.0,
-            EffectStyle {
-                count: 60,
-                length: 0.7,
-                jitter: 0.7,
-                spread: 0.6,
-                ..saturated
-            },
-        ),
-        // Many fine lines close together.
-        made(
-            "Dense saturated line",
-            SATURATED_LINES,
-            3.0,
-            EffectStyle {
-                count: 360,
-                spread: 0.2,
-                ..saturated
-            },
-        ),
-        // Thick lines in bunches, bowed a little.
-        made(
-            "Dark saturated line",
-            SATURATED_LINES,
-            14.0,
-            EffectStyle {
-                count: 160,
-                curve: 0.04,
-                group: 4,
-                spread: 0.25,
-                ..saturated
-            },
-        ),
-        // Short thick spikes round the rim, as a shout or a blast.
-        made(
-            "Burst",
-            SATURATED_LINES,
-            12.0,
-            EffectStyle {
-                count: 48,
-                length: 0.18,
-                jitter: 0.6,
-                spread: 0.15,
-                ..saturated
-            },
-        ),
-        made(
-            "Scattered speed line",
-            SPEED_LINES,
-            4.0,
-            EffectStyle {
-                count: 40,
-                length: 0.45,
-                jitter: 0.9,
-                ..speed
-            },
-        ),
-        made(
-            "Dark speed line",
-            SPEED_LINES,
-            10.0,
-            EffectStyle {
-                count: 160,
-                length: 0.8,
-                jitter: 0.3,
-                group: 5,
-                ..speed
-            },
-        ),
-        // Fine short streaks all over.
-        made(
-            "Rain",
-            SPEED_LINES,
-            1.5,
-            EffectStyle {
-                count: 400,
-                length: 0.08,
-                jitter: 0.5,
-                ..speed
-            },
-        ),
-    ]
-}
 
 /// The built-in brushes of `tool` as its sub tools: each preset's name,
 /// tip, stabilization and correction, in the preset list's order. A
@@ -837,8 +680,6 @@ pub struct SubTool {
     /// Fill and Auto Select take only pixels joined to the one clicked
     /// (Apply to connected pixels only); off, every like pixel.
     pub connected_only: bool,
-    /// How Fill and Auto Select soften the edge of their area.
-    pub area_aa: AntiAlias,
     /// The shape a selection or figure drag keeps (Aspect).
     pub aspect: Aspect,
     /// The Rotate sub tool turns in steps of this many degrees (Snap
@@ -1068,7 +909,6 @@ impl SubTool {
             refer: Refer::All,
             exclude: Exclude::default(),
             connected_only: true,
-            area_aa: AntiAlias::None,
             aspect: Aspect::Free,
             angle_step: 0.0,
             editing_area_only: false,
@@ -1178,7 +1018,7 @@ impl SubTool {
             gap: self.gap,
             spread: self.spread,
             connected_only: self.connected_only,
-            antialias: self.area_aa,
+            blur: self.tip.blur,
         }
     }
 
@@ -2222,11 +2062,7 @@ mod tests {
         let figure = slot_named(&toolbox, "Figure");
         assert_eq!(
             groups(&toolbox, figure),
-            [
-                ("Direct draw".to_owned(), 10),
-                ("Saturated Line".to_owned(), 5),
-                ("Speed Line".to_owned(), 4)
-            ]
+            [("Figure".to_owned(), 1)]
         );
         // Fill in Ver. 4's order, Lasso fill among them (A25V-22).
         let fill: Vec<&str> = toolbox
@@ -2240,29 +2076,8 @@ mod tests {
                 "Refer Other Layers",
                 "Refer Only Editing Layer",
                 "Close and fill",
-                "Lasso fill",
                 "Paint unpainted area"
             ]
-        );
-        assert!(
-            !toolbox
-                .subs(Tool::Figure)
-                .iter()
-                .any(|sub| sub.name == "Lasso fill"),
-            "Lasso fill is not under Figure (A25V-14)"
-        );
-        // Direct draw ends with Clip Studio Paint's two other curves and
-        // its Polygon (A25V-14, FGV-35).
-        let direct: Vec<&str> = toolbox
-            .subs(Tool::Figure)
-            .iter()
-            .map(|sub| sub.name.as_str())
-            .take(10)
-            .collect();
-        assert_eq!(
-            direct[7..],
-            ["Continuous Curve", "Bezier Curve", "Polygon"],
-            "{direct:?}"
         );
         // Auto Select's three (CC-2), each looking at its own layers.
         let refers: Vec<Refer> = toolbox
@@ -2373,15 +2188,6 @@ mod tests {
             [("Pen".to_owned(), 7), ("Marker".to_owned(), 5)]
         );
         assert_eq!(toolbox.current().name, "Felt pen 2");
-        // Deleting a group's every member drops the group.
-        let mut one = Toolbox::default();
-        let figure = slot_named(&one, "Figure");
-        one.pick(Tool::Figure);
-        let speed = one.slots()[figure].group_range(2);
-        for _ in speed.clone() {
-            assert!(one.delete_sub(Tool::Figure, speed.start));
-        }
-        assert_eq!(one.slots()[figure].groups().len(), 2);
         // An Item Bank sub tool lands at the end of the group shown (the
         // Pen's own while its first sub tool is picked).
         let mut bank = Toolbox::default();

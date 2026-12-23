@@ -13,6 +13,7 @@
 //! lock button.
 
 use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2};
+use sue_draw::BlendChoice;
 use sue_core::txn::SetProperty;
 use sue_core::{EntityId, Value};
 use sue_model::BlendMode;
@@ -469,17 +470,17 @@ impl SuePaint {
     ) {
         let arena = &cx.world.arena;
         let folder = current.is_some_and(|info| doc::is_folder(arena, info.id));
-        let modes: &[BlendMode] = if folder {
-            &BlendMode::FOLDER
-        } else {
-            &BlendMode::ALL
-        };
-        let names: Vec<String> = modes
+        let mut choice = BlendChoice::for_layer(
+            folder,
+            &BlendMode::ALL,
+            &BlendMode::FOLDER,
+            current.map(|info| info.style.blend),
+        );
+        let names: Vec<String> = choice
+            .modes
             .iter()
             .map(|mode| sue_lang::translate("model", mode.label()))
             .collect();
-        let blend = current.map_or(BlendMode::Normal, |info| info.style.blend);
-        let mut chosen = modes.iter().position(|mode| *mode == blend).unwrap_or(0);
         let can_blend = current.is_some_and(|info| info.kind != LayerKind::Paper);
         let gap = theme.space(Space::S2);
         let field = theme.space(Space::S9) + theme.space(Space::S6);
@@ -493,7 +494,7 @@ impl SuePaint {
         let mut opacity = current.map_or(100.0, |info| f64::from(info.style.opacity) * 100.0);
         let (changed, wedge, typed) = Density::Compact.scope(ui, |ui| {
             let label = tr!("blending-mode");
-            let changed = sue_wm::ui::dropdown("sue-paint-blend", &mut chosen, &names)
+            let changed = sue_wm::ui::dropdown("sue-paint-blend", &mut choice.chosen, &names)
                 .label(&label)
                 .enabled(can_blend)
                 .show_at(ui, blend_rect, theme)
@@ -517,7 +518,7 @@ impl SuePaint {
         };
         // The wheel over the list steps it, and each step shows on the
         // canvas at once (the dropdown changes as it is stepped).
-        if changed && let Some(mode) = modes.get(chosen) {
+        if changed && let Some(mode) = choice.picked() {
             Self::apply(cx, doc::set(info.id, picture::BLEND, mode.name()));
         }
         let response = if typed.changed() || typed.lost_focus() {

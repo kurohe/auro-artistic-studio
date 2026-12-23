@@ -46,7 +46,6 @@ mod paint_dialogs;
 mod paint_edit;
 mod paint_export;
 mod paint_extras;
-mod paint_figure;
 mod paint_files;
 mod paint_fill;
 mod paint_filter;

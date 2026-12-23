@@ -446,33 +446,15 @@ fn cc5_fgv23_each_blender_works_the_paint_its_own_way() {
     }
 }
 
-/// CC-4 (07:20): Liquify, a group of its own beside Blend, has a
-/// Hardness in Tool Property (50 % to begin with), and a harder dab
-/// moves more of the picture whole.
+/// CC-4 (07:20): Liquify, a group of its own beside Blend, has Blur
+/// edge in Tool Property.
 #[test]
-fn cc4_liquify_has_a_hardness() {
+fn cc4_liquify_has_blur_edge() {
     let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let mut driver = open_fresh("liquify-hardness");
+    let mut driver = open_fresh("liquify-blur-edge");
     pick(&mut driver, "blend", "Liquify");
     driver.settle(4);
-    assert!(shows(&driver, "Hardness"), "{:?}", driver.texts);
-    // The value on the Hardness row itself, not any 50 on the screen.
-    let row = driver
-        .texts
-        .iter()
-        .find(|(text, _)| text == "Hardness")
-        .map(|(_, rect)| *rect)
-        .expect("the Hardness row");
-    assert!(
-        driver
-            .texts
-            .iter()
-            .any(|(text, rect)| text.starts_with("50")
-                && rect.left() > row.left()
-                && (rect.center().y - row.center().y).abs() < row.height()),
-        "Hardness 50 %: {:?}",
-        driver.texts
-    );
+    assert!(shows(&driver, "Blur edge"), "{:?}", driver.texts);
 }
 
 // ----- 00:27:43: Airbrush, Tone scraping -------------------------------------

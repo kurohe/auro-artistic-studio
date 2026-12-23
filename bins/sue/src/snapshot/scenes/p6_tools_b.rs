@@ -57,7 +57,7 @@ fn drag(tour: &mut Tour<'_>, from: egui::Pos2, to: egui::Pos2) {
 
 /// The sub tools whose Tool Property each picture shows: the tool's
 /// command, the sub tool's command and the picture's name.
-const ROWS: [(&str, &str, &str); 10] = [
+const ROWS: [(&str, &str, &str); 9] = [
     (
         "tool.pick.figure",
         "subtool.figure.Rectangle",
@@ -92,11 +92,6 @@ const ROWS: [(&str, &str, &str); 10] = [
         "tool.pick.text",
         "subtool.text.Text",
         "36p7-sue-paint-text-style-rows",
-    ),
-    (
-        "tool.pick.balloon",
-        "subtool.balloon.Ellipse_Balloon",
-        "36p8-sue-paint-balloon-rows",
     ),
     (
         "tool.correct_line",
@@ -148,7 +143,6 @@ pub(super) fn tool_rows(tour: &mut Tour<'_>) -> Result<(), String> {
         ("tool.pick.figure", "subtool.figure.Straight_Line"),
         ("tool.pick.frame", "subtool.frame_border.Rectangle_Frame"),
         ("tool.pick.ruler", "subtool.ruler.Linear_Ruler"),
-        ("tool.pick.balloon", "subtool.balloon.Ellipse_Balloon"),
         ("tool.correct_line", "subtool.correct_line.Control_point"),
     ] {
         tour.paint_command(tool);

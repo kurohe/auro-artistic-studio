@@ -257,11 +257,10 @@ fn sue_paint_makes_manga_frames_balloons_and_focus_lines() {
         );
     }
     assert_eq!(panels(&runtime), 5, "undone");
-    // The Frame Border tool's division cuts the middle panel in two (past
-    // the Frame pen, after the Polyline frame).
+    // The Frame Border tool's division cuts the middle panel in two (after
+    // the Polyline frame).
     step(&mut runtime, vec![key(egui::Key::U, plain)]);
     step(&mut runtime, vec![key(egui::Key::U, plain)]);
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
     step(&mut runtime, vec![key(egui::Key::Period, plain)]);
     let depth = runtime.engine.history.depth();
     drag(
@@ -277,112 +276,6 @@ fn sue_paint_makes_manga_frames_balloons_and_focus_lines() {
         vec![key(egui::Key::Z, egui::Modifiers::COMMAND)],
     );
     assert_eq!(panels(&runtime), 5, "undone");
-
-    // A balloon and its tail on a balloon layer.
-    step(&mut runtime, vec![key(egui::Key::T, plain)]);
-    step(&mut runtime, vec![key(egui::Key::T, plain)]);
-    drag(
-        &mut step,
-        &mut runtime,
-        middle - vec2(40.0, 30.0),
-        middle + vec2(40.0, 30.0),
-    );
-    let balloon = layer_of(&runtime, sue_paint::manga::BALLOON).expect("a balloon layer");
-    let shapes = |runtime: &Runtime| {
-        sue_paint::manga::decode_shapes(&text_of(runtime, balloon, sue_paint::manga::SHAPES)).len()
-    };
-    assert_eq!(shapes(&runtime), 1);
-    let kinds = |runtime: &Runtime| {
-        sue_paint::manga::decode_shapes(&text_of(runtime, balloon, sue_paint::manga::SHAPES))
-    };
-    // Clip Studio Paint's Balloon sub tools in turn: rounded, cloud and
-    // flash balloons, then a tail and a thought balloon's bubbles.
-    let mut at = middle + vec2(-260.0, -200.0);
-    for _ in 0..3 {
-        step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-        drag(&mut step, &mut runtime, at, at + vec2(80.0, 50.0));
-        at += vec2(110.0, 0.0);
-    }
-    let made = kinds(&runtime);
-    assert!(matches!(
-        made.as_slice(),
-        [
-            sue_paint::manga::Shape::Ellipse(_),
-            sue_paint::manga::Shape::Rounded(_),
-            sue_paint::manga::Shape::Cloud(_),
-            sue_paint::manga::Shape::Flash(_),
-        ]
-    ));
-    // The curve balloon: corners clicked out, a smooth outline through
-    // them; the polyline balloon: straight between them, closed by
-    // clicking the first corner again.
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-    let curve = middle + vec2(-150.0, 60.0);
-    for corner in [
-        vec2(0.0, 0.0),
-        vec2(80.0, -10.0),
-        vec2(90.0, 50.0),
-        vec2(-10.0, 60.0),
-    ] {
-        click(&mut step, &mut runtime, curve + corner);
-    }
-    step(&mut runtime, vec![key(egui::Key::Enter, plain)]);
-    step(&mut runtime, Vec::new());
-    assert!(matches!(
-        kinds(&runtime).last(),
-        Some(sue_paint::manga::Shape::Drawn(points)) if points.len() == 40
-    ));
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-    let poly = middle + vec2(0.0, 100.0);
-    for corner in [
-        vec2(0.0, 0.0),
-        vec2(90.0, 0.0),
-        vec2(45.0, 70.0),
-        vec2(0.0, 0.0),
-    ] {
-        click(&mut step, &mut runtime, poly + corner);
-    }
-    assert!(matches!(
-        kinds(&runtime).last(),
-        Some(sue_paint::manga::Shape::Drawn(points)) if points.len() == 3
-    ));
-    // The Balloon pen: a balloon in the outline drawn round.
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-    let round = middle + vec2(200.0, 150.0);
-    step(
-        &mut runtime,
-        vec![
-            egui::Event::PointerMoved(round + vec2(60.0, 0.0)),
-            press(round + vec2(60.0, 0.0), true),
-        ],
-    );
-    for part in 1..=24 {
-        let angle = part as f32 / 24.0 * std::f32::consts::TAU;
-        step(
-            &mut runtime,
-            vec![egui::Event::PointerMoved(
-                round + vec2(angle.cos() * 60.0, angle.sin() * 40.0),
-            )],
-        );
-    }
-    step(&mut runtime, vec![press(round + vec2(60.0, 0.0), false)]);
-    assert!(matches!(
-        kinds(&runtime).last(),
-        Some(sue_paint::manga::Shape::Drawn(points)) if points.len() > 10
-    ));
-    // The tail.
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-    drag(&mut step, &mut runtime, middle, middle + vec2(70.0, 60.0));
-    assert_eq!(shapes(&runtime), 8, "a tail");
-    assert!(matches!(
-        kinds(&runtime).last(),
-        Some(sue_paint::manga::Shape::Tail(_))
-    ));
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-    let depth = runtime.engine.history.depth();
-    drag(&mut step, &mut runtime, middle, middle + vec2(-90.0, 90.0));
-    assert_eq!(shapes(&runtime), 11, "three bubbles");
-    assert_eq!(runtime.engine.history.depth(), depth + 1, "one undo step");
 
     // The Figure tool's Saturated line, the first of its own group after
     // the ten of Direct draw: a layer of lines of its own.
@@ -597,41 +490,6 @@ fn sue_paint_types_text_on_the_canvas_as_one_step() {
     );
     step(&mut runtime, Vec::new());
     assert!(texts(&runtime).is_empty());
-    // Text on Curve: a curve drawn, then typed along it.
-    step(&mut runtime, vec![key(egui::Key::Period, plain)]);
-    let from = middle + vec2(-120.0, 80.0);
-    step(
-        &mut runtime,
-        vec![egui::Event::PointerMoved(from), button(from, true)],
-    );
-    for part in 1..=20 {
-        let x = part as f32 * 12.0;
-        step(
-            &mut runtime,
-            vec![egui::Event::PointerMoved(
-                from + vec2(x, -(x / 240.0 * std::f32::consts::PI).sin() * 60.0),
-            )],
-        );
-    }
-    step(&mut runtime, vec![button(from + vec2(240.0, 0.0), false)]);
-    step(&mut runtime, Vec::new());
-    step(&mut runtime, vec![egui::Event::Text("Curve".to_owned())]);
-    step(&mut runtime, vec![key(egui::Key::Escape, plain)]);
-    step(&mut runtime, Vec::new());
-    assert_eq!(texts(&runtime), vec!["Curve".to_owned()]);
-    let arena = &runtime.engine.world.arena;
-    let points = sue_paint::doc::layers(arena, picture)
-        .into_iter()
-        .filter_map(|info| arena.get_by_id(info.id).ok())
-        .find_map(|entity| {
-            entity
-                .property("text.path")
-                .and_then(sue_core::Value::as_str)
-                .filter(|path| !path.is_empty())
-                .map(|path| path.split(';').count())
-        })
-        .unwrap_or(0);
-    assert!(points > 10, "the words keep their curve: {points} points");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1189,57 +1047,3 @@ fn rectangle_frames_snap_to_the_page_default_border() {
     assert!(free[0] > inner[0] + 1.0);
 }
 
-/// FGV-40 and FG-35: a balloon layer draws its balloons with the line in
-/// the drawing color and the inside in the other color, kept on the
-/// layer.
-#[test]
-fn balloons_take_the_drawing_and_the_other_color() {
-    let mut driver = PaintDriver::new("balloon-colors");
-    // Drawing with the sub color (X): the balloon is lined in white and
-    // black inside.
-    driver.command("color.swap");
-    driver.settle(2);
-    driver.step(vec![key(egui::Key::T, egui::Modifiers::NONE)]);
-    driver.step(vec![key(egui::Key::T, egui::Modifiers::NONE)]);
-    driver.settle(2);
-    let middle = paint_middle(&driver.runtime);
-    driver.drag(
-        middle - vec2(60.0, 40.0),
-        middle + vec2(60.0, 40.0),
-        egui::PointerButton::Primary,
-    );
-    let arena = &driver.runtime.engine.world.arena;
-    let picture = shown_page(&driver).unwrap();
-    let balloon = sue_paint::doc::layers(arena, picture)
-        .into_iter()
-        .find_map(|info| {
-            let entity = arena.get_by_id(info.id).ok()?;
-            (entity.class() == sue_paint::manga::BALLOON).then_some(entity)
-        })
-        .expect("a balloon layer");
-    let text = |key| {
-        balloon
-            .property(key)
-            .and_then(sue_core::Value::as_str)
-            .map(str::to_owned)
-    };
-    assert_eq!(text("balloon.line_color").as_deref(), Some("#ffffff"));
-    assert_eq!(text("balloon.fill_color").as_deref(), Some("#000000"));
-    let raster = balloon
-        .component(sue_core::ComponentKind::RasterTile2D)
-        .and_then(|component| component.as_raster())
-        .unwrap();
-    let pixels = raster.bytes().unwrap();
-    let painted: Vec<&[u8; 4]> = pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|p| p[3] == 255)
-        .collect();
-    assert!(!painted.is_empty());
-    assert!(painted.iter().any(|p| p[..3] == [0, 0, 0]), "black inside");
-    assert!(
-        painted.iter().any(|p| p[..3] == [255, 255, 255]),
-        "white line"
-    );
-}

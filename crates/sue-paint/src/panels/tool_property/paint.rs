@@ -8,44 +8,23 @@ use egui::Ui;
 use super::brush::{color_jitter, dynamic_row, starting_and_ending};
 use super::option_rows;
 use super::{Category, Rows};
-use crate::brush::{AntiAlias, Tip};
+use crate::brush::Tip;
 use crate::brush_rows::BrushWork;
 use crate::tools::{SubTool, Tool};
 
-/// A painting tool's settings: its size, opacity, hardness and
-/// anti-aliasing, its smoothing, then its tip.
+/// A painting tool's settings: its size, opacity and edge blur, its
+/// smoothing, then its tip.
 /// Returns a command a row asks for (Register of the brush shapes).
 pub(super) fn paint_properties(
     ui: &mut Ui,
     rows: &mut Rows<'_>,
-    tool: Tool,
+    _tool: Tool,
     sub: &mut SubTool,
     _work: &mut BrushWork,
 ) -> Option<&'static str> {
     option_rows::draw(ui, rows, sue_draw::BrushOption::Size, sub);
     option_rows::draw(ui, rows, sue_draw::BrushOption::Opacity, sub);
-    if tool == Tool::Figure && sub.mode == crate::tools::LASSO_FILL {
-        // How the fill mixes with what is under it.
-        super::blend_mode_row(ui, rows, "lasso-fill-blend", &mut sub.blend);
-    }
-    option_rows::draw(ui, rows, sue_draw::BrushOption::Hardness, sub);
-
-    let tip = &mut sub.tip;
-    let levels: Vec<String> = AntiAlias::ALL.iter().map(|level| level.label()).collect();
-    let mut level = AntiAlias::ALL
-        .iter()
-        .position(|found| *found == tip.aa)
-        .unwrap_or(0);
-    if rows.choice(
-        ui,
-        "anti-aliasing",
-        Category::AntiAliasing,
-        &tr!("anti-aliasing"),
-        &mut level,
-        &levels,
-    ) {
-        tip.aa = AntiAlias::ALL[level];
-    }
+    option_rows::draw(ui, rows, sue_draw::BrushOption::BlurEdge, sub);
     rows.slider_u32(
         ui,
         "stabilization",
@@ -88,9 +67,6 @@ pub(super) fn paint_properties(
         &mut sub.smart_shape,
     );
     tip_properties(ui, rows, &mut sub.tip);
-    if tool == Tool::Figure {
-        rows.hint(ui, &tr!("drag-canvas-draw-shape"));
-    }
     None
 }
 
@@ -103,6 +79,7 @@ pub(super) fn pictor_properties(
 ) {
     let sections = match sub.tool {
         Tool::Eraser => sue_draw::ERASER,
+        Tool::Figure => sue_draw::LASSO,
         Tool::Blend => sue_draw::BLEND,
         _ => sue_draw::PICTOR,
     };
@@ -321,15 +298,7 @@ pub(super) fn blend_properties(ui: &mut Ui, rows: &mut Rows<'_>, sub: &mut SubTo
     // How far out from the middle Liquify works in full before it falls
     // off (crash course CC-4 and CC-5).
     if crate::blend::is_liquify(sub.mode) {
-        rows.percent(
-            ui,
-            "blend-hardness",
-            Category::Ink,
-            &tr!("hardness"),
-            &mut sub.tip.hardness,
-            0.0,
-            100.0,
-        );
+        option_rows::draw(ui, rows, sue_draw::BrushOption::BlurEdge, sub);
     }
     // Liquify's mode, one of its five (`blend::LiquifyMode`).
     if let Some(mode) = crate::blend::LiquifyMode::of_mode(sub.mode) {

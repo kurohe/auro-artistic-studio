@@ -25,6 +25,8 @@ pub(crate) use window::Chrome;
 
 pub(crate) mod draw;
 pub(crate) mod engine;
+mod chunks;
+pub(crate) use chunks::{BLUR_FPS, BLUR_FPS_KEY};
 mod fill;
 mod input;
 pub(crate) mod marks;
@@ -33,7 +35,6 @@ mod pen;
 mod pick;
 pub(crate) mod puppet;
 mod shape;
-pub(crate) use shape::FigureDraft;
 mod status;
 mod tabs;
 mod tools;
@@ -131,24 +132,13 @@ impl SuePaint {
                 )
             });
             // The corners belong to the sub tool that started them.
-            let owner = self.polyline_for.unwrap_or((Tool::Figure, crate::tools::POLYLINE));
+            let owner = self.polyline_for.unwrap_or((Tool::Frame, crate::tools::POLYLINE_FRAME));
             let now = (self.toolbox.tool(), self.toolbox.current().mode);
-            let least = if owner.0 == Tool::Figure { 2 } else { 3 };
-            if enter && self.polyline.len() >= least {
+            if enter && self.polyline.len() >= 3 {
                 self.finish_corners(cx);
             } else if escape || now != owner {
                 self.polyline.clear();
                 self.polyline_for = None;
-            }
-        }
-        if let Some(bend) = &self.figure_draft.bend {
-            // A Curve waiting for its bend: Esc, another sub tool, or
-            // another picture drops it.
-            let escape = ui.input(|input| input.key_pressed(Key::Escape));
-            let now = (self.toolbox.tool(), self.toolbox.current().mode);
-            let elsewhere = self.picture() != Some(bend.picture);
-            if escape || elsewhere || now != (Tool::Figure, crate::tools::CURVE) {
-                self.figure_draft.bend = None;
             }
         }
         if !self.curve_points.is_empty() {

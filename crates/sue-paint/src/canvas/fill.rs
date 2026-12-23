@@ -357,13 +357,7 @@ impl SuePaint {
             return;
         }
         let label = crate::localize(&sub.name);
-        // Lasso fill mixes with what is under it as its Blending mode
-        // says.
-        let blend = if sub.tool == crate::tools::Tool::Figure {
-            sub.blend
-        } else {
-            sue_model::BlendMode::Normal
-        };
+        let blend = sue_model::BlendMode::Normal;
         self.lay_area(target, &mask, size, (sub.tip.opacity, blend), &label, cx);
     }
 }

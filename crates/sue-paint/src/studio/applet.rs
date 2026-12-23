@@ -147,6 +147,12 @@ impl SueApplet for SuePaint {
             )
             .labeled("Rotation step"),
             RiceDeclaration::new(
+                crate::canvas::BLUR_FPS_KEY,
+                int(crate::canvas::BLUR_FPS, 15, 144),
+                "The frame rate the canvas tries to hold: higher blurs chunks sooner, lower keeps them sharp (FPS)",
+            )
+            .labeled("Blur chunks per FPS"),
+            RiceDeclaration::new(
                 crate::layout_style::KEY,
                 RiceParameter::EnumChoice {
                     value: crate::layout_style::SUE_PAINT.to_owned(),

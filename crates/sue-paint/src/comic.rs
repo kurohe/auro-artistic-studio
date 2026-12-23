@@ -11,18 +11,11 @@ use sue_model::picture::{self, LayerKind};
 use sue_wm::AppletContext;
 
 use crate::doc;
-use crate::manga::{self, Panel, Shape};
+use crate::manga::{self, Panel};
 use crate::studio::SuePaint;
 use crate::tools::SubTool;
 
 type Edit = sue_core::txn::Batch<sue_core::Arena>;
-
-/// The Balloon tool's sub tools by mode (the constants live with the
-/// tools in the picture engine).
-pub(crate) use crate::tools::{
-    BALLOON_PEN, CLOUD_BALLOON, CURVE_BALLOON, ELLIPSE_BALLOON, FLASH_BALLOON, ROUNDED_BALLOON,
-    THOUGHT_TAIL,
-};
 
 /// An Object tool drag on a frame border or effect line layer.
 #[derive(Clone, Debug)]
@@ -143,56 +136,9 @@ pub(crate) struct BalloonStyle {
     pub fill: [u8; 3],
 }
 
-impl BalloonStyle {
-    /// Balloon layer `entity`'s colors (black lines on white where it
-    /// names none, as balloons were before they had colors).
-    pub(crate) fn of(entity: &Entity) -> Self {
-        let color = |key: &str, default: [u8; 3]| {
-            entity
-                .property(key)
-                .and_then(Value::as_str)
-                .and_then(parse_hex)
-                .unwrap_or(default)
-        };
-        Self {
-            line: color(BALLOON_LINE_COLOR, [0, 0, 0]),
-            fill: color(BALLOON_FILL_COLOR, [255, 255, 255]),
-        }
-    }
-
-    /// Colors balloons drawn black on white (`manga::render_balloons`):
-    /// each pixel goes from the line color to the fill color as it goes
-    /// from black to white, its coverage kept.
-    pub(crate) fn tint(self, pixels: &mut [u8]) {
-        if self.line == [0, 0, 0] && self.fill == [255, 255, 255] {
-            return;
-        }
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            if pixel[3] == 0 {
-                continue;
-            }
-            let white = f32::from(pixel[0]) / 255.0;
-            for ((value, from), to) in pixel.iter_mut().zip(self.line).zip(self.fill) {
-                let (from, to) = (f32::from(from), f32::from(to));
-                *value = (from + (to - from) * white).round() as u8;
-            }
-        }
-    }
-}
-
 /// `rgb` as `#rrggbb`.
 fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
-}
-
-/// `#rrggbb` read back.
-fn parse_hex(text: &str) -> Option<[u8; 3]> {
-    let digits = text.strip_prefix('#')?;
-    if digits.len() != 6 {
-        return None;
-    }
-    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
-    Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
 /// How strongly a picked panel is tinted with the selection color, 0 to 1:
@@ -705,222 +651,6 @@ impl SuePaint {
         self.add_panel(cx, manga::rectangle(a, b), sub, &tr!("rectangle-frame"));
     }
 
-    /// A Balloon tool drag: a new balloon of the sub tool's shape, or a
-    /// tail (or thought bubbles) from the balloon under `from` to `to`.
-    pub(crate) fn balloon_drag(
-        &mut self,
-        from: Pos2,
-        to: Pos2,
-        sub: &SubTool,
-        cx: &mut AppletContext<'_>,
-    ) {
-        let (a, b) = ([from.x, from.y], [to.x, to.y]);
-        let under = self
-            .balloon_at(&cx.world.arena, a)
-            .map(|(_, balloon)| balloon);
-        let new = match sub.mode {
-            1 | THOUGHT_TAIL => {
-                let Some(balloon) = under else {
-                    cx.fail(tr!("start-tail-inside-balloon"));
-                    return;
-                };
-                if sub.mode == THOUGHT_TAIL {
-                    manga::bubbles(balloon, b)
-                } else {
-                    // A tail about a third as wide as the balloon it leaves.
-                    let [x0, y0, x1, y1] = balloon;
-                    vec![manga::tail(a, b, ((x1 - x0).min(y1 - y0) * 0.35).max(8.0))]
-                }
-            }
-            _ => {
-                if (b[0] - a[0]).abs() < 4.0 || (b[1] - a[1]).abs() < 4.0 {
-                    return;
-                }
-                let rect = [
-                    a[0].min(b[0]),
-                    a[1].min(b[1]),
-                    a[0].max(b[0]),
-                    a[1].max(b[1]),
-                ];
-                vec![match sub.mode {
-                    ROUNDED_BALLOON => Shape::Rounded(rect),
-                    CLOUD_BALLOON => Shape::Cloud(rect),
-                    FLASH_BALLOON => Shape::Flash(rect),
-                    _ => Shape::Ellipse(rect),
-                }]
-            }
-        };
-        if new.is_empty() {
-            return;
-        }
-        let label = if matches!(sub.mode, 1 | THOUGHT_TAIL) {
-            tr!("balloon-tail")
-        } else {
-            tr!("balloon")
-        };
-        self.add_balloon_shapes(cx, new, sub, &label, Some(a));
-    }
-
-    /// The Balloon pen: a balloon in the outline drawn.
-    pub(crate) fn balloon_drawn(
-        &mut self,
-        points: Vec<[f32; 2]>,
-        sub: &SubTool,
-        cx: &mut AppletContext<'_>,
-    ) {
-        // A few pixels apart is plenty for an outline.
-        let mut outline: Vec<[f32; 2]> = Vec::new();
-        for point in points {
-            if outline
-                .last()
-                .is_none_or(|last| (last[0] - point[0]).hypot(last[1] - point[1]) >= 3.0)
-            {
-                outline.push(point);
-            }
-        }
-        if outline.len() < 3 {
-            return;
-        }
-        self.add_balloon_shapes(cx, vec![Shape::Drawn(outline)], sub, &tr!("balloon"), None);
-    }
-
-    /// The balloon layer `layer`'s shapes.
-    fn shapes_of(arena: &sue_core::Arena, layer: EntityId) -> Vec<Shape> {
-        arena
-            .get_by_id(layer)
-            .ok()
-            .and_then(|entity| entity.property(manga::SHAPES).and_then(Value::as_str))
-            .map(manga::decode_shapes)
-            .unwrap_or_default()
-    }
-
-    /// The balloon layers of the current picture, the current layer first
-    /// when it is one, then from the top down.
-    fn balloon_layers(&self, arena: &sue_core::Arena) -> Vec<EntityId> {
-        let Some(picture) = self.picture() else {
-            return Vec::new();
-        };
-        let is = |id: EntityId| {
-            arena
-                .get_by_id(id)
-                .is_ok_and(|entity| entity.class() == manga::BALLOON)
-        };
-        let current = self.layer().filter(|id| is(*id));
-        current
-            .into_iter()
-            .chain(
-                doc::layers(arena, picture)
-                    .into_iter()
-                    .rev()
-                    .map(|info| info.id)
-                    .filter(|id| is(*id) && Some(*id) != current),
-            )
-            .collect()
-    }
-
-    /// The balloon at `p` (picture pixels), on whichever balloon layer
-    /// holds it, the current one first: its layer and its box.
-    fn balloon_at(&self, arena: &sue_core::Arena, p: [f32; 2]) -> Option<(EntityId, [f32; 4])> {
-        self.balloon_layers(arena).into_iter().find_map(|layer| {
-            Self::shapes_of(arena, layer)
-                .iter()
-                .rev()
-                .find_map(|shape| {
-                    shape.balloon().filter(|[x0, y0, x1, y1]| {
-                        p[0] > *x0 && p[0] < *x1 && p[1] > *y0 && p[1] < *y1
-                    })
-                })
-                .map(|balloon| (layer, balloon))
-        })
-    }
-
-    /// A balloon layer's line width (3 pixels where it names none).
-    fn line_of(arena: &sue_core::Arena, layer: EntityId) -> f32 {
-        arena
-            .get_by_id(layer)
-            .ok()
-            .and_then(|entity| entity.property(manga::LINE))
-            .and_then(Value::as_f64)
-            .map_or(3.0, |line| line as f32)
-    }
-
-    /// Adds `new` shapes to a balloon layer as one undo step called
-    /// `label`. A tail goes to the layer of the balloon it leaves. A
-    /// balloon goes to the current layer when it is a balloon layer
-    /// drawn the way the sub tool says (How to add: Add to selected
-    /// layer), else to a new balloon layer with the sub tool's edge and
-    /// colors, so every balloon looks as its tool was set.
-    fn add_balloon_shapes(
-        &mut self,
-        cx: &mut AppletContext<'_>,
-        new: Vec<Shape>,
-        sub: &SubTool,
-        label: &str,
-        from: Option<[f32; 2]>,
-    ) {
-        let Some((_, [width, height], _)) = self.page(&cx.world.arena) else {
-            return;
-        };
-        let arena = &cx.world.arena;
-        let tail = matches!(sub.mode, 1 | THOUGHT_TAIL);
-        let (existing, style, line) = if tail {
-            let layer = from
-                .and_then(|p| self.balloon_at(arena, p))
-                .map(|(layer, _)| layer)
-                .or_else(|| self.layer_of_class(arena, manga::BALLOON));
-            let Some(layer) = layer else {
-                return;
-            };
-            let style = arena
-                .get_by_id(layer)
-                .map_or_else(|_| self.balloon_style(sub), BalloonStyle::of);
-            (Some(layer), style, Self::line_of(arena, layer))
-        } else {
-            let style = self.balloon_style(sub);
-            let line = if sub.edge { sub.tip.size.max(0.5) } else { 0.0 };
-            let same = |layer: &EntityId| {
-                arena.get_by_id(*layer).is_ok_and(|entity| {
-                    BalloonStyle::of(entity) == style
-                        && (Self::line_of(arena, *layer) - line).abs() < 0.01
-                })
-            };
-            let existing = (!sub.new_layer)
-                .then(|| self.layer())
-                .flatten()
-                .filter(|layer| {
-                    arena
-                        .get_by_id(*layer)
-                        .is_ok_and(|entity| entity.class() == manga::BALLOON)
-                })
-                .filter(same);
-            (existing, style, line)
-        };
-        let mut shapes = existing.map_or_else(Vec::new, |layer| Self::shapes_of(arena, layer));
-        shapes.extend(new);
-        let mut pixels = manga::render_balloons(&shapes, width, height, line);
-        style.tint(&mut pixels);
-        let text = manga::encode_shapes(&shapes);
-        match existing {
-            Some(layer) => {
-                self.redraw_layer(cx, layer, label, manga::SHAPES, text, pixels);
-            }
-            None => {
-                self.spawn_drawn_layer(
-                    cx,
-                    &tr!("balloon"),
-                    manga::BALLOON,
-                    pixels,
-                    vec![
-                        (manga::SHAPES, Value::from(text)),
-                        (manga::LINE, Value::from(f64::from(line))),
-                        (BALLOON_LINE_COLOR, Value::from(hex(style.line))),
-                        (BALLOON_FILL_COLOR, Value::from(hex(style.fill))),
-                    ],
-                );
-            }
-        }
-    }
-
     /// The colors a new balloon of `sub` is drawn in: its Line color and
     /// Fill color, the drawing color, the other of the main and sub
     /// colors, or its own (by default the line in the drawing color and
@@ -938,22 +668,6 @@ impl SuePaint {
         }
     }
 
-    /// A polyline or curve balloon closed with the corners `points`.
-    pub(crate) fn balloon_corners(
-        &mut self,
-        points: Vec<[f32; 2]>,
-        mode: u8,
-        sub: SubTool,
-        cx: &mut AppletContext<'_>,
-    ) {
-        let outline = if mode == CURVE_BALLOON {
-            manga::smooth_closed(&points, 10)
-        } else {
-            points
-        };
-        self.add_balloon_shapes(cx, vec![Shape::Drawn(outline)], &sub, &tr!("balloon"), None);
-    }
-
     /// A polyline frame closed with the corners `points`.
     pub(crate) fn frame_corners(
         &mut self,
@@ -962,20 +676,6 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
     ) {
         self.add_panel(cx, points, sub, &tr!("polyline-frame"));
-    }
-
-    /// The Frame pen: a frame round the outline drawn, smoothed a little.
-    pub(crate) fn frame_drawn(
-        &mut self,
-        points: Vec<[f32; 2]>,
-        sub: &SubTool,
-        cx: &mut AppletContext<'_>,
-    ) {
-        let outline = crate::correct::simplified_points(&points, 1.5);
-        if outline.len() < 3 {
-            return;
-        }
-        self.add_panel(cx, outline, sub, &tr!("frame-pen"));
     }
 
     /// Adds `panel` as one undo step called `label`: in a frame folder of
@@ -1571,55 +1271,6 @@ mod tests {
     }
 
     #[test]
-    fn balloons_take_their_layer_colors_and_may_have_no_edge() {
-        let shapes = vec![Shape::Ellipse([4.0, 4.0, 36.0, 28.0])];
-        let style = BalloonStyle {
-            line: [200, 10, 10],
-            fill: [250, 240, 200],
-        };
-        let mut pixels = manga::render_balloons(&shapes, 40, 32, 3.0);
-        style.tint(&mut pixels);
-        let at = |x: usize, y: usize| {
-            let index = (y * 40 + x) * 4;
-            [
-                pixels[index],
-                pixels[index + 1],
-                pixels[index + 2],
-                pixels[index + 3],
-            ]
-        };
-        assert_eq!(at(20, 16), [250, 240, 200, 255], "filled inside");
-        assert_eq!(at(20, 2), [200, 10, 10, 255], "lined round the edge");
-        assert_eq!(at(1, 1)[3], 0, "clear outside");
-        // No edge: a line of 0 leaves the fill alone.
-        let mut bare = manga::render_balloons(&shapes, 40, 32, 0.0);
-        style.tint(&mut bare);
-        assert!(
-            bare.as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|pixel| pixel[3] == 255)
-                .all(|pixel| pixel[..3] == [250, 240, 200]),
-            "only fill"
-        );
-        // The colors round-trip through the layer's properties.
-        assert_eq!(parse_hex(&hex([1, 128, 255])), Some([1, 128, 255]));
-        assert_eq!(parse_hex("red"), None);
-        let entity = Entity::empty("Balloon", manga::BALLOON)
-            .with_property(BALLOON_LINE_COLOR, Value::from(hex(style.line)))
-            .with_property(BALLOON_FILL_COLOR, Value::from(hex(style.fill)));
-        assert_eq!(BalloonStyle::of(&entity), style);
-        let old = Entity::empty("Balloon", manga::BALLOON);
-        assert_eq!(
-            BalloonStyle::of(&old),
-            BalloonStyle {
-                line: [0, 0, 0],
-                fill: [255, 255, 255]
-            }
-        );
-    }
-
-    #[test]
     fn convex_panels_are_told_from_others() {
         assert!(is_convex(&manga::rectangle([0.0, 0.0], [10.0, 5.0])));
         let notch = vec![
@@ -1631,5 +1282,4 @@ mod tests {
         ];
         assert!(!is_convex(&notch));
     }
-
 }

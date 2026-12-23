@@ -611,12 +611,15 @@ impl TextureUpload for EguiPainter {
         nearest: bool,
         changed: &dyn Fn(u64) -> Option<Vec<[u32; 4]>>,
     ) -> Option<egui::TextureId> {
-        // Only the changed rectangles go up when the texture holds this
-        // picture at full size already: a stroke sends what it painted,
-        // not the whole canvas every frame.
+        // Only the changed rectangles go up when the texture already holds
+        // this picture: a stroke sends what it painted, not the whole
+        // canvas every frame. A picture past the GPU's largest texture is
+        // held shrunk by `step`, as `upload_pixels` sends it.
         let [width, height] = size;
+        let step = width.max(height).div_ceil(self.max_side.max(1)).max(1);
+        let held = [width.div_ceil(step), height.div_ceil(step)];
         let partial = self.images.get(&key).and_then(|image| {
-            let fits = image.size == size
+            let fits = image.size == held
                 && image.nearest == nearest
                 && channels == 4
                 && image.version != version
@@ -633,27 +636,51 @@ impl TextureUpload for EguiPainter {
             if x0 >= x1 || y0 >= y1 {
                 continue;
             }
+            // The held pixels sampled from inside the rectangle: the one
+            // at `[x, y]` shows the picture's `[x * step, y * step]`.
+            let [left, top] = [x0.div_ceil(step), y0.div_ceil(step)];
+            let [right, bottom] = [x1.div_ceil(step), y1.div_ceil(step)];
+            if left >= right || top >= bottom {
+                continue;
+            }
             reached = Some(match reached {
-                None => [x0, y0, x1, y1],
-                Some([a, b, c, d]) => [a.min(x0), b.min(y0), c.max(x1), d.max(y1)],
+                None => [left, top, right, bottom],
+                Some([a, b, c, d]) => [a.min(left), b.min(top), c.max(right), d.max(bottom)],
             });
-            let offset = (y0 as usize * width as usize + x0 as usize) * 4;
+            let (data, bytes_per_row) = if step == 1 {
+                let offset = (y0 as usize * width as usize + x0 as usize) * 4;
+                (Cow::Borrowed(&pixels[offset..]), width * 4)
+            } else {
+                let mut out =
+                    Vec::with_capacity(((right - left) * (bottom - top)) as usize * 4);
+                for y in top..bottom {
+                    for x in left..right {
+                        let at = ((y * step) as usize * width as usize + (x * step) as usize) * 4;
+                        out.extend_from_slice(&pixels[at..at + 4]);
+                    }
+                }
+                (Cow::Owned(out), (right - left) * 4)
+            };
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &image.texture,
                     mip_level: 0,
-                    origin: wgpu::Origin3d { x: x0, y: y0, z: 0 },
+                    origin: wgpu::Origin3d {
+                        x: left,
+                        y: top,
+                        z: 0,
+                    },
                     aspect: wgpu::TextureAspect::All,
                 },
-                &pixels[offset..],
+                &data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(y1 - y0),
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(bottom - top),
                 },
                 wgpu::Extent3d {
-                    width: x1 - x0,
-                    height: y1 - y0,
+                    width: right - left,
+                    height: bottom - top,
                     depth_or_array_layers: 1,
                 },
             );
@@ -665,7 +692,7 @@ impl TextureUpload for EguiPainter {
                 &self.device,
                 &image.texture,
                 image.levels,
-                size,
+                held,
                 Some(reached),
             )));
         }

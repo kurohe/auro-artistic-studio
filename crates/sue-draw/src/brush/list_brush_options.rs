@@ -6,12 +6,12 @@ pub enum BrushOption {
     Size,
     Opacity,
     Smooth,
-    Hardness,
     Texture,
     BlurEdge,
+    /// How the stroke's color mixes with the pixels under it.
+    BlendMode,
     /// Opacity of an area, which pressure does not change.
     AreaOpacity,
-    AreaAntiAlias,
     /// Close and fill's Target color.
     CloseTarget,
     ConnectedOnly,
@@ -40,6 +40,9 @@ pub struct Section {
     pub options: &'static [BrushOption],
 }
 
+/// The basics of a stroke.
+const STROKE: &[BrushOption] = &[BrushOption::Size, BrushOption::Opacity, BrushOption::Smooth];
+
 /// The Pictor's checklist.
 pub const PICTOR: &[Section] = &[
     Section {
@@ -48,6 +51,7 @@ pub const PICTOR: &[Section] = &[
             BrushOption::Size,
             BrushOption::Opacity,
             BrushOption::Smooth,
+            BrushOption::BlendMode,
         ],
     },
     Section {
@@ -56,11 +60,23 @@ pub const PICTOR: &[Section] = &[
     },
 ];
 
-/// The Eraser's checklist: the Pictor's without Texture.
+/// The Eraser's checklist: the Pictor's without Texture and Blending mode.
 pub const ERASER: &[Section] = &[
     Section {
         kind: SectionKind::Basic,
-        options: PICTOR[0].options,
+        options: STROKE,
+    },
+    Section {
+        kind: SectionKind::Shape,
+        options: &[BrushOption::BlurEdge],
+    },
+];
+
+/// Lasso fill's checklist: the Pictor's stroke, closed and filled.
+pub const LASSO: &[Section] = &[
+    Section {
+        kind: SectionKind::Basic,
+        options: STROKE,
     },
     Section {
         kind: SectionKind::Shape,
@@ -72,7 +88,7 @@ pub const ERASER: &[Section] = &[
 pub const BLEND: &[Section] = &[
     Section {
         kind: SectionKind::Basic,
-        options: PICTOR[0].options,
+        options: STROKE,
     },
     Section {
         kind: SectionKind::Shape,
@@ -92,7 +108,7 @@ const AREA: &[BrushOption] = &[
 pub const FILL: &[Section] = &[
     Section {
         kind: SectionKind::Fill,
-        options: &[BrushOption::AreaOpacity, BrushOption::AreaAntiAlias],
+        options: &[BrushOption::AreaOpacity, BrushOption::BlurEdge],
     },
     Section {
         kind: SectionKind::Area,
@@ -130,7 +146,7 @@ pub const CLOSE_FILL: &[Section] = &[
 pub const AUTO_SELECT: &[Section] = &[
     Section {
         kind: SectionKind::Fill,
-        options: &[BrushOption::AreaAntiAlias],
+        options: &[BrushOption::BlurEdge],
     },
     Section {
         kind: SectionKind::Area,

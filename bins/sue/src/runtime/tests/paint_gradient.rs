@@ -553,9 +553,9 @@ fn sue_paint_contour_fill_runs_from_the_outline_inward() {
 }
 
 #[test]
-fn sue_paint_fill_takes_connected_pixels_and_anti_aliasing_from_tool_property() {
-    // FGV-21, ABV-26, A25V-23: Apply to connected pixels only and
-    // Anti-aliasing, set by their controls.
+fn sue_paint_fill_takes_connected_pixels_from_tool_property() {
+    // FGV-21, ABV-26, A25V-23: Apply to connected pixels only, set
+    // by its control.
     let mut canvas = Canvas::new("paint-fill-connected");
     let middle = canvas.middle();
     let (left, right) = (middle - vec2(110.0, 0.0), middle + vec2(110.0, 0.0));
@@ -572,7 +572,7 @@ fn sue_paint_fill_takes_connected_pixels_and_anti_aliasing_from_tool_property() 
     canvas.click(left);
     let one = canvas.painted(layer);
     assert!(one > 1_000 && one < area / 8, "one ring's inside: {one}");
-    assert_eq!(canvas.soft(layer), 0, "no anti-aliasing: a hard edge");
+    assert_eq!(canvas.soft(layer), 0, "no edge blur: a hard edge");
     canvas.undo();
     // Off: every like pixel, both insides and all round.
     canvas.click_row("Apply to connected pixels only");
@@ -581,14 +581,6 @@ fn sue_paint_fill_takes_connected_pixels_and_anti_aliasing_from_tool_property() 
     assert!(every > area / 2, "every clear pixel: {every}");
     canvas.undo();
     canvas.click_row("Apply to connected pixels only");
-    // Anti-aliasing, strong: the edge is soft.
-    canvas.choose("Anti-aliasing", "Strong");
-    canvas.click(left);
-    assert!(
-        canvas.soft(layer) > 50,
-        "a soft edge: {}",
-        canvas.soft(layer)
-    );
 }
 
 #[test]

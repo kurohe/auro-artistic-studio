@@ -158,12 +158,6 @@ pub struct Compositor {
     /// Each layer's [`Occupancy`], for the revision and offset it was
     /// found at.
     occupancy: std::collections::HashMap<EntityId, (u64, [i64; 2], std::sync::Arc<Occupancy>)>,
-    /// The 64 pixel tiles shown coarse, or not redrawn at all because they
-    /// were off screen, waiting for full detail (see [`Self::refine`]),
-    /// by (column, row).
-    pending: std::collections::BTreeSet<(u32, u32)>,
-    /// The layer the waiting tiles were painted on.
-    pending_layer: Option<EntityId>,
     /// The stroke being painted, shown over its layer (see
     /// [`Self::set_live`]).
     live: Option<std::sync::Arc<dyn LiveStroke>>,
@@ -235,8 +229,6 @@ impl Compositor {
             forgotten: version,
             focus: None,
             occupancy: std::collections::HashMap::new(),
-            pending: std::collections::BTreeSet::new(),
-            pending_layer: None,
             live: None,
             palette_colors: false,
             starved: false,

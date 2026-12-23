@@ -233,22 +233,40 @@ impl SuePaint {
                 None
             }
         };
-        let texture = (display_size == size)
+        // One quad for each chunk in view.
+        let points = ui.ctx().pixels_per_point();
+        let fps = cx
+            .rice()
+            .get_i64(super::chunks::BLUR_FPS_KEY)
+            .unwrap_or(super::chunks::BLUR_FPS) as f32;
+        let chunks = (display_size == size)
             .then(|| {
-                cx.textures.texture_changed(
-                    texture_key(doc.picture, salt),
-                    version,
-                    size,
-                    4,
-                    pixels,
-                    doc.view.zoom >= 2.0,
+                super::chunks::shapes(
+                    ui.ctx(),
+                    &super::chunks::Chunked {
+                        key: texture_key(doc.picture, salt),
+                        version,
+                        size,
+                        pixels,
+                        corners,
+                        viewport,
+                        visible: on_screen(&doc.view, viewport, size, points).0,
+                        scale: doc.view.zoom * points,
+                        nearest: doc.view.zoom >= 2.0,
+                        fps,
+                        tint: Color32::WHITE.gamma_multiply(self.cover),
+                    },
                     &changed,
+                    &mut |key, version, size, pixels, nearest, changed| {
+                        cx.textures
+                            .texture_changed(key, version, size, 4, pixels, nearest, changed)
+                    },
                 )
             })
             .flatten();
-        match texture {
-            Some(texture) => {
-                painter.add(picture_quad(texture, corners, self.cover));
+        match chunks {
+            Some(chunks) => {
+                painter.extend(chunks);
             }
             None => {
                 painter.add(Shape::convex_polygon(

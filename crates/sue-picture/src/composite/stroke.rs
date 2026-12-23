@@ -1,11 +1,10 @@
 //! Compositing while a stroke paints one layer: the stacks under and over
-//! it kept per tile ([`Focus`]), one sample a block at small zooms, and
-//! the tiles left waiting brought to full detail.
+//! it kept per tile ([`Focus`]).
 
 use sue_core::{Arena, EntityId};
 
 use super::gather::{Layer, Source, gather_view, prepare};
-use super::rows::{Stack, composite_span, fold, fold_plain, pixel, rows, shown, to_byte, unit};
+use super::rows::{Stack, composite_span, fold, fold_plain, rows, shown, to_byte, unit};
 use super::{Compositor, RenderOptions, workers};
 
 /// Side of a [`Focus`] tile.
@@ -207,20 +206,6 @@ fn focused_span(
     }
 }
 
-/// Side of a [`Compositor::refine`] tile.
-const PENDING_TILE: u32 = 64;
-
-/// `rect` cut to `clip`, or `None` when they do not meet.
-fn meet(rect: [u32; 4], clip: [u32; 4]) -> Option<[u32; 4]> {
-    let out = [
-        rect[0].max(clip[0]),
-        rect[1].max(clip[1]),
-        rect[2].min(clip[2]),
-        rect[3].min(clip[3]),
-    ];
-    (out[0] < out[2] && out[1] < out[3]).then_some(out)
-}
-
 /// How many picture pixels a side one sample covers while painting at a
 /// view of `scale` screen pixels per picture pixel: 1 from half size up,
 /// else the largest power of two the screen cannot tell apart (8 at most).
@@ -281,161 +266,6 @@ impl Compositor {
         Some((focus, index, flat))
     }
 
-    /// [`Self::refresh_rects`] for a stroke seen at some zoom: of `rects`
-    /// only what lies in `visible` is composited now, one sample each
-    /// `step` pixels a side (see [`view_step`]), as Krita's instant preview
-    /// does for big brushes. The rest, and every coarse tile, waits for
-    /// [`Self::refine`] to bring it to full detail.
-    pub fn refresh_view(
-        &mut self,
-        arena: &Arena,
-        rects: &[[u32; 4]],
-        painted: Option<EntityId>,
-        visible: [u32; 4],
-        step: u32,
-    ) {
-        if self.size == [0, 0] {
-            self.sync(arena);
-            return;
-        }
-        let step = step.max(1);
-        let whole = [0, 0, self.size[0], self.size[1]];
-        // Where the canvas shows them: a layer the frame moves shows its
-        // pixels elsewhere.
-        let rects = &self.shown_rects(arena, rects, painted);
-        let mut now = Vec::new();
-        for rect in rects {
-            let Some(rect) = meet(*rect, whole) else {
-                continue;
-            };
-            for ty in rect[1] / PENDING_TILE..=(rect[3] - 1) / PENDING_TILE {
-                for tx in rect[0] / PENDING_TILE..=(rect[2] - 1) / PENDING_TILE {
-                    let tile = [
-                        tx * PENDING_TILE,
-                        ty * PENDING_TILE,
-                        (tx + 1) * PENDING_TILE,
-                        (ty + 1) * PENDING_TILE,
-                    ];
-                    let Some(piece) = meet(rect, tile) else {
-                        continue;
-                    };
-                    let seen = meet(piece, visible);
-                    if step > 1 || seen != Some(piece) {
-                        self.pending.insert((tx, ty));
-                        self.pending_layer = painted;
-                    }
-                }
-            }
-            if let Some(seen) = meet(rect, visible) {
-                now.push(seen);
-            }
-        }
-        if step == 1 {
-            if now.is_empty() {
-                self.seen = self.signature(arena);
-            } else {
-                self.refresh_rects(arena, &now, painted);
-            }
-            return;
-        }
-        self.coarse(arena, &now, painted, step);
-    }
-
-    /// Composites `rects` one sample a `step` by `step` block, each block
-    /// filled with its sample.
-    fn coarse(&mut self, arena: &Arena, rects: &[[u32; 4]], painted: Option<EntityId>, step: u32) {
-        let signature = self.signature(arena);
-        if rects.is_empty() {
-            self.seen = signature;
-            return;
-        }
-        let bounds = rects
-            .iter()
-            .fold(rects[0], |[a, b, c, d], [x0, y0, x1, y1]| {
-                [a.min(*x0), b.min(*y0), c.max(*x1), d.max(*y1)]
-            });
-        let mut layers = gather_view(
-            arena,
-            self.picture,
-            RenderOptions::default(),
-            self.view.as_ref(),
-        );
-        prepare(&mut layers, bounds);
-        self.attach(arena, &mut layers, false);
-        let focus = self.kept_focus(&layers, painted, &signature, &[]);
-        // One sample per block, the blocks' rows shared out over the cores.
-        let jobs: Vec<([u32; 4], u32)> = rects
-            .iter()
-            .flat_map(|rect| {
-                let first = rect[1] / step * step;
-                (first..rect[3])
-                    .step_by(step as usize)
-                    .map(move |gy| (*rect, gy))
-            })
-            .collect();
-        let sample_row = |&(rect, gy): &([u32; 4], u32)| -> Vec<[u8; 4]> {
-            let first = rect[0] / step * step;
-            let y = (gy + step / 2).clamp(rect[1], rect[3] - 1);
-            (first..rect[2])
-                .step_by(step as usize)
-                .map(|gx| {
-                    let x = (gx + step / 2).clamp(rect[0], rect[2] - 1);
-                    let color = match &focus {
-                        Some((focus, index, flat)) => {
-                            let tile = (x / FOCUS_TILE, y / FOCUS_TILE);
-                            let below = focus.below.get(&tile).map(AsRef::as_ref);
-                            let above = flat
-                                .then(|| focus.above.get(&tile))
-                                .flatten()
-                                .map(AsRef::as_ref);
-                            focused_color(&layers, below, above, *index, x, y)
-                        }
-                        None => pixel(&layers, x, y),
-                    };
-                    shown(color, x, y)
-                })
-                .collect()
-        };
-        let threads = workers().min(jobs.len()).max(1);
-        let samples: Vec<Vec<[u8; 4]>> = if threads <= 1 {
-            jobs.iter().map(sample_row).collect()
-        } else {
-            let per = jobs.len().div_ceil(threads);
-            std::thread::scope(|scope| {
-                let workers: Vec<_> = jobs
-                    .chunks(per)
-                    .map(|chunk| {
-                        let sample_row = &sample_row;
-                        scope.spawn(move || chunk.iter().map(sample_row).collect::<Vec<_>>())
-                    })
-                    .collect();
-                workers
-                    .into_iter()
-                    .flat_map(|worker| worker.join().unwrap_or_default())
-                    .collect()
-            })
-        };
-        let stride = self.size[0] as usize * 4;
-        for ((rect, gy), row) in jobs.iter().zip(samples) {
-            let first = rect[0] / step * step;
-            for y in (*gy).max(rect[1])..(gy + step).min(rect[3]) {
-                let line = &mut self.display[y as usize * stride..(y as usize + 1) * stride];
-                for (block, color) in row.iter().enumerate() {
-                    let gx = first + block as u32 * step;
-                    for x in gx.max(rect[0])..(gx + step).min(rect[2]) {
-                        line[x as usize * 4..x as usize * 4 + 4].copy_from_slice(color);
-                    }
-                }
-            }
-        }
-        if focus.is_some() {
-            self.roughly(rects);
-        }
-        self.focus = focus.map(|(focus, _, _)| focus);
-        self.record(rects.to_vec());
-        self.seen = signature;
-    }
-
     /// `rects` of `painted`'s own pixels (in the picture where its offset
     /// puts them) where the canvas shows them: carried through the warp
     /// the frame view gives that layer (its keyframes, the keyed folders
@@ -489,54 +319,6 @@ impl Compositor {
             .collect()
     }
 
-    /// Brings up to `tiles` of the waiting tiles (the ones in `visible`
-    /// first) to full detail. Returns `true` while some still wait, so the
-    /// caller draws another frame.
-    pub fn refine(&mut self, arena: &Arena, visible: [u32; 4], tiles: usize) -> bool {
-        if self.pending.is_empty() {
-            return false;
-        }
-        let tile_rect = |(tx, ty): (u32, u32)| {
-            [
-                tx * PENDING_TILE,
-                ty * PENDING_TILE,
-                ((tx + 1) * PENDING_TILE).min(self.size[0]),
-                ((ty + 1) * PENDING_TILE).min(self.size[1]),
-            ]
-        };
-        let mut chosen: Vec<(u32, u32)> = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|tile| meet(tile_rect(*tile), visible).is_some())
-            .take(tiles)
-            .collect();
-        if chosen.len() < tiles {
-            let more: Vec<(u32, u32)> = self
-                .pending
-                .iter()
-                .copied()
-                .filter(|tile| !chosen.contains(tile))
-                .take(tiles - chosen.len())
-                .collect();
-            chosen.extend(more);
-        }
-        let rects: Vec<[u32; 4]> = chosen
-            .iter()
-            .map(|tile| tile_rect(*tile))
-            .filter(|rect| rect[0] < rect[2] && rect[1] < rect[3])
-            .collect();
-        for tile in &chosen {
-            self.pending.remove(tile);
-        }
-        let painted = self.pending_layer;
-        if self.pending.is_empty() {
-            self.pending_layer = None;
-        }
-        self.refresh_rects(arena, &rects, painted);
-        !self.pending.is_empty()
-    }
-
     /// Takes the picture as it is now as seen when the only change since
     /// the last look is to `painted` (a stroke's layer, written to
     /// although its pen moved too little to paint): no recomposite for
@@ -570,7 +352,6 @@ impl Compositor {
         // layer moved or transformed redraws where it was and where it
         // is, not the picture).
         if rect == [0, 0, self.size[0], self.size[1]]
-            && self.pending.is_empty()
             && self
                 .looks
                 .as_ref()

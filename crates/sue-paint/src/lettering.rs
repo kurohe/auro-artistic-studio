@@ -397,45 +397,6 @@ impl SuePaint {
         self.typing.as_ref().is_some_and(|typing| typing.holds(p))
     }
 
-    /// The Text tool's Text on Curve: the curve drawn, smoothed, becomes
-    /// the line new words are typed along.
-    pub(crate) fn text_on_curve(&mut self, points: &[[f32; 2]], cx: &mut AppletContext<'_>) {
-        // A few pixels apart, then each point the mean of its neighbors.
-        let mut spaced: Vec<[f32; 2]> = Vec::new();
-        for point in points {
-            if spaced
-                .last()
-                .is_none_or(|last| (last[0] - point[0]).hypot(last[1] - point[1]) >= 4.0)
-            {
-                spaced.push(*point);
-            }
-        }
-        if spaced.len() < 2 {
-            return;
-        }
-        let count = spaced.len();
-        let path: Vec<[f32; 2]> = (0..count)
-            .map(|index| {
-                if index == 0 || index == count - 1 {
-                    return spaced[index];
-                }
-                let (a, b, c) = (spaced[index - 1], spaced[index], spaced[index + 1]);
-                [
-                    (a[0] + b[0] * 2.0 + c[0]) / 4.0,
-                    (a[1] + b[1] * 2.0 + c[1]) / 4.0,
-                ]
-            })
-            .collect();
-        self.finish_typing(cx);
-        let look = self.text_look();
-        let mut lettering = Lettering::new(path[0], look.rgb);
-        look.put(&mut lettering);
-        lettering.center = false;
-        lettering.vertical = false;
-        lettering.path = path;
-        self.begin_typing(cx, None, lettering, None);
-    }
-
     /// Writes `lettering` to `layer` (or a new text layer on top), drawn
     /// and kept, as one undo step.
     pub(crate) fn put_text(

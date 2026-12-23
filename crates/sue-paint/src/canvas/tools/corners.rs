@@ -1,26 +1,19 @@
 //! The sub tools that lay corners one click at a time (a polyline
-//! selection, a polyline or curve balloon, a polyline frame, the Figure
-//! tool's polyline and continuous curve): each click a corner; the first
-//! or last one again (a double-click), or Enter, closes them. (The Figure
-//! tool's Bezier Curve lays its anchors in `figure.rs`, a drag each.)
+//! selection, a polyline frame): each click a corner; the first
+//! or last one again (a double-click), or Enter, closes them.
 
 use egui::pos2;
 use sue_wm::AppletContext;
 
 use super::Press;
 use crate::studio::SuePaint;
-use crate::tools::{CURVE_BALLOON, POLYLINE_BALLOON, POLYLINE_FRAME, SubTool, Tool};
+use crate::tools::{POLYLINE_FRAME, SubTool, Tool};
 
 /// Whether `tool` in `mode` lays corners one click at a time (closed by
 /// clicking the first or last corner again, or Enter).
 pub(super) fn clicks_corners(tool: Tool, mode: u8) -> bool {
     match tool {
-        Tool::Balloon => matches!(mode, CURVE_BALLOON | POLYLINE_BALLOON),
         Tool::Frame => mode == POLYLINE_FRAME,
-        Tool::Figure => matches!(
-            mode,
-            crate::tools::POLYLINE | crate::tools::CONTINUOUS_CURVE
-        ),
         _ => false,
     }
 }
@@ -45,8 +38,7 @@ impl SuePaint {
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        // Polyline balloons and frames, and curve
-        // balloons: each click a corner; the first or last one
+        // Polyline frames: each click a corner; the first or last one
         // again (a double-click), or Enter, closes it.
         let near = |q: Option<&[f32; 2]>| {
             q.is_some_and(|q| {
@@ -62,17 +54,7 @@ impl SuePaint {
             self.polyline.clear();
             self.polyline_for = Some((tool, sub.mode));
         }
-        if tool == Tool::Figure && close && self.polyline.len() >= 2 {
-            // A click on the first corner closes the line; on the
-            // last (a double-click) leaves it open.
-            if first
-                && self.polyline.len() >= 3
-                && let Some(start) = self.polyline.first().copied()
-            {
-                self.polyline.push(start);
-            }
-            self.finish_corners(cx);
-        } else if close && self.polyline.len() >= 3 {
+        if close && self.polyline.len() >= 3 {
             self.finish_corners(cx);
         } else {
             self.polyline.push([p.x, p.y]);
@@ -80,24 +62,16 @@ impl SuePaint {
     }
 
     /// Closes the corners clicked out with a corner-laying sub tool: a
-    /// polyline or curve balloon, a polyline frame, the Figure tool's
-    /// polyline or curve.
+    /// polyline frame.
     pub(crate) fn finish_corners(&mut self, cx: &mut AppletContext<'_>) {
         let points = std::mem::take(&mut self.polyline);
         let owner = self.polyline_for.take();
         let sub = self.toolbox.current().clone();
-        // The Figure tool's Polyline and Curve: lines, open or closed.
-        if let Some((Tool::Figure, mode)) = owner {
-            self.figure_corners(points, mode, sub, cx);
-            return;
-        }
         if points.len() < 3 {
             return;
         }
-        match owner {
-            Some((Tool::Balloon, mode)) => self.balloon_corners(points, mode, sub, cx),
-            Some((Tool::Frame, _)) => self.frame_corners(points, &sub, cx),
-            _ => {}
+        if matches!(owner, Some((Tool::Frame, _))) {
+            self.frame_corners(points, &sub, cx);
         }
     }
 }

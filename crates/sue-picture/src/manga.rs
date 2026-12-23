@@ -404,52 +404,6 @@ impl Shape {
     }
 }
 
-/// A tail from inside a balloon at `from` to its point at `to`, `width`
-/// pixels wide where it leaves the balloon.
-#[must_use]
-pub fn tail(from: [f32; 2], to: [f32; 2], width: f32) -> Shape {
-    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
-    let length = dx.hypot(dy).max(1e-3);
-    let (nx, ny) = (-dy / length * width / 2.0, dx / length * width / 2.0);
-    Shape::Tail([
-        [from[0] + nx, from[1] + ny],
-        [from[0] - nx, from[1] - ny],
-        to,
-    ])
-}
-
-/// A thought balloon's tail: bubbles growing smaller from the balloon in
-/// `rect` toward `to`.
-#[must_use]
-pub fn bubbles(rect: [f32; 4], to: [f32; 2]) -> Vec<Shape> {
-    let [x0, y0, x1, y1] = rect;
-    let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
-    // From where the line to the point leaves the balloon.
-    let (dx, dy) = (to[0] - middle[0], to[1] - middle[1]);
-    let mut t = 0.0;
-    while t < 1.0 && ellipse_distance(rect, [middle[0] + dx * t, middle[1] + dy * t]) < 0.0 {
-        t += 0.01;
-    }
-    let start = [middle[0] + dx * t, middle[1] + dy * t];
-    let size = ((x1 - x0).min(y1 - y0) * 0.16).max(4.0);
-    let length = (to[0] - start[0]).hypot(to[1] - start[1]);
-    if length < size {
-        return Vec::new();
-    }
-    let count = 3;
-    (0..count)
-        .map(|index| {
-            let along = (index as f32 + 0.6) / count as f32;
-            let r = size * (1.0 - 0.28 * index as f32) / 2.0;
-            let c = [
-                start[0] + (to[0] - start[0]) * along,
-                start[1] + (to[1] - start[1]) * along,
-            ];
-            Shape::Ellipse([c[0] - r, c[1] - r * 0.8, c[0] + r, c[1] + r * 0.8])
-        })
-        .collect()
-}
-
 /// Balloons drawn into RGBA8 pixels: every shape filled white as one, and
 /// one black outline `line` pixels wide around them all.
 #[must_use]
@@ -976,32 +930,6 @@ fn laid_speed_lines(
     });
 }
 
-/// A closed curve through `points` (Catmull-Rom), `steps` points between
-/// each two: the Curve balloon's outline.
-#[must_use]
-pub fn smooth_closed(points: &[[f32; 2]], steps: usize) -> Vec<[f32; 2]> {
-    let n = points.len();
-    if n < 3 {
-        return points.to_vec();
-    }
-    let mut out = Vec::with_capacity(n * steps);
-    for index in 0..n {
-        let [p0, p1, p2, p3] = [n - 1, 0, 1, 2].map(|k| points[(index + k) % n]);
-        for step in 0..steps {
-            let t = step as f32 / steps as f32;
-            let (t2, t3) = (t * t, t * t * t);
-            let at = |c: usize| {
-                0.5 * (2.0 * p1[c]
-                    + (p2[c] - p0[c]) * t
-                    + (2.0 * p0[c] - 5.0 * p1[c] + 4.0 * p2[c] - p3[c]) * t2
-                    + (3.0 * p1[c] - p0[c] - 3.0 * p2[c] + p3[c]) * t3)
-            };
-            out.push([at(0), at(1)]);
-        }
-    }
-    out
-}
-
 /// An open curve through `points` (Catmull-Rom, its ends held), `steps`
 /// points between each two: the Figure tool's Curve.
 #[must_use]
@@ -1160,7 +1088,7 @@ mod tests {
     fn balloons_merge_into_one_outlined_shape() {
         let shapes = vec![
             Shape::Ellipse([20.0, 20.0, 120.0, 80.0]),
-            tail([70.0, 70.0], [100.0, 130.0], 20.0),
+            Shape::Tail([[60.0, 70.0], [80.0, 70.0], [100.0, 130.0]]),
         ];
         let pixels = render_balloons(&shapes, 160, 160, 3.0);
         let pixel = |x: u32, y: u32| &pixels[((y * 160 + x) * 4) as usize..][..4];
@@ -1220,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn effect_lines_keep_their_settings_and_curves_pass_their_corners() {
+    fn effect_lines_keep_their_settings() {
         let lines = EffectLines {
             speed: false,
             a: [10.5, 20.0],
@@ -1247,11 +1175,5 @@ mod tests {
         assert_eq!(EffectLines::decode("s;1,2;3"), None);
         let drawn = lines.draw(320, 240);
         assert!(drawn.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 200));
-        let corners = [[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]];
-        let curve = smooth_closed(&corners, 10);
-        assert_eq!(curve.len(), 40);
-        for (index, corner) in corners.iter().enumerate() {
-            assert_eq!(curve[index * 10], *corner, "through every corner");
-        }
     }
 }

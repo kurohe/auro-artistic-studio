@@ -212,26 +212,6 @@ fn stroke(paint: &mut PaintDriver, from: Pos2, to: Pos2) {
     paint.drag(from, to, egui::PointerButton::Primary);
 }
 
-/// A stroke through every point of `path` (screen points).
-fn trace(paint: &mut PaintDriver, path: &[Pos2]) {
-    let press = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    paint.step(vec![egui::Event::PointerMoved(path[0])]);
-    paint.step(vec![press(path[0], true)]);
-    for pair in path.windows(2) {
-        for index in 1..=6 {
-            let at = pair[0] + (pair[1] - pair[0]) * (index as f32 / 6.0);
-            paint.step(vec![egui::Event::PointerMoved(at)]);
-        }
-    }
-    paint.step(vec![press(path[path.len() - 1], false)]);
-    paint.settle(10);
-}
-
 /// The layer's pixels.
 fn pixels(paint: &PaintDriver, layer: sue_core::EntityId) -> Vec<u8> {
     sue_paint::doc::raster(arena(paint), layer)
@@ -536,8 +516,7 @@ fn step_00_36_22_fgv_36_effect_line_groups_and_settings() {
 
 /// 00:36:43, 00:37:10, 00:37:17, FG-24, FGV-37: a frame drawn with the
 /// Frame Border tool is a folder of its own, masked to the panel, with a
-/// paper background, a layer to draw on and the border; the Frame pen
-/// draws one round freehand; Tool Property has How to add, Draw border
+/// paper background, a layer to draw on and the border; Tool Property has How to add, Draw border
 /// and the division's gutters, which the division keeps between panels.
 #[test]
 fn step_00_36_43_fg_24_fgv_37_frame_folder_pen_and_gutters() {
@@ -549,7 +528,6 @@ fn step_00_36_43_fg_24_fgv_37_frame_folder_pen_and_gutters() {
         &[
             "Rectangle Frame",
             "Polyline frame",
-            "Frame pen",
             "Frame Border Division",
         ],
         "Frame Border",
@@ -629,38 +607,6 @@ fn step_00_36_43_fg_24_fgv_37_frame_folder_pen_and_gutters() {
     let gutter_x = (right_of(a) + left_of(b)) / 2.0;
     assert!(sue_paint::doc::cover(cover, gutter_x as i64, ((y0 + y1) / 2.0) as i64) < 0.01);
     shoot_canvas(&paint, "37-17-frame-divided");
-    // The Frame pen: a frame round a freehand loop, in a folder too.
-    pick_sub(&mut paint, "tool.pick.frame", "Frame pen");
-    let folders = |paint: &PaintDriver| {
-        layers(paint)
-            .into_iter()
-            .filter(|info| flag_of(paint, info.id, "frame.folder"))
-            .count()
-    };
-    let before = folders(&paint);
-    let loop_at = at + vec2(0.0, 150.0);
-    let path: Vec<Pos2> = (0..=24)
-        .map(|step| {
-            let t = step as f32 / 24.0 * std::f32::consts::TAU;
-            loop_at + vec2(t.cos() * 60.0, t.sin() * 35.0)
-        })
-        .collect();
-    let frames_before = of_class(&paint, sue_paint::manga::FRAME);
-    trace(&mut paint, &path);
-    assert_eq!(folders(&paint), before + 1, "a frame drawn with the pen");
-    let pen_frame = of_class(&paint, sue_paint::manga::FRAME)
-        .into_iter()
-        .find(|id| !frames_before.contains(id))
-        .expect("the pen's frame border layer");
-    let outline = sue_paint::manga::decode_panels(
-        &text_of(&paint, pen_frame, sue_paint::manga::PANELS).unwrap(),
-    );
-    assert!(
-        outline[0].len() > 8,
-        "a freehand outline: {}",
-        outline[0].len()
-    );
-    shoot_canvas(&paint, "37-10-frame-pen");
 }
 
 /// 00:37:42, FGV-39: the Text tool's Style row makes words bold, italic,
@@ -714,86 +660,6 @@ fn step_00_37_42_fgv_39_text_style() {
     assert_eq!(layers(&paint).len(), count);
     redo(&mut paint);
     assert!(flag_of(&paint, layer, "text.bold"));
-}
-
-/// 00:37:52, FGV-40 and the crash tips' balloon colors (V-14): a
-/// balloon's Line color and Fill color (the drawing color, the other one
-/// or its own), its edge line on or off, and How to add.
-#[test]
-fn step_00_37_52_fgv_40_balloon_colors_edge_and_how_to_add() {
-    let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let mut paint = PaintDriver::new("p6b-balloons");
-    let rows = rows_of(&mut paint, "tool.pick.balloon", "Ellipse Balloon");
-    shows_all(
-        &rows,
-        &[
-            "How to add",
-            "Edge line",
-            "Line width",
-            "Line color",
-            "Fill color",
-        ],
-        "Ellipse Balloon",
-    );
-    let at = middle(&paint);
-    let balloons = |paint: &PaintDriver| of_class(paint, sue_paint::manga::BALLOON);
-    // The first balloon: black on white, on a new balloon layer.
-    undo_pair(
-        &mut paint,
-        "balloon",
-        |paint| stroke(paint, at + vec2(-140.0, -80.0), at + vec2(-40.0, -20.0)),
-        move |paint| balloons(paint).len() == 1,
-    );
-    let first = balloons(&paint)[0];
-    // Undo and redo leave another layer picked: the balloon layer again.
-    click_layer_row(&mut paint, "Balloon");
-    assert_eq!(
-        text_of(&paint, first, "balloon.line_color").as_deref(),
-        Some("#000000")
-    );
-    assert_eq!(
-        text_of(&paint, first, "balloon.fill_color").as_deref(),
-        Some("#ffffff")
-    );
-    // Added to the selected balloon layer.
-    stroke(&mut paint, at + vec2(40.0, -80.0), at + vec2(140.0, -20.0));
-    assert_eq!(balloons(&paint).len(), 1, "added to the selected layer");
-    // The line in the other color: a balloon layer of its own colors.
-    show_tool_property(&mut paint);
-    choose(&mut paint, "Line color", "Other color");
-    stroke(&mut paint, at + vec2(-140.0, 20.0), at + vec2(-40.0, 80.0));
-    let all = balloons(&paint);
-    assert_eq!(all.len(), 2, "a layer for the new colors");
-    assert_eq!(
-        text_of(&paint, all[1], "balloon.line_color").as_deref(),
-        Some("#ffffff")
-    );
-    // No edge: only the fill.
-    show_tool_property(&mut paint);
-    paint.click_text("Edge line");
-    stroke(&mut paint, at + vec2(40.0, 20.0), at + vec2(140.0, 80.0));
-    let bare = *balloons(&paint).last().unwrap();
-    let line = entity(&paint, bare)
-        .property(sue_paint::manga::LINE)
-        .and_then(sue_core::Value::as_f64);
-    assert_eq!(line, Some(0.0), "no edge");
-    let painted: Vec<[u8; 4]> = pixels(&paint, bare)
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|pixel| pixel[3] == 255)
-        .copied()
-        .collect();
-    assert!(!painted.is_empty() && painted.iter().all(|p| p[..3] == [255, 255, 255]));
-    shoot_canvas(&paint, "37-52-balloons");
-    // How to add, Create new layer: a new layer even on a balloon layer.
-    show_tool_property(&mut paint);
-    paint.click_text("Edge line");
-    choose(&mut paint, "Line color", "Drawing color");
-    choose(&mut paint, "How to add", "Create new layer");
-    let count = balloons(&paint).len();
-    stroke(&mut paint, at + vec2(-40.0, 100.0), at + vec2(40.0, 140.0));
-    assert_eq!(balloons(&paint).len(), count + 1, "a new balloon layer");
 }
 
 /// FG-24 (00:36:43): with How to add on Create new frame folder, frames

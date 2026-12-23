@@ -311,8 +311,8 @@ pub struct AreaSettings {
     /// Only pixels joined to the one clicked (Apply to connected pixels
     /// only); off, every like pixel of the picture.
     pub connected_only: bool,
-    /// The edge of the area, hard or softened.
-    pub antialias: AntiAlias,
+    /// How far the area's edge is blurred, in pixels (Blur edge).
+    pub blur: f32,
 }
 
 impl Default for AreaSettings {
@@ -322,7 +322,7 @@ impl Default for AreaSettings {
             gap: 0,
             spread: 0,
             connected_only: true,
-            antialias: AntiAlias::None,
+            blur: 0.0,
         }
     }
 }
@@ -358,7 +358,37 @@ pub fn area(reference: &[u8], size: [u32; 2], seed: [u32; 2], settings: &AreaSet
         .into_iter()
         .map(|inside| if inside { 255 } else { 0 })
         .collect();
-    antialias(&drawn, width, height, settings.antialias)
+    blur_edge(&drawn, width, height, settings.blur)
+}
+
+/// `mask` with its edge blurred by about `blur` pixels, as two box passes
+/// each way (the Pictor's Blur edge).
+fn blur_edge(mask: &[u8], width: u32, height: u32, blur: f32) -> Vec<u8> {
+    let (w, h) = (width as usize, height as usize);
+    let r = (blur / 2.0).round() as usize;
+    if r == 0 || w == 0 || h == 0 {
+        return mask.to_vec();
+    }
+    let mut out: Vec<f32> = mask.iter().map(|&value| f32::from(value)).collect();
+    let mut line = Vec::new();
+    for _ in 0..2 {
+        for (count, len, step, next) in [(h, w, 1, w), (w, h, w, 1)] {
+            for n in 0..count {
+                let at = n * next;
+                line.clear();
+                line.extend((0..len).map(|i| out[at + i * step]));
+                let mut sum: f32 = line.iter().take(r).sum();
+                for i in 0..len {
+                    sum += line.get(i + r).copied().unwrap_or(0.0);
+                    if i > r {
+                        sum -= line[i - r - 1];
+                    }
+                    out[at + i * step] = sum / (2 * r + 1) as f32;
+                }
+            }
+        }
+    }
+    out.into_iter().map(|value| value.round() as u8).collect()
 }
 
 /// Every pixel of `reference` like the one at `seed`, joined to it or not.
@@ -1510,35 +1540,18 @@ mod tests {
     }
 
     #[test]
-    fn anti_aliasing_softens_the_edge_only() {
+    fn blur_edge_softens_the_edge_only() {
         let (pixels, size) = boxed();
         let hard = area(&pixels, size, [20, 20], &AreaSettings::default());
         assert!(hard.iter().all(|value| *value == 0 || *value == 255));
-        for (level, width) in [
-            (AntiAlias::Weak, 1),
-            (AntiAlias::Medium, 2),
-            (AntiAlias::Strong, 3),
-        ] {
-            let soft = area(
-                &pixels,
-                size,
-                [20, 20],
-                &AreaSettings {
-                    antialias: level,
-                    ..AreaSettings::default()
-                },
-            );
-            let partial = soft
-                .iter()
-                .filter(|value| (1..255).contains(*value))
-                .count();
-            assert!(partial > 0, "{level:?}");
-            // The middle stays whole and far outside stays clear.
-            assert_eq!(soft[(20 * size[0] + 20) as usize], 255);
-            assert_eq!(soft[(2 * size[0] + 2) as usize], 0);
-            let reach = soft.iter().filter(|value| **value != 0).count();
-            assert!(reach <= (18 + 2 * width) * (18 + 2 * width), "{level:?}");
-        }
+        let settings = AreaSettings {
+            blur: 4.0,
+            ..AreaSettings::default()
+        };
+        let soft = area(&pixels, size, [20, 20], &settings);
+        assert!(soft.iter().any(|value| (1..255).contains(value)));
+        assert_eq!(soft[(20 * size[0] + 20) as usize], 255);
+        assert_eq!(soft[(2 * size[0] + 2) as usize], 0);
     }
 
     #[test]

@@ -238,10 +238,9 @@ fn click_last(driver: &mut PaintDriver, text: &str) {
 
 /// The categories of Sub Tool Detail's list, in its order
 /// (`Category::ALL`).
-const CATEGORIES: [&str; 20] = [
+const CATEGORIES: [&str; 19] = [
     "Brush Size",
     "Ink",
-    "Anti-aliasing",
     "Brush Shape",
     "Brush Tip",
     "Spraying Effect",
@@ -1008,19 +1007,20 @@ fn fg_001049_fg_001354_tone_dot_shapes_and_noise() {
 
 // ----- 00:24:07: Selection pen hardness, density, stabilization --------------
 
-/// 00:24:07: the Selection pen shows Hardness, Brush density and
+/// 00:24:07: the Selection pen shows Blur edge, Brush density and
 /// Stabilization; at 50 % density it selects half.
 #[test]
-fn fg_002407_selection_pen_hardness_density_and_stabilization() {
+fn fg_002407_selection_pen_blur_edge_density_and_stabilization() {
     let _english = sue_lang::scope(sue_lang::ENGLISH);
     let mut driver = open("selection-pen");
     pick(&mut driver, "selection", "Selection pen");
     detail(&mut driver, "Correction");
     assert!(shows(&mut driver, "Stabilization"), "{:?}", driver.texts);
     detail(&mut driver, "Ink");
-    for row in ["Hardness", "Brush density"] {
-        assert!(shows(&mut driver, row), "{row}: {:?}", driver.texts);
-    }
+    assert!(shows(&mut driver, "Brush density"), "{:?}", driver.texts);
+    detail(&mut driver, "Brush Tip");
+    assert!(shows(&mut driver, "Blur edge"), "{:?}", driver.texts);
+    detail(&mut driver, "Ink");
     set(&mut driver, "Brush density", "50");
     close_detail(&mut driver);
     let m = middle(&driver);

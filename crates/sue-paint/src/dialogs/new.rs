@@ -5,7 +5,7 @@
 
 use egui::Ui;
 use sue_core::txn::SetProperty;
-use sue_core::{Color, EntityId, Preset, PresetLibrary, Properties, Value};
+use sue_core::{EntityId, Preset, PresetLibrary, Properties, Value};
 use sue_wm::icons::Icon;
 use sue_wm::ui::{FormGrid, Space, dropdown, form_grid, icon_button, segmented, text_field};
 use sue_wm::{AppletContext, Theme};
@@ -537,10 +537,8 @@ impl NewDialog {
             width: width.clamp(1, doc::MAX_SIDE),
             height: height.clamp(1, doc::MAX_SIDE),
             dpi: self.dpi,
-            paper: self.paper.then(|| {
-                let [r, g, b] = self.paper_color;
-                Color::srgb8(r, g, b)
-            }),
+            // A new canvas is clear: no paper, whatever an old preset held.
+            paper: None,
             timelapse: self.timelapse,
         }
     }
@@ -952,19 +950,6 @@ fn canvas_ui(form: &mut FormGrid<'_, '_>, new: &mut NewDialog, theme: &Theme) {
             );
         });
     }
-    form.wide(|ui| {
-        let name = tr!("paper-color");
-        check(ui, "sue-paint-new-paper", &mut new.paper, &name, "", theme);
-        ui.add_enabled_ui(new.paper, |ui| {
-            let [r, g, b] = new.paper_color;
-            let mut rgba = [r, g, b, 255];
-            if sue_wm::color_button(ui, "sue-paint-new-paper-color", &mut rgba, false, theme)
-                .changed
-            {
-                new.paper_color = [rgba[0], rgba[1], rgba[2]];
-            }
-        });
-    });
 }
 
 /// Width, height (with the paper sizes and the swap button) and
@@ -1323,13 +1308,7 @@ fn preview(ui: &mut Ui, new: &NewDialog, theme: &Theme) {
         egui::Vec2::new(room * aspect, room)
     };
     let (rect, _) = ui.allocate_exact_size(shape, egui::Sense::hover());
-    let [r, g, b] = new.paper_color;
-    let fill = if new.paper {
-        // The paper's own color: what the canvas will look like.
-        egui::Color32::from_rgb(r, g, b)
-    } else {
-        theme.surface(2)
-    };
+    let fill = theme.surface(2);
     ui.painter()
         .rect_filled(rect, egui::CornerRadius::ZERO, fill);
     ui.painter().rect_stroke(

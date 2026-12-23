@@ -13,6 +13,7 @@ use sue_draw::{
     Dab, FittedLine, Fitter, IRect, Mode, Span, Vec2, dab_step, dynamic_amount, live_settings,
     map_texture, preview_tolerance, previews_as_pixels, simplify_line, size_across,
 };
+use sue_model::BlendMode;
 use sue_wm::AppletContext;
 
 use crate::canvas::pen::PenSim;
@@ -33,6 +34,37 @@ fn joined(mut spans: Vec<Span>) -> Vec<Span> {
     spans
 }
 
+/// The pixels inside `line` closed from its end to its start, within
+/// `clip` and a layer of `width` by `height`.
+fn inside_spans(line: &FittedLine, clip: IRect, width: u32, height: u32) -> Vec<Span> {
+    let pieces = line.polyline(0.25);
+    let ring: Vec<Vec2> = pieces
+        .first()
+        .map(|piece| piece.0)
+        .into_iter()
+        .chain(pieces.iter().map(|piece| piece.2))
+        .collect();
+    let (w, h) = (width as usize, height as usize);
+    let inside = sue_draw::fill_outlines(&[ring], w, h);
+    let mut spans = Vec::new();
+    for (y, row) in inside.chunks(w.max(1)).enumerate() {
+        let y = y as i32;
+        if y < clip.y0 || y >= clip.y1 {
+            continue;
+        }
+        let mut x = 0;
+        for run in row.chunk_by(|a, b| a == b) {
+            let end = x + run.len() as i32;
+            let (x0, x1) = (x.max(clip.x0), end.min(clip.x1));
+            if run[0] && x0 < x1 {
+                spans.push(Span { y, x0, x1 });
+            }
+            x = end;
+        }
+    }
+    spans
+}
+
 /// `color` at `opacity` laid over one straight-alpha RGBA pixel.
 fn lay_over(pixel: &mut [u8], color: [u8; 3], opacity: f32) {
     let under = f32::from(pixel[3]) / 255.0 * (1.0 - opacity);
@@ -45,6 +77,19 @@ fn lay_over(pixel: &mut [u8], color: [u8; 3], opacity: f32) {
         *channel = mixed.round() as u8;
     }
     pixel[3] = (alpha * 255.0).round() as u8;
+}
+
+/// `color` at `opacity` mixed by `blend` with one straight-alpha RGBA pixel.
+fn lay_blended(pixel: &mut [u8], color: [u8; 3], opacity: f32, blend: BlendMode) {
+    if blend == BlendMode::Normal {
+        return lay_over(pixel, color, opacity);
+    }
+    let unit = |v: u8| f32::from(v) / 255.0;
+    let under = [unit(pixel[0]), unit(pixel[1]), unit(pixel[2]), unit(pixel[3])];
+    let over = [unit(color[0]), unit(color[1]), unit(color[2]), opacity];
+    for (channel, value) in pixel.iter_mut().zip(blend.composite(under, over)) {
+        *channel = (value * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
 }
 
 /// What a segment's pixel rows depend on: its curve, radii and whether it
@@ -110,15 +155,22 @@ fn coverage([width, height]: [u32; 2], spans: &[Span], blur: f32) -> Option<Cove
     Some(Coverage { x0: x0 as usize, y0: y0 as usize, w, h, mask })
 }
 
-/// `color` at `opacity` laid over `pixels` where `cover` says.
-fn lay_soft(pixels: &mut [u8], width: u32, cover: &Coverage, color: [u8; 3], opacity: f32) {
+/// `color` at `opacity` laid over `pixels` where `cover` says, mixed by `blend`.
+fn lay_soft(
+    pixels: &mut [u8],
+    width: u32,
+    cover: &Coverage,
+    color: [u8; 3],
+    opacity: f32,
+    blend: BlendMode,
+) {
     for (i, &c) in cover.mask.iter().enumerate() {
         if c <= 1e-3 {
             continue;
         }
         let (x, y) = (cover.x0 + i % cover.w, cover.y0 + i / cover.w);
         let at = (y * width as usize + x) * 4;
-        lay_over(&mut pixels[at..at + 4], color, opacity * c.min(1.0));
+        lay_blended(&mut pixels[at..at + 4], color, opacity * c.min(1.0), blend);
     }
 }
 
@@ -176,7 +228,7 @@ pub(super) fn lay_area_cover(
                 }
             }
         }
-        Some(color) => lay_soft(pixels, width, &cover, color, opacity),
+        Some(color) => lay_soft(pixels, width, &cover, color, opacity, BlendMode::Normal),
         None if alpha_lock => {}
         None => erase_soft(pixels, width, &cover, opacity),
     }
@@ -286,15 +338,19 @@ fn lay_texture(
 /// A Pictor stroke under way.
 #[derive(Debug)]
 pub(crate) struct DrawStroke {
+    /// Lasso fill: the line is closed and its inside filled with it.
+    lasso: bool,
     /// Where the layer sits in the picture.
     offset: [i64; 2],
     fitter: Fitter,
     color: [u8; 3],
+    /// How the paint mixes with the pixels under it when the pen lifts.
+    blend: BlendMode,
     /// Unless it paints, [`Self::color`] is only the preview's.
     effect: Effect,
     /// How much the stroke covers what is under it, 0 to 1.
     opacity: f32,
-    /// Liquify's Hardness, 0 to 1.
+    /// The share of Liquify's radius that works in full, 0 to 1.
     hardness: f32,
     /// How soft the edge is (pixels).
     blur: f32,
@@ -487,6 +543,15 @@ impl DrawStroke {
         let alpha = (shown * 255.0).round() as u8;
         let color = Color32::from_rgba_unmultiplied(r, g, b, alpha);
         let (ox, oy) = (self.offset[0] as f32, self.offset[1] as f32);
+        // Lasso fill shows the edge that will close it.
+        if self.lasso
+            && let (Some(first), Some(last)) = (self.line.knots().first(), self.line.knots().last())
+        {
+            let place = |p: Vec2| screen([p.x + ox, p.y + oy]);
+            let (a, b) = (last.pos, first.pos);
+            let closing = [(a, last.radius.max(0.5), b, first.radius.max(0.5))];
+            painter.add(Shape::mesh(vector_mesh(&closing, color, &place)));
+        }
         let mut mesh = Mesh::default();
         // Small brushes: the true pixel filter, flat rectangles over the
         // very pixels lifting will write.
@@ -660,6 +725,7 @@ impl SuePaint {
         let size_across = size_across(sub.tip.size, sub.tip.screen_size, doc.view.zoom);
         let steady = sub.stabilization.min(100) as f32 / 100.0;
         Some(DrawStroke {
+            lasso: sub.tool == Tool::Figure,
             offset,
             // Fitted as finely as the brush can show and no finer (see
             // `live_settings`), so a big brush has few knobs and a cheap
@@ -674,9 +740,12 @@ impl SuePaint {
                 Effect::Blur | Effect::Liquify(_) => [128; 3],
             },
             effect,
+            // Only the Pictor lists Blending mode.
+            blend: if sub.tool == Tool::Pictor { sub.blend } else { BlendMode::Normal },
             opacity: sub.tip.opacity.clamp(0.0, 1.0),
-            hardness: sub.tip.hardness,
-            // The edge is as soft as Blur edge says; there is no Hardness.
+            // Liquify works in full out to where Blur edge starts.
+            hardness: 1.0 - (sub.tip.blur / 100.0).clamp(0.0, 1.0),
+            // The edge is as soft as Blur edge says.
             blur: sub.tip.blur,
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
@@ -725,21 +794,43 @@ impl SuePaint {
         // By the rules of pixel mode: a pixel is on when its center is
         // within the stroke.
         let line = stroke.steadied().with_mode(Mode::Pixel);
-        let spans = line.pixel_spans(stroke.clip);
+        let mut spans = line.pixel_spans(stroke.clip);
+        let (lasso, clip, offset) = (stroke.lasso, stroke.clip, stroke.offset);
+        // Lasso fill stays within the selection.
+        let selection = lasso
+            .then(|| self.docs.get(self.active).and_then(|doc| doc.selection.clone()))
+            .flatten();
         let (color, opacity) = (stroke.color, stroke.opacity);
-        let blur = stroke.blur;
+        let (blur, blend) = (stroke.blur, stroke.blend);
         let (texture, scale) = (stroke.texture.take(), stroke.size);
         let effect = stroke.effect;
         let label = match effect {
+            Effect::Paint if lasso => tr!("figure"),
             Effect::Paint => tr!("tool-pictor"),
             Effect::Erase => tr!("eraser"),
             Effect::Blur | Effect::Liquify(_) => tr!("blend"),
         };
         let reach = (scale * BLUR_PER_SIZE).round().max(1.0) as usize;
         self.rewrite(cx, &label, |pixels, width, height| {
-            let Some(cover) = coverage([width, height], &spans, blur) else {
+            if lasso {
+                spans.extend(inside_spans(&line, clip, width, height));
+                spans = joined(spans);
+            }
+            let Some(mut cover) = coverage([width, height], &spans, blur) else {
                 return;
             };
+            if let Some(selection) = &selection {
+                let [across, down] = selection.size().map(i64::from);
+                for (i, c) in cover.mask.iter_mut().enumerate() {
+                    let x = (cover.x0 + i % cover.w) as i64 + offset[0];
+                    let y = (cover.y0 + i / cover.w) as i64 + offset[1];
+                    *c *= if x >= 0 && y >= 0 && x < across && y < down {
+                        selection.at(x as u32, y as u32)
+                    } else {
+                        0.0
+                    };
+                }
+            }
             match effect {
                 Effect::Erase => return erase_soft(pixels, width, &cover, opacity),
                 Effect::Blur => return blur_soft(pixels, width, height, &cover, reach, opacity),
@@ -747,7 +838,7 @@ impl SuePaint {
                 // Warped above, along the line rather than over its cover.
                 Effect::Liquify(_) => return,
             }
-            lay_soft(pixels, width, &cover, color, opacity);
+            lay_soft(pixels, width, &cover, color, opacity, blend);
             if let Some(tile) = texture {
                 lay_texture(pixels, width, &cover, &line, &tile, scale, opacity);
             }

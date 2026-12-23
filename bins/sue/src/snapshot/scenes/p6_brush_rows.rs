@@ -22,10 +22,10 @@ pub(super) fn rows(tour: &mut Tour<'_>) -> Result<(), String> {
         tour.paint_command("sub_tool.detail");
         for (index, category) in [
             (1, "ink"),
-            (4, "brush-tip"),
-            (5, "spraying-effect"),
-            (6, "stroke"),
-            (13, "correction"),
+            (3, "brush-tip"),
+            (4, "spraying-effect"),
+            (5, "stroke"),
+            (12, "correction"),
         ] {
             tour.paint_go(&[&format!("detail/{index}")]);
             tour.shoot(&format!("36s-sue-paint-rows-{name}-detail-{category}"))?;

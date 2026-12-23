@@ -38,7 +38,6 @@ mod comic;
 mod corners;
 mod correct;
 mod eyedropper;
-mod figure;
 mod fill;
 mod frame;
 mod gradient;
@@ -99,19 +98,19 @@ impl SuePaint {
             | Tool::Brush
             | Tool::Airbrush
             | Tool::Decoration => self.brush_press(tool, &press, sub, cx),
-            Tool::Text => self.text_press(&press, sub, cx),
+            Tool::Text => self.text_press(&press, cx),
             Tool::Blend => self.blend_press(&press, &sub, cx),
             Tool::Ruler => self.ruler_press(&press, sub, cx),
-            Tool::Balloon => self.balloon_press(&press, sub, cx),
+            // A stub.
+            Tool::Balloon => {}
             Tool::Frame => self.frame_press(&press, sub, cx),
-            Tool::Figure => self.figure_press(&press, sub, cx),
             Tool::Fill | Tool::AutoSelect => self.fill_press(&press, sub, cx),
             Tool::Gradient => self.gradient_press(&press, sub, cx),
             // Selection starts a selection layer (`studio/selection_mode.rs`).
             Tool::Select => {}
             Tool::MoveLayer => self.move_press(&press, &sub, cx),
             Tool::Operation => self.operation_press(&press, &sub, cx),
-            Tool::Pictor | Tool::Eraser => self.pictor_press(&press, sub, cx),
+            Tool::Pictor | Tool::Eraser | Tool::Figure => self.pictor_press(&press, sub, cx),
             Tool::CorrectLine => {}
         }
     }
@@ -143,9 +142,7 @@ impl SuePaint {
             Some(Gesture::RulerPen { .. }) => self.ruler_pen_drag(pos, viewport, size),
             Some(Gesture::Comic(_)) => self.comic_drag(pos, viewport, size),
             Some(Gesture::LightTable { .. }) => self.light_table_drag(pos, viewport, size, cx),
-            Some(
-                Gesture::Outline { .. } | Gesture::LassoFill { .. },
-            ) => {
+            Some(Gesture::LassoFill { .. }) => {
                 self.trace_drag(pos, viewport, size);
             }
             Some(Gesture::Bucket { .. }) => self.bucket_drag(pos, viewport, size),
@@ -158,7 +155,7 @@ impl SuePaint {
     }
 
     /// The box or line most tools drag out (a selection, a figure, a
-    /// gradient, a ruler, a frame, a balloon, a dust box) carried on to
+    /// gradient, a ruler, a frame, a dust box) carried on to
     /// `pos`.
     fn shape_drag(&mut self, pos: Pos2, viewport: Rect, size: [u32; 2]) {
         let (
@@ -175,13 +172,10 @@ impl SuePaint {
         *to = p;
     }
 
-    /// An outline traced freehand (the balloon pen, Text on
-    /// Curve, lasso fill) carried on to `pos`.
+    /// A lasso fill's outline, traced freehand, carried on to `pos`.
     fn trace_drag(&mut self, pos: Pos2, viewport: Rect, size: [u32; 2]) {
         let (
-            Some(
-                Gesture::Outline { points, .. } | Gesture::LassoFill { points, .. },
-            ),
+            Some(Gesture::LassoFill { points, .. }),
             Some(doc),
         ) = (self.gesture.as_mut(), self.docs.get_mut(self.active))
         else {
@@ -214,11 +208,9 @@ impl SuePaint {
                 from,
                 to,
             } => match tool {
-                Tool::Figure => self.figure_release(from, to, &sub, size, cx),
                 Tool::Gradient => self.gradient(from, to, &sub, cx),
                 Tool::Frame => self.frame_drag(from, to, &sub, cx),
                 Tool::Ruler => self.ruler_drag(from, to, &sub, cx),
-                Tool::Balloon => self.balloon_drag(from, to, &sub, cx),
                 Tool::CorrectLine => self.remove_dust(from, to, &sub, cx),
                 Tool::Operation => self.select_layers_in(from, to, &sub, cx),
                 Tool::Zoom => self.zoom_area(from, to, &sub, viewport, size),
@@ -241,13 +233,6 @@ impl SuePaint {
                 ..
             } => self.finish_pose(cx, layer, &base, &before, Some(stood)),
             gesture @ Gesture::RulerHandle { .. } => self.ruler_handle_release(gesture, cx),
-            Gesture::Outline { sub, points } if sub.tool == Tool::Text => {
-                self.text_on_curve(&points, cx);
-            }
-            Gesture::Outline { sub, points } if sub.tool == Tool::Frame => {
-                self.frame_drawn(points, &sub, cx);
-            }
-            Gesture::Outline { sub, points } => self.balloon_drawn(points, &sub, cx),
             Gesture::Comic(edit) => self.finish_comic_edit(*edit, cx),
             gesture @ Gesture::LightTable { .. } => self.light_table_let_go(gesture, cx),
             Gesture::LassoFill { sub, close, points } => {

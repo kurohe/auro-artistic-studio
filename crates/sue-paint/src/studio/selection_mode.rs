@@ -1,7 +1,7 @@
 //! The Selection tool as a shortcut to a selection layer.
 //!
 //! Picking the Selection tool makes a layer and hands the canvas, Sub Tool
-//! and Tool Property over to the Figure and the brush tools, which draw
+//! and Tool Property over to the Pictor and the brush tools, which draw
 //! what is to be selected on it. Tool Property gets one more button,
 //! Confirm selection: it puts the layer in Selection mode and groups the
 //! selected layers with it in a folder the Layer palette does not list
@@ -14,7 +14,7 @@ use crate::tools::Tool;
 
 /// The tools a selection is drawn with.
 const DRAWING: [Tool; 6] = [
-    Tool::Figure,
+    Tool::Pictor,
     Tool::Pen,
     Tool::Pencil,
     Tool::Brush,
@@ -41,16 +41,16 @@ impl SuePaint {
         let session = self.selection_session;
         match session {
             None if tool == Tool::Select => self.begin_selection(cx),
-            Some(_) if tool == Tool::Select => self.toolbox.pick(Tool::Figure),
+            Some(_) if tool == Tool::Select => self.toolbox.pick(Tool::Pictor),
             Some(_) if !DRAWING.contains(&tool) => self.selection_session = None,
             _ => {}
         }
     }
 
     /// A new layer over the current one to draw the selection on, with the
-    /// Figure tool in hand.
+    /// Pictor in hand.
     pub(crate) fn begin_selection(&mut self, cx: &mut AppletContext<'_>) {
-        self.toolbox.pick(Tool::Figure);
+        self.toolbox.pick(Tool::Pictor);
         let selected = self.picked_layers(&cx.world.arena);
         let Some(picture) = self.picture() else {
             return;

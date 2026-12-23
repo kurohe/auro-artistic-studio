@@ -39,10 +39,14 @@ pub use fit_pen_stroke_to_vectors::{Dab, Fitter, Settings, live_settings};
 mod fill_pixels_from_vectors;
 pub use fill_pixels_from_vectors::Span;
 
+#[path = "effects/choose_blend_mode.rs"]
+mod choose_blend_mode;
+pub use choose_blend_mode::BlendChoice;
+
 #[path = "brush/list_brush_options.rs"]
 mod list_brush_options;
 pub use list_brush_options::{
-    AUTO_SELECT, BLEND, BrushOption, CLOSE_FILL, ERASER, FILL, PICTOR, Section, SectionKind,
+    AUTO_SELECT, BLEND, BrushOption, CLOSE_FILL, ERASER, FILL, LASSO, PICTOR, Section, SectionKind,
 };
 #[path = "brush/scale_settings_by_brush_size.rs"]
 mod scale_settings_by_brush_size;
@@ -53,3 +57,7 @@ pub use simplify_line_by_brush_size::{dynamic_amount, simplify_line};
 #[path = "brush/map_texture_along_stroke.rs"]
 mod map_texture_along_stroke;
 pub use map_texture_along_stroke::map_texture;
+
+#[path = "pixels/store_sparse_chunks.rs"]
+mod store_sparse_chunks;
+pub use store_sparse_chunks::{CHUNK, ChunkAt, LEVELS, Plane, Rgba, level_for};

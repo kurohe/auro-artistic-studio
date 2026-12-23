@@ -433,7 +433,7 @@ fn fill_and_auto_select_show_their_area_and_reference_rows() {
         "Leave out text layers",
         "Leave out paper layers",
         "Leave out locked layers",
-        "Anti-aliasing",
+        "Blur edge",
     ] {
         assert!(
             driver.rect_of(row).is_some() || widget(&mut driver, row).is_some(),

@@ -95,13 +95,13 @@ impl Default for NewPicture {
             width: 1600,
             height: 1200,
             dpi: 72.0,
-            paper: Some(Color::srgb8(255, 255, 255)),
+            paper: None,
             timelapse: false,
         }
     }
 }
 
-/// The edit that creates a picture with its paper and one empty layer, and
+/// The edit that creates a picture with one empty layer (and a paper, if asked), and
 /// the picture's id.
 ///
 /// # Errors

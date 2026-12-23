@@ -343,7 +343,6 @@ impl SuePaint {
         if let Some(doc) = self.docs.get(self.active) {
             self.on_screen = on_screen(&doc.view, viewport, size, ctx.pixels_per_point());
         }
-        let visible = self.on_screen.0;
         // The new engine's stroke: this frame's samples to its worker, and
         // what it laid since the last frame.
         self.engine_frame(viewport, size, cx);
@@ -353,13 +352,6 @@ impl SuePaint {
         }
         if self.gesture.is_some() {
             ctx.request_repaint();
-        } else if let Some(doc) = self.docs.get_mut(self.active) {
-            // Between strokes, what was shown coarse or was off screen
-            // comes to full detail, a little each frame.
-            let tiles = 32 * crate::composite::workers();
-            if doc.compositor.refine(&cx.world.arena, visible, tiles) {
-                ctx.request_repaint();
-            }
         }
     }
 }

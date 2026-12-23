@@ -10,7 +10,6 @@
 mod brush;
 mod comic;
 mod effect;
-mod figure;
 mod figure3d;
 mod fill;
 mod operation;
@@ -53,10 +52,8 @@ pub(super) fn is_liquify_mode(mode: u8) -> bool {
 pub(crate) enum Category {
     /// Brush Size and how the pen changes it.
     BrushSize,
-    /// Opacity, hardness, color mixing: how the ink goes down.
+    /// Opacity, color mixing: how the ink goes down.
     Ink,
-    /// Anti-aliasing.
-    AntiAliasing,
     /// Ready-made brush shapes to apply, and registering one.
     BrushShape,
     /// The tip's shape and how it turns.
@@ -95,10 +92,9 @@ pub(crate) enum Category {
 
 impl Category {
     /// Every category, in the list's order.
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::BrushSize,
         Self::Ink,
-        Self::AntiAliasing,
         Self::BrushShape,
         Self::BrushTip,
         Self::SprayingEffect,
@@ -123,7 +119,6 @@ impl Category {
         match self {
             Self::BrushSize => tr!("detail-brush-size"),
             Self::Ink => tr!("detail-ink"),
-            Self::AntiAliasing => tr!("detail-anti-aliasing"),
             Self::BrushShape => tr!("detail-brush-shape"),
             Self::BrushTip => tr!("detail-brush-tip"),
             Self::SprayingEffect => tr!("detail-spraying-effect"),
@@ -149,7 +144,6 @@ impl Category {
         match self {
             Self::BrushSize => tr!("detail-help-brush-size"),
             Self::Ink => tr!("detail-help-ink"),
-            Self::AntiAliasing => tr!("detail-help-anti-aliasing"),
             Self::BrushShape => tr!("detail-help-brush-shape"),
             Self::BrushTip => tr!("detail-help-brush-tip"),
             Self::SprayingEffect => tr!("detail-help-spraying-effect"),
@@ -698,24 +692,22 @@ pub(crate) fn blend_mode_row(
     id: &str,
     blend: &mut sue_model::BlendMode,
 ) -> bool {
-    let modes: Vec<String> = sue_model::BlendMode::ALL
+    let mut choice = sue_draw::BlendChoice::new(&sue_model::BlendMode::ALL, Some(*blend));
+    let modes: Vec<String> = choice
+        .modes
         .iter()
         .map(|mode| sue_lang::translate("model", mode.label()))
         .collect();
-    let mut chosen = sue_model::BlendMode::ALL
-        .iter()
-        .position(|mode| mode == blend)
-        .unwrap_or(0);
     let changed = rows.choice(
         ui,
         id,
         Category::Ink,
         &tr!("blending-mode"),
-        &mut chosen,
+        &mut choice.chosen,
         &modes,
     );
-    if changed {
-        *blend = sue_model::BlendMode::ALL[chosen];
+    if changed && let Some(mode) = choice.picked() {
+        *blend = mode;
     }
     changed
 }
@@ -746,7 +738,7 @@ impl SuePaint {
                 // The Pictor and the Eraser list their own checklist: they are
                 // fitted and written as plain pixels, so most brush rows do
                 // nothing.
-                if matches!(tool, Tool::Pictor | Tool::Eraser) {
+                if matches!(tool, Tool::Pictor | Tool::Eraser | Tool::Figure) {
                     paint::pictor_properties(
                         ui,
                         rows,
@@ -755,12 +747,7 @@ impl SuePaint {
                     );
                     return None;
                 }
-                // Vector magnet is a correction of the line: in Sub Tool
-                // Detail it shows with Correction, with its eye.
                 let sub = self.toolbox.current_mut();
-                if tool == Tool::Figure {
-                    figure::figure_properties(ui, rows, sub);
-                }
                 command = paint::paint_properties(ui, rows, tool, sub, &mut self.brush_work);
             }
             Tool::Fill | Tool::AutoSelect => {
@@ -791,7 +778,6 @@ impl SuePaint {
             }
             Tool::Blend => paint::blend_properties(ui, rows, sub),
             Tool::Frame => comic::frame_properties(ui, rows, sub),
-            Tool::Balloon => comic::balloon_properties(ui, rows, sub),
             Tool::Text => text::text_properties(ui, rows, sub, self.typing.as_mut(), theme),
             // The Operation tool's four sub tools.
             Tool::Operation => operation::operation_properties(ui, rows, sub),

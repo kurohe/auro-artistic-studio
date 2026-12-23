@@ -20,7 +20,7 @@ use crate::panels::Flow;
 use crate::panels::tool_property::is_liquify_mode;
 use crate::studio::SuePaint;
 use crate::tools::layout::ToolLayout;
-use crate::tools::{SATURATED_LINES, SPEED_LINES, Tool, ToolSlot};
+use crate::tools::{Tool, ToolSlot};
 
 /// The file in Sue Paint's data folder that keeps the tool palette's
 /// arrangement between runs.
@@ -48,19 +48,13 @@ pub(crate) fn slot_wm_icon(slot: &ToolSlot) -> WmIcon {
 }
 
 /// The icon a tool palette entry shows instead of its tool's: Liquify's,
-/// and for the Figure tool the icon of the group of its picked sub tool
-/// (direct draw, saturated line or speed line).
+/// and the Figure stub's.
 pub(crate) fn slot_special_icon(slot: &ToolSlot) -> Option<WmIcon> {
     if slot_is_liquify(slot) {
         return Some(WmIcon::ToolLiquify);
     }
     if slot.kind == Tool::Figure {
-        return match slot.subs().get(slot.picked()).map(|sub| sub.mode) {
-            Some(SATURATED_LINES) => Some(WmIcon::ToolSaturatedLine),
-            Some(SPEED_LINES) => Some(WmIcon::ToolSpeedLine),
-            Some(_) => Some(WmIcon::ToolDirectDraw),
-            None => None,
-        };
+        return Some(WmIcon::ToolDirectDraw);
     }
     None
 }
@@ -680,20 +674,5 @@ mod tests {
             .find(|slot| slot.name == "Liquify")
             .expect("Liquify is a tool");
         assert_eq!(slot_wm_icon(liquify), WmIcon::ToolLiquify);
-        // One Figure button whose icon follows its picked group.
-        let mut toolbox = crate::tools::Toolbox::default();
-        toolbox.pick(Tool::Figure);
-        let at = toolbox.current_slot();
-        let icon_of = |toolbox: &crate::tools::Toolbox| slot_wm_icon(&toolbox.slots()[at]);
-        assert_eq!(icon_of(&toolbox), WmIcon::ToolDirectDraw);
-        let sub = |toolbox: &crate::tools::Toolbox, mode| {
-            toolbox.slots()[at].subs().iter().position(|s| s.mode == mode)
-        };
-        let saturated = sub(&toolbox, SATURATED_LINES).expect("saturated line");
-        toolbox.pick_sub(Tool::Figure, saturated);
-        assert_eq!(icon_of(&toolbox), WmIcon::ToolSaturatedLine);
-        let speed = sub(&toolbox, SPEED_LINES).expect("speed line");
-        toolbox.pick_sub(Tool::Figure, speed);
-        assert_eq!(icon_of(&toolbox), WmIcon::ToolSpeedLine);
     }
 }
