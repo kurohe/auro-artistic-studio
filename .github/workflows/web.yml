@@ -1,6 +1,6 @@
 # Sue in the browser: builds the WebAssembly version (packaging/web) on
 # every push to main and publishes it in the try/ folder of the gh-pages
-# branch, which GitHub Pages serves as https://magigun.github.io/sue/try/.
+# branch.
 # Only try/ changes; the rest of the site is left as it is.
 name: Web
 

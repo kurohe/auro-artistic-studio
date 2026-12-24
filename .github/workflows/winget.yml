@@ -1,5 +1,5 @@
 # Sends each published release to winget as a pull request to
-# microsoft/winget-pkgs, so `winget install MagiGun.Sue` installs it.
+# microsoft/winget-pkgs, so `winget install kurohe.AuroArtisticStudio` installs it.
 #
 # Needs the WINGET_TOKEN secret: a classic personal access token with the
 # public_repo scope, from the GitHub account the pull requests come from
