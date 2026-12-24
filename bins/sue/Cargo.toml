@@ -12,7 +12,6 @@ default-run = "sue"
 
 [dependencies]
 egui.workspace = true
-sue-addon = { path = "../../crates/sue-addon" }
 sue-core.workspace = true
 sue-io.workspace = true
 sue-lang.workspace = true
@@ -22,8 +21,6 @@ sue-pkg.workspace = true
 sue-platform.workspace = true
 sue-rice.workspace = true
 sue-wm.workspace = true
-zune-core.workspace = true
-zune-png.workspace = true
 
 [lints]
 workspace = true

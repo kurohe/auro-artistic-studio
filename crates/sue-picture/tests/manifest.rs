@@ -44,7 +44,6 @@ fn the_engine_depends_on_no_studio_and_no_interface_crate() {
             "sue-lang",
             "sue-model",
             "sue-platform",
-            "sue-type",
             // The figure asset is packed, and glTF models are JSON.
             "miniz_oxide",
             "serde_json"

@@ -13,20 +13,27 @@
 //!
 //! Specification: `HUMANZ.md` §4.
 
-mod error;
-mod gui;
-mod parameter;
-mod parser;
-mod profile;
-mod schema;
-mod value;
+#[path = "errors/report_rice_problems.rs"]
+mod report_rice_problems;
+#[path = "files/read_rice_lines.rs"]
+mod read_rice_lines;
+#[path = "settings/define_value_types.rs"]
+mod define_value_types;
+#[path = "settings/infer_setting_types.rs"]
+mod infer_setting_types;
+#[path = "settings/store_and_save_settings.rs"]
+mod store_and_save_settings;
+#[path = "screen/describe_settings_screen.rs"]
+mod describe_settings_screen;
+#[path = "hardware/set_frame_budgets.rs"]
+mod set_frame_budgets;
 
-pub use error::{RiceDiagnostic, RiceError};
-pub use gui::{Control, SettingsSection, SettingsTree, SettingsWidget};
-pub use parameter::{RiceDeclaration, RiceParameter};
-pub use profile::{FrameBudget, HardwareProfile};
-pub use schema::{RegisterOutcome, RiceEntry, RiceSchema, SetRiceValue, SetRiceValues};
-pub use value::{Keybind, Keybinds, Rgba, RiceValue};
+pub use report_rice_problems::{RiceDiagnostic, RiceError};
+pub use describe_settings_screen::{Control, SettingsSection, SettingsTree, SettingsWidget};
+pub use infer_setting_types::{RiceDeclaration, RiceParameter};
+pub use set_frame_budgets::{FrameBudget, HardwareProfile};
+pub use store_and_save_settings::{RegisterOutcome, RiceEntry, RiceSchema, SetRiceValue, SetRiceValues};
+pub use define_value_types::{Keybind, Keybinds, Rgba, RiceValue};
 
 /// The rice Sue ships with. Its keys match the declarations of the engine
 /// crates (tested in `sue-wm`).

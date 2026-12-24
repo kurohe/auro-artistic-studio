@@ -18,32 +18,44 @@
 //! | [`Geometry`] / [`Transform`] | 3D, CAD, BIM, vector art, rigging, game levels |
 //! | [`PageLayout`] | desktop publishing, books, slides, PDF pages, drawing sheets |
 //! | [`picture`] / [`BlendMode`] | painting, photo editing, compositing, textures, thumbnails |
-//! | [`brush`] / [`BrushPreset`] | every studio that paints: brushes, brush sets, stored strokes |
 //! | [`Encoded`] | any file Sue cannot decode yet, kept byte for byte |
 //! | [`Foreign`] | what a foreign format holds that Sue does not map, kept for the way back |
 //!
 //! Features that need something new add their own component type the same
 //! way (see `HUMANZ.md` §8), and register it with [`register`].
 
+#[path = "pictures/blend_layers_together.rs"]
 mod blend;
-pub mod brush;
+#[path = "writing/track_text_changes.rs"]
 pub mod changes;
+#[path = "writing/comment_on_text.rs"]
 pub mod comments;
+#[path = "writing/build_tables_of_contents.rs"]
 pub mod contents;
+#[path = "motion/animate_values_with_curves.rs"]
 mod curve;
+#[path = "imports/keep_undecoded_files.rs"]
 mod encoded;
+#[path = "imports/keep_foreign_format_data.rs"]
 pub mod foreign;
+#[path = "shapes/model_geometry_and_transforms.rs"]
 mod geometry;
+#[path = "data/link_nodes_into_graphs.rs"]
 mod graph;
+#[path = "shapes/lay_out_pages.rs"]
 mod layout;
+#[path = "writing/shape_long_manuscripts.rs"]
 pub mod manuscript;
+#[path = "pictures/stack_picture_layers.rs"]
 pub mod picture;
+#[path = "motion/arrange_clips_on_timelines.rs"]
 mod sequence;
+#[path = "data/store_tables_of_cells.rs"]
 mod table;
+#[path = "writing/format_rich_text.rs"]
 mod text;
 
 pub use blend::BlendMode;
-pub use brush::BrushPreset;
 pub use curve::{Animation, Curve, Interpolation, Key, Response};
 pub use encoded::Encoded;
 pub use foreign::Foreign;
@@ -99,8 +111,6 @@ pub mod class {
     /// A long piece of writing: a binder of folders and documents (see
     /// [`crate::manuscript`]).
     pub const MANUSCRIPT: &str = "sue.manuscript";
-    /// A brush ([`crate::BrushPreset`]); a brush set is a folder of them.
-    pub const BRUSH: &str = "sue.brush";
 }
 
 /// Registers every model component type.
@@ -116,7 +126,6 @@ pub fn register(registry: &mut ComponentRegistry) {
         .register::<Transform>()
         .register::<PageLayout>()
         .register::<Encoded>();
-    registry.register::<BrushPreset>();
     registry.register::<Foreign>();
 }
 

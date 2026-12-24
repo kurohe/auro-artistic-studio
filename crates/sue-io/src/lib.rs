@@ -17,26 +17,47 @@
 //!
 //! Specification: `HUMANZ.md` §2.
 
+#[path = "sound/decode_and_encode_sound.rs"]
 mod audio;
+#[path = "brushes/read_brush_files.rs"]
 pub mod brushes;
+#[path = "ingest/map_unknown_bytes.rs"]
 mod bytemap;
+#[path = "clip/open_clip_files.rs"]
 pub mod clip;
+#[path = "handlers/core/build_format_registry.rs"]
 mod formats;
+#[path = "ingest/ingest_into_arena.rs"]
 mod ingest;
+#[path = "pictures/code_jpeg_xl.rs"]
 mod jxl;
+#[path = "layered/open_as_layers.rs"]
 mod layered;
+#[path = "documents/write_pdf.rs"]
 pub mod pdf;
+#[path = "pictures/transform_and_save_pictures.rs"]
 pub mod picture_ops;
+#[path = "pictures/code_other_pictures.rs"]
 mod pictures;
+#[path = "photoshop/read_and_write_psd.rs"]
 pub mod psd;
+#[path = "documents/publish_files.rs"]
 pub mod publish;
+#[path = "pictures/code_png_and_jpeg.rs"]
 mod raster;
+#[path = "ingest/sniff_by_content.rs"]
 mod sniff;
+#[path = "database/read_and_write_sqlite.rs"]
 pub mod sqlite;
+#[path = "documents/read_svg.rs"]
 pub mod svg;
+#[path = "documents/transform_text.rs"]
 pub mod text_ops;
+#[path = "ingest/cache_tiles.rs"]
 mod tile_cache;
+#[path = "video/code_movies.rs"]
 mod video;
+#[path = "archives/read_and_write_zip.rs"]
 pub mod zip;
 
 pub use audio::{
@@ -44,11 +65,7 @@ pub use audio::{
     encode_wav, encode_wav_as, probe_audio, transform_sound, write_sound,
 };
 pub use bytemap::{byte_map_tile, shannon_entropy};
-pub use formats::{
-    AiffFormat, CompressedAudioFormat, DelimitedFormat, JpegFormat, JxlFormat, KeptFormat,
-    PictureFileFormat, PngFormat, SueFormat, TextFormat, WavFormat,
-    formats,
-};
+pub use formats::formats;
 pub use ingest::{
     IngestOptions, IngestView, Ingested, ingest_bytes, is_flat_picture, meta, route_label,
 };

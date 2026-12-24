@@ -1,0 +1,2167 @@
+//! Drawing figures, as in Clip Studio Paint: an armature that people pose
+//! to draw from, on a 3D layer. Sue ships no body, hand or head of its
+//! own: a figure's armature and surface come from an imported model
+//! ([`crate::model3d`]), and every operation (posing, limits, inverse
+//! kinematics) works on whatever joints that armature has.
+//!
+//! A figure is a model entity of class [`CLASS`] whose pose is its
+//! [`POSE`] property: the turn of every joint, in degrees about the
+//! joint's own x, y and z axes. A pose is kept as text by
+//! [`Pose::to_text`] (`v1;x,y,z;x,y,z;...`) and read back by
+//! [`Pose::from_text_for`]; joints a text lacks stay unturned and
+//! joints it has too many of are dropped. [`Pose::of`] reads a figure
+//! model's pose, [`set_pose`] is the one undo step that poses it, and
+//! [`aimed`] makes a pose from the directions bones should point in.
+//!
+//! Dragging a part pulls a limb through an invisible [`Handle`]: see
+//! [`reached`].
+
+use sue_core::txn::{ReplaceComponent, SetProperty};
+use sue_core::{Arena, Entity, EntityId, MeshBuffer3D, Value};
+use sue_model::{Geometry, PrimKind};
+
+use crate::doc::Edit;
+
+#[path = "drag_joints_into_poses.rs"]
+mod posing;
+#[path = "define_figure_rig.rs"]
+pub(crate) mod rig;
+#[path = "bend_figure_skin.rs"]
+pub(crate) mod skin;
+pub use posing::{
+    Handle, Limits, aimed_at, hanging, held, limb_of, limited, limits, moved, reached, retargeted,
+    turned,
+};
+
+/// The class of a drawing figure's model entity.
+pub const CLASS: &str = "sue.paint.figure";
+/// The pose, as text (see [`Pose::to_text`]).
+pub const POSE: &str = "figure.pose";
+/// How tall the figure is, in centimeters (`Float`).
+pub const HEIGHT: &str = "figure.height";
+/// Its head to body ratio: how many heads tall it is (`Float`).
+pub const HEADS: &str = "figure.heads";
+/// What the figure is: `body`, `hand` or `head` (`Text`).
+pub const KIND: &str = "figure.kind";
+/// A body's type: `male` or `female` (`Text`).
+pub const BUILD: &str = "figure.build";
+/// A body's shape on the body shape chart, whole and part by part (see
+/// [`Shape::to_text`], `Text`).
+pub const SHAPE: &str = "figure.shape";
+/// The head to body ratio follows the height, as a real person's does
+/// (`Bool`, Clip Studio Paint's Adjust head to body ratio with height).
+pub const FOLLOW: &str = "figure.follow_height";
+/// The body shape's sliders that are not at rest, as text: `key=value`
+/// with `;` between (see [`SLIDERS`], `Text`).
+pub const PARTS_TEXT: &str = "figure.parts";
+/// Which hand a hand figure is: `left` or `right` (`Text`).
+pub const SIDE: &str = "figure.side";
+/// The figure shows its guide lines (`Bool`, on unless set).
+pub const GUIDES: &str = "figure.guides";
+/// A body keeps to the ground as it is posed: it comes down when it
+/// sits or crouches (`Bool`; a figure from before this was kept does
+/// not).
+pub const GROUND: &str = "figure.ground";
+/// An imported figure keeps to joint angle limits (`Bool`; off unless
+/// set on: its file says nothing of how far its bones may turn, so the
+/// limits are the same wide ones for every bone).
+pub const LIMITS: &str = "figure.limits";
+/// The hands and feet pinned where they are while the rest of the body
+/// is posed: their joint numbers, `,` between (`Text`).
+pub const PINS: &str = "figure.pins";
+/// A body shows its anatomical detail: nipples and the shape between
+/// the legs (`Bool`; off unless set on, so a body is a smooth mannequin
+/// there, old files included).
+pub const ANATOMY: &str = "figure.anatomy";
+
+/// A body's type: how its shoulders, waist and hips are built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Build {
+    /// Broad shoulders, narrow hips: the figure as Sue Paint has made it.
+    #[default]
+    Male,
+    /// Narrower shoulders and waist, wider hips.
+    Female,
+}
+
+impl Build {
+    /// Every type, in the order people see them.
+    pub const ALL: [Self; 2] = [Self::Male, Self::Female];
+
+    /// Its name in [`BUILD`].
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Male => "male",
+            Self::Female => "female",
+        }
+    }
+
+    /// What people read, kept in English (`localize` shows it).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Male => "Male",
+            Self::Female => "Female",
+        }
+    }
+
+    /// The type named `key`; male for anything else.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "female" => Self::Female,
+            _ => Self::Male,
+        }
+    }
+}
+
+/// The parts of a body the body shape chart shapes, in order: the first
+/// is the whole body, the rest add to it.
+pub const PARTS: [&str; 5] = ["Full body", "Head", "Upper body", "Arms", "Legs"];
+
+/// A body's place on the body shape chart, whole and part by part: across
+/// from thin (-1) to fat (1), up from less muscle (-1) to more (1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shape(pub [[f32; 2]; PARTS.len()]);
+
+impl Shape {
+    /// The shape as text: `v1;` then every part's `thin to fat,muscle`.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        let parts: Vec<String> = self
+            .0
+            .iter()
+            .map(|[fat, muscle]| format!("{fat},{muscle}"))
+            .collect();
+        format!("v1;{}", parts.join(";"))
+    }
+
+    /// The shape `text` holds; the plain one for anything unreadable, and
+    /// every value kept on the chart.
+    #[must_use]
+    pub fn from_text(text: &str) -> Self {
+        let mut shape = Self::default();
+        let Some(rest) = text.strip_prefix("v1;") else {
+            return shape;
+        };
+        for (part, pair) in shape.0.iter_mut().zip(rest.split(';')) {
+            let mut values = pair
+                .split(',')
+                .map(|value| value.trim().parse::<f32>().unwrap_or(0.0));
+            for value in part.iter_mut() {
+                let read = values.next().unwrap_or(0.0);
+                *value = if read.is_finite() {
+                    read.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+            }
+        }
+        shape
+    }
+
+    /// Which part of [`PARTS`] joint `at` of [`JOINTS`] belongs to.
+    #[must_use]
+    pub fn part_of(at: usize) -> usize {
+        match at {
+            4 => 1,
+            0..=3 => 2,
+            5..=10 => 3,
+            _ => 4,
+        }
+    }
+
+    /// How much wider across and through joint `at` is drawn: the whole
+    /// body's place on the chart and its part's, added and kept on it.
+    #[must_use]
+    pub fn widths(&self, at: usize) -> [f32; 2] {
+        let part = Self::part_of(at);
+        let [fat, muscle] =
+            [0, 1].map(|axis| (self.0[0][axis] + self.0[part][axis]).clamp(-1.0, 1.0));
+        // The head and the trunk carry fat; the limbs carry muscle too.
+        let (bulk, depth) = match part {
+            1 => (0.05, 0.04),
+            2 => (0.1, 0.16),
+            _ => (0.22, 0.18),
+        };
+        let soft = 1.0 + 0.4 * fat;
+        [soft * (1.0 + bulk * muscle), soft * (1.0 + depth * muscle)]
+    }
+}
+
+/// Which hand a hand figure is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Side {
+    /// A left hand, as the hand figure is modeled.
+    #[default]
+    Left,
+    /// A right hand: the left hand's mirror image.
+    Right,
+}
+
+impl Side {
+    /// Its name in [`SIDE`].
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    /// The side named `key`; left for anything else.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "right" => Self::Right,
+            _ => Self::Left,
+        }
+    }
+}
+
+/// One slider of the body shape: a part of the body made longer, wider
+/// or more marked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slider {
+    /// Its name in [`PARTS_TEXT`] and in body shape materials.
+    pub key: &'static str,
+    /// What people read, kept in English (`localize` shows it).
+    pub name: &'static str,
+    /// The group it is listed under, as people read it.
+    pub group: &'static str,
+    /// Its least and most.
+    pub range: [f32; 2],
+    /// Its value on a new figure.
+    pub rest: f32,
+    /// Hand figures have it too.
+    pub hand: bool,
+}
+
+const fn slider(
+    key: &'static str,
+    name: &'static str,
+    group: &'static str,
+    range: [f32; 2],
+    rest: f32,
+    hand: bool,
+) -> Slider {
+    Slider {
+        key,
+        name,
+        group,
+        range,
+        rest,
+        hand,
+    }
+}
+
+const WHOLE: [f32; 2] = [-1.0, 1.0];
+const PART: [f32; 2] = [0.0, 1.0];
+
+/// The body shape's sliders, part by part, in the order people see
+/// them.
+pub const SLIDERS: [Slider; 54] = [
+    slider("age", "Age", "Whole body", WHOLE, 0.0, false),
+    slider("head_width", "Head width", "Head", WHOLE, 0.0, false),
+    slider("head_length", "Head length", "Head", WHOLE, 0.0, false),
+    slider("face_depth", "Head depth", "Head", WHOLE, 0.0, false),
+    slider("anime", "Drawn style", "Face", PART, 0.0, false),
+    slider("face_age", "Face age", "Face", WHOLE, 0.0, false),
+    slider("forehead", "Forehead height", "Face", WHOLE, 0.0, false),
+    slider("temples", "Temples", "Face", WHOLE, 0.0, false),
+    slider("cheeks", "Cheeks", "Face", WHOLE, 0.0, false),
+    slider("cheekbones", "Cheekbones", "Face", WHOLE, 0.0, false),
+    slider("jaw", "Jaw", "Face", WHOLE, 0.0, false),
+    slider("chin", "Chin length", "Face", WHOLE, 0.0, false),
+    slider("chin_width", "Chin width", "Face", WHOLE, 0.0, false),
+    slider("chin_forward", "Chin forward", "Face", WHOLE, 0.0, false),
+    slider("eye_size", "Eye size", "Eyes", WHOLE, 0.0, false),
+    slider("eye_spacing", "Eye spacing", "Eyes", WHOLE, 0.0, false),
+    slider("eye_height", "Eye height", "Eyes", WHOLE, 0.0, false),
+    slider("eye_slant", "Eye slant", "Eyes", WHOLE, 0.0, false),
+    slider("brows", "Eyebrow height", "Eyes", WHOLE, 0.0, false),
+    slider("nose_length", "Nose length", "Nose", WHOLE, 0.0, false),
+    slider("nose_width", "Nose width", "Nose", WHOLE, 0.0, false),
+    slider("nose_depth", "Nose depth", "Nose", WHOLE, 0.0, false),
+    slider("nose_height", "Nose height", "Nose", WHOLE, 0.0, false),
+    slider("nose_bridge", "Nose bridge", "Nose", WHOLE, 0.0, false),
+    slider("mouth_width", "Mouth width", "Mouth", WHOLE, 0.0, false),
+    slider("mouth_height", "Mouth height", "Mouth", WHOLE, 0.0, false),
+    slider("lips", "Lips", "Mouth", WHOLE, 0.0, false),
+    slider("ear_size", "Ear size", "Ears", WHOLE, 0.0, false),
+    slider("ear_wing", "Ears out", "Ears", WHOLE, 0.0, false),
+    slider("smile", "Smile", "Expression", PART, 0.0, false),
+    slider("angry", "Angry", "Expression", PART, 0.0, false),
+    slider("surprised", "Surprised", "Expression", PART, 0.0, false),
+    slider("sad", "Sad", "Expression", PART, 0.0, false),
+    slider("eyes_closed", "Eyes closed", "Expression", PART, 0.0, false),
+    slider("mouth_open", "Mouth open", "Expression", PART, 0.0, false),
+    slider("neck_length", "Neck length", "Neck", WHOLE, 0.0, false),
+    slider("neck_width", "Neck width", "Neck", WHOLE, 0.0, false),
+    slider(
+        "shoulders",
+        "Shoulder width",
+        "Shoulders",
+        WHOLE,
+        0.0,
+        false,
+    ),
+    slider("chest", "Chest", "Chest", WHOLE, 0.0, false),
+    slider("bust", "Bust", "Chest", WHOLE, 0.0, false),
+    slider("torso_length", "Torso length", "Chest", WHOLE, 0.0, false),
+    slider("waist", "Waist", "Waist", WHOLE, 0.0, false),
+    slider("hips", "Hips", "Hips", WHOLE, 0.0, false),
+    slider("arm_length", "Arm length", "Arms", WHOLE, 0.0, false),
+    slider("arm_width", "Arm width", "Arms", WHOLE, 0.0, true),
+    slider("hand_size", "Hand size", "Hands", WHOLE, 0.0, true),
+    slider("finger_length", "Finger length", "Hands", WHOLE, 0.0, true),
+    slider(
+        "finger_width",
+        "Finger thickness",
+        "Hands",
+        WHOLE,
+        0.0,
+        true,
+    ),
+    slider("veins", "Veins", "Hands", PART, 0.3, true),
+    slider("vein_pattern", "Vein pattern", "Hands", PART, 0.0, true),
+    slider(
+        "prominence",
+        "Tendon and knuckle prominence",
+        "Hands",
+        PART,
+        0.35,
+        true,
+    ),
+    slider("leg_length", "Leg length", "Legs", WHOLE, 0.0, false),
+    slider("leg_width", "Leg width", "Legs", WHOLE, 0.0, false),
+    slider("foot_size", "Foot size", "Feet", WHOLE, 0.0, false),
+];
+
+/// The groups the face sliders are listed under, in the order people read them.
+pub const FACE_GROUPS: [&str; 7] = [
+    "Head",
+    "Face",
+    "Eyes",
+    "Nose",
+    "Mouth",
+    "Ears",
+    "Expression",
+];
+
+/// The expressions: what people read, and the slider that makes each
+/// (none for the neutral face).
+pub const EXPRESSIONS: [(&str, Option<&str>); 5] = [
+    ("Neutral", None),
+    ("Smile", Some("smile")),
+    ("Angry", Some("angry")),
+    ("Surprised", Some("surprised")),
+    ("Sad", Some("sad")),
+];
+
+impl Slider {
+}
+
+/// The sliders' values on a new figure.
+const SLIDERS_REST: [f32; SLIDERS.len()] = {
+    let mut rest = [0.0; SLIDERS.len()];
+    let mut at = 0;
+    while at < SLIDERS.len() {
+        rest[at] = SLIDERS[at].rest;
+        at += 1;
+    }
+    rest
+};
+
+/// What a figure is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// A whole body ([`JOINTS`]).
+    #[default]
+    Body,
+    /// A hand ([`HAND`]).
+    Hand,
+    /// A head ([`HEAD_JOINTS`]).
+    Head,
+    /// A model imported from a file, posed by its own bones.
+    Imported,
+}
+
+impl Kind {
+    /// Its name in [`KIND`].
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Body => "body",
+            Self::Hand => "hand",
+            Self::Head => "head",
+            Self::Imported => "imported",
+        }
+    }
+
+    /// The kind named `key`; a body for anything else.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "hand" => Self::Hand,
+            "head" => Self::Head,
+            "imported" => Self::Imported,
+            _ => Self::Body,
+        }
+    }
+}
+
+/// A finger of three joints: proximal, middle and distal, from `at` on
+/// the palm, each bone up, `lengths` long and narrowing from `width`.
+const fn finger(
+    names: [&'static str; 3],
+    first: usize,
+    at: [f32; 3],
+    lengths: [f32; 3],
+    width: f32,
+) -> [Joint; 3] {
+    [
+        joint(
+            names[0],
+            Some(0),
+            at,
+            [0.0, lengths[0], 0.0],
+            [width, width * 0.95],
+            [width * 0.92, width * 0.86],
+            None,
+        ),
+        joint(
+            names[1],
+            Some(first),
+            [0.0, lengths[0], 0.0],
+            [0.0, lengths[1], 0.0],
+            [width * 0.9, width * 0.85],
+            [width * 0.84, width * 0.8],
+            None,
+        ),
+        joint(
+            names[2],
+            Some(first + 1),
+            [0.0, lengths[1], 0.0],
+            [0.0, lengths[2], 0.0],
+            [width * 0.82, width * 0.78],
+            [width * 0.72, width * 0.66],
+            None,
+        ),
+    ]
+}
+
+const INDEX: [Joint; 3] = finger(
+    [
+        "Index finger base",
+        "Index finger middle",
+        "Index finger tip",
+    ],
+    1,
+    [-0.028, 0.09, 0.0],
+    [0.042, 0.026, 0.021],
+    0.0095,
+);
+const MIDDLE: [Joint; 3] = finger(
+    [
+        "Middle finger base",
+        "Middle finger middle",
+        "Middle finger tip",
+    ],
+    4,
+    [-0.009, 0.092, 0.0],
+    [0.046, 0.029, 0.022],
+    0.0098,
+);
+const RING: [Joint; 3] = finger(
+    ["Ring finger base", "Ring finger middle", "Ring finger tip"],
+    7,
+    [0.01, 0.09, 0.0],
+    [0.043, 0.027, 0.021],
+    0.0092,
+);
+const LITTLE: [Joint; 3] = finger(
+    [
+        "Little finger base",
+        "Little finger middle",
+        "Little finger tip",
+    ],
+    10,
+    [0.028, 0.084, 0.0],
+    [0.034, 0.02, 0.018],
+    0.0082,
+);
+
+/// A hand (Clip Studio Paint 5.0's 3D hand): the palm facing +z with its
+/// fingers up, then the index, middle, ring and little fingers, then the
+/// thumb, each finger three joints. Bending a finger (about x) curls it
+/// toward the palm.
+pub const HAND: [Joint; 16] = [
+    joint(
+        "Palm",
+        None,
+        [0.0, 0.0, 0.0],
+        [0.0, 0.09, 0.0],
+        [0.04, 0.014],
+        [0.046, 0.013],
+        None,
+    ),
+    INDEX[0],
+    INDEX[1],
+    INDEX[2],
+    MIDDLE[0],
+    MIDDLE[1],
+    MIDDLE[2],
+    RING[0],
+    RING[1],
+    RING[2],
+    LITTLE[0],
+    LITTLE[1],
+    LITTLE[2],
+    joint(
+        "Thumb base",
+        Some(0),
+        [-0.03, 0.015, 0.012],
+        [-0.016, 0.03, 0.014],
+        [0.012, 0.011],
+        [0.011, 0.0095],
+        None,
+    ),
+    joint(
+        "Thumb middle",
+        Some(13),
+        [-0.016, 0.03, 0.014],
+        [-0.006, 0.026, 0.008],
+        [0.0098, 0.0092],
+        [0.0092, 0.0086],
+        None,
+    ),
+    joint(
+        "Thumb tip",
+        Some(14),
+        [-0.006, 0.026, 0.008],
+        [-0.003, 0.021, 0.005],
+        [0.0088, 0.0082],
+        [0.0074, 0.0068],
+        None,
+    ),
+];
+
+/// A head (Clip Studio Paint 5.1's 3D head), facing +z: the neck, the
+/// skull, then the jaw, nose, brow, eyes and ears on it, to turn, tilt
+/// and open the mouth.
+pub const HEAD_JOINTS: [Joint; 9] = [
+    joint(
+        "Neck",
+        None,
+        [0.0, 0.0, 0.0],
+        [0.0, 0.09, 0.0],
+        [0.05, 0.052],
+        [0.048, 0.05],
+        None,
+    ),
+    joint(
+        "Skull",
+        Some(0),
+        [0.0, 0.09, 0.0],
+        [0.0, 0.085, -0.01],
+        [0.075, 0.085],
+        [0.082, 0.095],
+        None,
+    ),
+    joint(
+        "Jaw",
+        Some(1),
+        [0.0, 0.012, 0.022],
+        [0.0, -0.042, 0.036],
+        [0.066, 0.042],
+        [0.042, 0.03],
+        None,
+    ),
+    joint(
+        "Nose",
+        Some(1),
+        [0.0, 0.045, 0.078],
+        [0.0, -0.028, 0.018],
+        [0.011, 0.009],
+        [0.018, 0.013],
+        None,
+    ),
+    joint(
+        "Brow",
+        Some(1),
+        [0.0, 0.082, 0.068],
+        [0.0, 0.0, 0.012],
+        [0.052, 0.012],
+        [0.05, 0.011],
+        None,
+    ),
+    joint(
+        "Left eye",
+        Some(1),
+        [0.032, 0.066, 0.068],
+        [0.0, 0.0, 0.008],
+        [0.016, 0.016],
+        [0.015, 0.015],
+        Some(6),
+    ),
+    joint(
+        "Right eye",
+        Some(1),
+        [-0.032, 0.066, 0.068],
+        [0.0, 0.0, 0.008],
+        [0.016, 0.016],
+        [0.015, 0.015],
+        Some(5),
+    ),
+    joint(
+        "Left ear",
+        Some(1),
+        [0.08, 0.06, -0.005],
+        [0.004, -0.04, 0.0],
+        [0.01, 0.022],
+        [0.009, 0.017],
+        Some(8),
+    ),
+    joint(
+        "Right ear",
+        Some(1),
+        [-0.08, 0.06, -0.005],
+        [-0.004, -0.04, 0.0],
+        [0.01, 0.022],
+        [0.009, 0.017],
+        Some(7),
+    ),
+];
+
+/// One joint: its name, the joint it hangs from, where it sits on that
+/// joint's bone at rest, its own bone, and the body part's half widths
+/// across (x) and through (z) at each end of the bone.
+#[derive(Clone, Copy, Debug)]
+pub struct Joint {
+    /// What people read.
+    pub name: &'static str,
+    /// The joint it hangs from (none for the hips).
+    pub parent: Option<usize>,
+    /// Where it sits in its parent's frame at rest.
+    pub offset: [f32; 3],
+    /// Its bone, in its own frame at rest.
+    pub bone: [f32; 3],
+    /// Half widths at the bone's start, across and through.
+    pub start: [f32; 2],
+    /// Half widths at the bone's end.
+    pub end: [f32; 2],
+    /// The joint on the other side (left for right and back), if any.
+    pub mirror: Option<usize>,
+}
+
+const fn joint(
+    name: &'static str,
+    parent: Option<usize>,
+    offset: [f32; 3],
+    bone: [f32; 3],
+    start: [f32; 2],
+    end: [f32; 2],
+    mirror: Option<usize>,
+) -> Joint {
+    Joint {
+        name,
+        parent,
+        offset,
+        bone,
+        start,
+        end,
+        mirror,
+    }
+}
+
+/// The figure's joints, parents first. The figure stands about 1.9 tall
+/// on the ground, facing +z; its left is +x.
+const BODY17: [Joint; 17] = [
+    joint(
+        "Hips",
+        None,
+        [0.0, 0.95, 0.0],
+        [0.0, 0.12, 0.0],
+        [0.15, 0.1],
+        [0.14, 0.09],
+        None,
+    ),
+    joint(
+        "Spine",
+        Some(0),
+        [0.0, 0.12, 0.0],
+        [0.0, 0.2, 0.0],
+        [0.13, 0.085],
+        [0.15, 0.095],
+        None,
+    ),
+    joint(
+        "Chest",
+        Some(1),
+        [0.0, 0.2, 0.0],
+        [0.0, 0.22, 0.0],
+        [0.17, 0.105],
+        [0.14, 0.09],
+        None,
+    ),
+    joint(
+        "Neck",
+        Some(2),
+        [0.0, 0.22, 0.0],
+        [0.0, 0.08, 0.0],
+        [0.05, 0.05],
+        [0.045, 0.045],
+        None,
+    ),
+    joint(
+        "Head",
+        Some(3),
+        [0.0, 0.08, 0.0],
+        [0.0, 0.22, 0.02],
+        [0.095, 0.105],
+        [0.09, 0.1],
+        None,
+    ),
+    joint(
+        "Left upper arm",
+        Some(2),
+        [0.2, 0.19, 0.0],
+        [0.0, -0.29, 0.0],
+        [0.05, 0.05],
+        [0.042, 0.042],
+        Some(8),
+    ),
+    joint(
+        "Left forearm",
+        Some(5),
+        [0.0, -0.29, 0.0],
+        [0.0, -0.26, 0.0],
+        [0.04, 0.04],
+        [0.032, 0.03],
+        Some(9),
+    ),
+    joint(
+        "Left hand",
+        Some(6),
+        [0.0, -0.26, 0.0],
+        [0.0, -0.11, 0.0],
+        [0.04, 0.018],
+        [0.035, 0.015],
+        Some(10),
+    ),
+    joint(
+        "Right upper arm",
+        Some(2),
+        [-0.2, 0.19, 0.0],
+        [0.0, -0.29, 0.0],
+        [0.05, 0.05],
+        [0.042, 0.042],
+        Some(5),
+    ),
+    joint(
+        "Right forearm",
+        Some(8),
+        [0.0, -0.29, 0.0],
+        [0.0, -0.26, 0.0],
+        [0.04, 0.04],
+        [0.032, 0.03],
+        Some(6),
+    ),
+    joint(
+        "Right hand",
+        Some(9),
+        [0.0, -0.26, 0.0],
+        [0.0, -0.11, 0.0],
+        [0.04, 0.018],
+        [0.035, 0.015],
+        Some(7),
+    ),
+    joint(
+        "Left thigh",
+        Some(0),
+        [0.1, 0.0, 0.0],
+        [0.0, -0.44, 0.0],
+        [0.08, 0.08],
+        [0.058, 0.058],
+        Some(14),
+    ),
+    joint(
+        "Left shin",
+        Some(11),
+        [0.0, -0.44, 0.0],
+        [0.0, -0.42, 0.0],
+        [0.055, 0.055],
+        [0.04, 0.04],
+        Some(15),
+    ),
+    joint(
+        "Left foot",
+        Some(12),
+        [0.0, -0.42, 0.0],
+        [0.0, -0.04, 0.17],
+        [0.04, 0.03],
+        [0.035, 0.02],
+        Some(16),
+    ),
+    joint(
+        "Right thigh",
+        Some(0),
+        [-0.1, 0.0, 0.0],
+        [0.0, -0.44, 0.0],
+        [0.08, 0.08],
+        [0.058, 0.058],
+        Some(11),
+    ),
+    joint(
+        "Right shin",
+        Some(14),
+        [0.0, -0.44, 0.0],
+        [0.0, -0.42, 0.0],
+        [0.055, 0.055],
+        [0.04, 0.04],
+        Some(12),
+    ),
+    joint(
+        "Right foot",
+        Some(15),
+        [0.0, -0.42, 0.0],
+        [0.0, -0.04, 0.17],
+        [0.04, 0.03],
+        [0.035, 0.02],
+        Some(13),
+    ),
+];
+
+/// What people read for a hand's fifteen finger joints on a body, the
+/// left hand's then the right's, in the hand's own order.
+const FINGER_NAMES: [[&str; 15]; 2] = [
+    [
+        "Left index finger base",
+        "Left index finger middle",
+        "Left index finger tip",
+        "Left middle finger base",
+        "Left middle finger middle",
+        "Left middle finger tip",
+        "Left ring finger base",
+        "Left ring finger middle",
+        "Left ring finger tip",
+        "Left little finger base",
+        "Left little finger middle",
+        "Left little finger tip",
+        "Left thumb base",
+        "Left thumb middle",
+        "Left thumb tip",
+    ],
+    [
+        "Right index finger base",
+        "Right index finger middle",
+        "Right index finger tip",
+        "Right middle finger base",
+        "Right middle finger middle",
+        "Right middle finger tip",
+        "Right ring finger base",
+        "Right ring finger middle",
+        "Right ring finger tip",
+        "Right little finger base",
+        "Right little finger middle",
+        "Right little finger tip",
+        "Right thumb base",
+        "Right thumb middle",
+        "Right thumb tip",
+    ],
+];
+
+/// The figure's joints. The first seventeen are the body as it has
+/// always been posed (so a pose text from before there were more still
+/// loads): hips, spine, chest, neck, head, each arm's upper arm, forearm
+/// and hand, each leg's thigh, shin and foot. Then the shoulders (17,
+/// 18), the toes (19, 20), the left hand's fifteen finger joints (21 to
+/// 35, in [`HAND`]'s order) and the right's (36 to 50), the jaw (51) and
+/// the eyes (52, 53). The figure stands about 1.9 tall on the ground,
+/// facing +z; its left is +x. Where each joint really sits and how long
+/// its bone is comes from the body's mesh ([`Body::joints`]); the
+/// numbers here are only the old figure's.
+pub const JOINTS: [Joint; 54] = {
+    let none = joint(
+        "",
+        None,
+        [0.0; 3],
+        [0.0, 0.03, 0.0],
+        [0.01; 2],
+        [0.01; 2],
+        None,
+    );
+    let mut all = [none; 54];
+    let mut at = 0;
+    while at < 17 {
+        all[at] = BODY17[at];
+        at += 1;
+    }
+    all[17] = joint(
+        "Left shoulder",
+        Some(2),
+        [0.03, 0.17, 0.0],
+        [0.17, 0.02, 0.0],
+        [0.04; 2],
+        [0.04; 2],
+        Some(18),
+    );
+    all[18] = joint(
+        "Right shoulder",
+        Some(2),
+        [-0.03, 0.17, 0.0],
+        [-0.17, 0.02, 0.0],
+        [0.04; 2],
+        [0.04; 2],
+        Some(17),
+    );
+    all[5].parent = Some(17);
+    all[8].parent = Some(18);
+    all[19] = joint(
+        "Left toes",
+        Some(13),
+        [0.0, -0.04, 0.17],
+        [0.0, 0.0, 0.06],
+        [0.03, 0.015],
+        [0.03, 0.01],
+        Some(20),
+    );
+    all[20] = joint(
+        "Right toes",
+        Some(16),
+        [0.0, -0.04, 0.17],
+        [0.0, 0.0, 0.06],
+        [0.03, 0.015],
+        [0.03, 0.01],
+        Some(19),
+    );
+    let mut side = 0;
+    while side < 2 {
+        let first = 21 + side * 15;
+        let hand = if side == 0 { 7 } else { 10 };
+        let mut k = 0;
+        while k < 15 {
+            let parent = if k % 3 == 0 { hand } else { first + k - 1 };
+            let mut finger = HAND[k + 1];
+            finger.name = FINGER_NAMES[side][k];
+            finger.parent = Some(parent);
+            finger.mirror = Some(21 + (1 - side) * 15 + k);
+            all[first + k] = finger;
+            k += 1;
+        }
+        side += 1;
+    }
+    all[51] = joint(
+        "Jaw",
+        Some(4),
+        [0.0, 0.0, 0.03],
+        [0.0, -0.06, 0.06],
+        [0.04; 2],
+        [0.03; 2],
+        None,
+    );
+    all[52] = joint(
+        "Left eye",
+        Some(4),
+        [0.03, 0.03, 0.09],
+        [0.0, 0.0, 0.01],
+        [0.012; 2],
+        [0.012; 2],
+        Some(53),
+    );
+    all[53] = joint(
+        "Right eye",
+        Some(4),
+        [-0.03, 0.03, 0.09],
+        [0.0, 0.0, 0.01],
+        [0.012; 2],
+        [0.012; 2],
+        Some(52),
+    );
+    all
+};
+
+/// The middle and size Sue Paint frames a figure by, so posing never
+/// changes how large it shows.
+pub const FRAME: ([f32; 3], f32) = ([0.0, 0.95, 0.0], 2.1);
+
+/// The figure's body shape: how tall, and how many heads tall, and what
+/// kind of figure it is, its type and its place on the body shape chart,
+/// and where it stands on its 3D layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body {
+    /// Centimeters.
+    pub height: f32,
+    /// Head to body ratio.
+    pub heads: f32,
+    /// A body, a hand or a head.
+    pub kind: Kind,
+    /// A body's type (hands and heads have none).
+    pub build: Build,
+    /// A body's place on the body shape chart.
+    pub shape: Shape,
+    /// The head to body ratio follows the height.
+    pub follow: bool,
+    /// The body shape's sliders, in [`SLIDERS`] order.
+    pub parts: [f32; SLIDERS.len()],
+    /// Which hand a hand figure is.
+    pub side: Side,
+    /// It shows its guide lines.
+    pub guides: bool,
+    /// A body keeps to the ground as it is posed.
+    pub ground: bool,
+    /// An imported model's skeleton, by number (0 for Sue's own figures).
+    pub rig: u64,
+    /// An imported model keeps to joint angle limits ([`LIMITS`]).
+    pub limits: bool,
+    /// A body shows its nipples and the shape between its legs; without
+    /// them it is a smooth mannequin there ([`ANATOMY`]).
+    pub anatomy: bool,
+    /// Where it stands, how it is turned and how large it is.
+    pub place: crate::three::Placement,
+}
+
+impl Body {
+    /// The height [`JOINTS`] are made for, in centimeters.
+    pub const HEIGHT: f32 = 170.0;
+    /// The head to body ratio [`JOINTS`] are made for.
+    pub const HEADS: f32 = 7.5;
+    /// The heights people may choose, in centimeters.
+    pub const HEIGHTS: std::ops::RangeInclusive<f32> = 50.0..=250.0;
+    /// The ratios people may choose.
+    pub const RATIOS: std::ops::RangeInclusive<f32> = 2.0..=10.0;
+
+    /// The body shape of figure model `entity`.
+    #[must_use]
+    pub fn of(entity: &Entity) -> Self {
+        let number = |key: &str, or: f32, range: std::ops::RangeInclusive<f32>| {
+            entity
+                .property(key)
+                .and_then(Value::as_f64)
+                .map_or(or, |value| {
+                    (value as f32).clamp(*range.start(), *range.end())
+                })
+        };
+        Self {
+            height: number(HEIGHT, Self::HEIGHT, Self::HEIGHTS),
+            heads: number(HEADS, Self::HEADS, Self::RATIOS),
+            kind: entity
+                .property(KIND)
+                .and_then(Value::as_str)
+                .map_or(Kind::Body, Kind::from_key),
+            build: entity
+                .property(BUILD)
+                .and_then(Value::as_str)
+                .map_or(Build::Male, Build::from_key),
+            shape: entity
+                .property(SHAPE)
+                .and_then(Value::as_str)
+                .map_or_else(Shape::default, Shape::from_text),
+            follow: entity
+                .property(FOLLOW)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            parts: entity
+                .property(PARTS_TEXT)
+                .and_then(Value::as_str)
+                .map_or(SLIDERS_REST, Self::parts_from_text),
+            side: entity
+                .property(SIDE)
+                .and_then(Value::as_str)
+                .map_or(Side::Left, Side::from_key),
+            guides: entity
+                .property(GUIDES)
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            ground: entity
+                .property(GROUND)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            rig: if entity.property(KIND).and_then(Value::as_str) == Some("imported") {
+                crate::model3d::rig_of(entity)
+            } else {
+                0
+            },
+            limits: entity
+                .property(LIMITS)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            anatomy: entity
+                .property(ANATOMY)
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            place: crate::three::Placement::of(entity),
+        }
+    }
+
+    /// The value of the slider named `key` (0 when there is none).
+    #[must_use]
+    pub fn slider(&self, key: &str) -> f32 {
+        SLIDERS
+            .iter()
+            .position(|slider| slider.key == key)
+            .map_or(0.0, |at| self.parts[at])
+    }
+
+    /// The same body with the slider named `key` at `value`, kept in
+    /// its range.
+    #[must_use]
+    pub fn with_slider(mut self, key: &str, value: f32) -> Self {
+        if let Some(at) = SLIDERS.iter().position(|slider| slider.key == key)
+            && value.is_finite()
+        {
+            let [least, most] = SLIDERS[at].range;
+            self.parts[at] = value.clamp(least, most);
+        }
+        self
+    }
+
+    /// Which of [`EXPRESSIONS`] the body wears whole and alone, if any.
+    #[must_use]
+    pub fn expression(&self) -> Option<usize> {
+        let worn: Vec<f32> = EXPRESSIONS
+            .iter()
+            .map(|(_, key)| key.map_or(0.0, |key| self.slider(key)))
+            .collect();
+        if worn.iter().all(|value| *value == 0.0) {
+            return Some(0);
+        }
+        let at = worn.iter().position(|value| *value == 1.0)?;
+        (worn.iter().filter(|value| **value != 0.0).count() == 1).then_some(at)
+    }
+
+    /// The joints of this kind's two eyes (left, right), when it has
+    /// eyes to turn.
+    #[must_use]
+    pub fn eyes(&self) -> Option<[usize; 2]> {
+        match self.kind {
+            Kind::Head => Some([5, 6]),
+            _ => None,
+        }
+    }
+
+    /// The sliders that are not at rest as text: `key=value`, `;`
+    /// between.
+    #[must_use]
+    pub fn parts_text(&self) -> String {
+        SLIDERS
+            .iter()
+            .zip(self.parts)
+            .filter(|(slider, value)| (*value - slider.rest).abs() > 1e-6)
+            .map(|(slider, value)| format!("{}={value}", slider.key))
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+
+    /// The sliders `text` ([`Self::parts_text`]) holds; what it does not
+    /// name, or names unreadably, is at rest.
+    #[must_use]
+    pub fn parts_from_text(text: &str) -> [f32; SLIDERS.len()] {
+        let mut body = Self::default();
+        for pair in text.split(';') {
+            if let Some((key, value)) = pair.split_once('=')
+                && let Ok(value) = value.trim().parse::<f32>()
+            {
+                body = body.with_slider(key.trim(), value);
+            }
+        }
+        body.parts
+    }
+
+    /// The head to body ratio of a person `height` centimeters tall, as
+    /// Adjust head to body ratio with height sets it: four heads at 50 cm,
+    /// seven and a half at 170, kept among [`Self::RATIOS`].
+    #[must_use]
+    pub fn heads_for(height: f32) -> f32 {
+        (4.0 + 3.5 * (height - 50.0) / (Self::HEIGHT - 50.0))
+            .clamp(*Self::RATIOS.start(), *Self::RATIOS.end())
+    }
+
+    /// The same body `height` tall, its ratio following when it follows.
+    #[must_use]
+    pub fn with_height(self, height: f32) -> Self {
+        let height = height.clamp(*Self::HEIGHTS.start(), *Self::HEIGHTS.end());
+        Self {
+            height,
+            heads: if self.follow {
+                Self::heads_for(height)
+            } else {
+                self.heads
+            },
+            ..self
+        }
+    }
+
+    /// The same body with its shape as made: height, ratio, type and chart
+    /// back to Sue Paint's (Clip Studio Paint's Initialize). Its kind and
+    /// where it stands stay.
+    #[must_use]
+    pub fn initialized(self) -> Self {
+        Self {
+            kind: self.kind,
+            side: self.side,
+            ground: self.ground,
+            rig: self.rig,
+            limits: self.limits,
+            place: self.place,
+            ..Self::default()
+        }
+    }
+
+    /// The middle and size Sue Paint frames this figure by, so posing
+    /// never changes how large it shows.
+    #[must_use]
+    pub fn frame(&self) -> ([f32; 3], f32) {
+        let scale = self.height / Self::HEIGHT;
+        let (middle, size) = match self.kind {
+            Kind::Body => FRAME,
+            Kind::Hand => ([0.0, 0.07, 0.0], 0.3),
+            Kind::Head => ([0.0, 0.11, 0.02], 0.38),
+            Kind::Imported => {
+                return rig::shaped(self).frame.unwrap_or(([0.0; 3], 2.0));
+            }
+        };
+        (middle.map(|value| value * scale), size * scale)
+    }
+
+    /// What people read for this kind's preset poses, in order.
+    #[must_use]
+    pub fn presets(&self) -> &'static [&'static str] {
+        match self.kind {
+            Kind::Body => &PRESETS,
+            Kind::Hand => &HAND_PRESETS,
+            Kind::Head => &HEAD_PRESETS,
+            Kind::Imported => &[],
+        }
+    }
+
+    /// This kind's preset pose `index` (the first is its rest).
+    #[must_use]
+    pub fn preset(&self, index: usize) -> Pose {
+        match self.kind {
+            Kind::Body => preset(index),
+            Kind::Hand => hand_preset(index),
+            Kind::Head => head_preset(index),
+            Kind::Imported => Pose(vec![[0.0; 3]; rig::shaped(self).joints.len()]),
+        }
+    }
+
+    /// This kind's first preset, the pose Reset pose goes back to.
+    #[must_use]
+    pub fn standing(&self) -> Pose {
+        self.preset(0)
+    }
+
+    /// The joints shaped for this body, as poses turn them: where each
+    /// sits in its parent's frame and its bone in its own, measured off
+    /// the body's mesh once its type, chart, sliders, head to body ratio
+    /// and height have shaped it. A right hand's are the left hand's (it
+    /// is drawn mirrored), so the same pose numbers suit both.
+    #[must_use]
+    pub fn joints(&self) -> Vec<Joint> {
+        let scale = self.place.scale;
+        rig::shaped(self)
+            .joints
+            .iter()
+            .map(|joint| Joint {
+                offset: joint.offset.map(|value| value * scale),
+                bone: joint.bone.map(|value| value * scale),
+                start: joint.start.map(|value| value * scale),
+                end: joint.end.map(|value| value * scale),
+                ..*joint
+            })
+            .collect()
+    }
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Self {
+            height: Self::HEIGHT,
+            heads: Self::HEADS,
+            kind: Kind::Body,
+            build: Build::Male,
+            shape: Shape::default(),
+            follow: false,
+            parts: SLIDERS_REST,
+            side: Side::Left,
+            guides: true,
+            ground: true,
+            rig: 0,
+            limits: false,
+            anatomy: false,
+            place: crate::three::Placement::default(),
+        }
+    }
+}
+
+
+/// How every joint is turned, in degrees about its x, y and z.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pose(pub Vec<[f32; 3]>);
+
+impl Default for Pose {
+    fn default() -> Self {
+        preset(0)
+    }
+}
+
+impl Pose {
+    /// No joint turned: arms straight down, legs together.
+    #[must_use]
+    pub fn rest() -> Self {
+        Self(vec![[0.0; 3]; JOINTS.len()])
+    }
+
+    /// The pose as text: `v1;` then every joint's `x,y,z`, `;` between.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        let joints: Vec<String> = self
+            .0
+            .iter()
+            .map(|[x, y, z]| format!("{x},{y},{z}"))
+            .collect();
+        format!("v1;{}", joints.join(";"))
+    }
+
+    /// A pose from [`Self::to_text`]; joints it lacks stay unturned.
+    #[must_use]
+    pub fn from_text(text: &str) -> Self {
+        Self::from_text_for(text, JOINTS.len())
+    }
+
+    /// A pose of `count` joints from [`Self::to_text`].
+    #[must_use]
+    pub fn from_text_for(text: &str, count: usize) -> Self {
+        let mut pose = Self(vec![[0.0; 3]; count]);
+        let Some(body) = text.strip_prefix("v1;") else {
+            return pose;
+        };
+        for (at, joint) in body.split(';').enumerate().take(count) {
+            let values: Vec<f32> = joint
+                .split(',')
+                .filter_map(|value| value.parse().ok())
+                .collect();
+            if let [x, y, z] = values.as_slice() {
+                pose.0[at] = [*x, *y, *z];
+            }
+        }
+        pose
+    }
+
+    /// The pose of figure model `entity`.
+    #[must_use]
+    pub fn of(entity: &Entity) -> Self {
+        let body = Body::of(entity);
+        let count = body.joints().len();
+        entity
+            .property(POSE)
+            .and_then(Value::as_str)
+            .map_or_else(|| body.standing(), |text| Self::from_text_for(text, count))
+    }
+
+    /// The pose mirrored left to right (Clip Studio Paint's Flip pose):
+    /// each side takes the other's turns, swung and twisted the other
+    /// way.
+    #[must_use]
+    pub fn flipped(&self) -> Self {
+        let joints: Vec<Joint> = if self.0.len() == HAND.len() {
+            HAND.to_vec()
+        } else if self.0.len() == HEAD_JOINTS.len() {
+            HEAD_JOINTS.to_vec()
+        } else {
+            JOINTS.to_vec()
+        };
+        let mut out = self.clone();
+        let mirror =
+            |at: usize, joint: &Joint| joint.mirror.filter(|m| *m < self.0.len()).unwrap_or(at);
+        for (at, joint) in joints.iter().enumerate().take(self.0.len()) {
+            let [x, y, z] = self.0[mirror(at, joint)];
+            out.0[at] = [x, -y, -z];
+        }
+        out
+    }
+}
+
+/// What people read for the pose presets, in order.
+pub const PRESETS: [&str; 20] = [
+    "Stand",
+    "T-pose",
+    "Walk",
+    "Run",
+    "Sit",
+    "Arms up",
+    "Think",
+    "Contrapposto",
+    "Hands on hips",
+    "Arms crossed",
+    "Wave",
+    "Reach forward",
+    "Crouch",
+    "Kneel",
+    "Jump",
+    "Punch",
+    "Kick",
+    "Sit on the floor",
+    "Bow",
+    "Look back",
+];
+
+/// What people read for the hand's preset poses, in order.
+pub const HAND_PRESETS: [&str; 16] = [
+    "Open hand",
+    "Relaxed",
+    "Fist",
+    "Pointing",
+    "Peace sign",
+    "Thumbs up",
+    "Holding",
+    "Spread",
+    "Flat fold",
+    "OK sign",
+    "Pinch",
+    "Claw",
+    "Rock",
+    "Three",
+    "Call me",
+    "Finger gun",
+];
+
+/// Hand preset pose `index` (see [`HAND_PRESETS`]).
+#[must_use]
+pub fn hand_preset(index: usize) -> Pose {
+    let mut pose = Pose(vec![[0.0; 3]; HAND.len()]);
+    // A finger (its first joint) curled by its three bends, spread by
+    // `spread` degrees.
+    let mut curl = |first: usize, bends: [f32; 3], spread: f32| {
+        pose.0[first] = [bends[0], 0.0, spread];
+        pose.0[first + 1] = [bends[1], 0.0, 0.0];
+        pose.0[first + 2] = [bends[2], 0.0, 0.0];
+    };
+    let fist = [88.0, 100.0, 62.0];
+    match index {
+        1 => {
+            for (first, spread) in [(1, 4.0), (4, 0.0), (7, -4.0), (10, -8.0)] {
+                curl(first, [14.0, 20.0, 10.0], spread);
+            }
+            curl(13, [10.0, 8.0, 6.0], 6.0);
+        }
+        2 => {
+            for first in [1, 4, 7, 10] {
+                curl(first, fist, 0.0);
+            }
+            curl(13, [24.0, 34.0, 38.0], -42.0);
+        }
+        3 => {
+            for first in [4, 7, 10] {
+                curl(first, fist, 0.0);
+            }
+            curl(13, [24.0, 34.0, 38.0], -42.0);
+        }
+        4 => {
+            curl(1, [0.0, 0.0, 0.0], 9.0);
+            curl(4, [0.0, 0.0, 0.0], -7.0);
+            for first in [7, 10] {
+                curl(first, fist, 0.0);
+            }
+            curl(13, [26.0, 36.0, 40.0], -44.0);
+        }
+        5 => {
+            for first in [1, 4, 7, 10] {
+                curl(first, fist, 0.0);
+            }
+            curl(13, [-10.0, 0.0, 0.0], 18.0);
+        }
+        6 => {
+            for (first, spread) in [(1, 3.0), (4, 0.0), (7, -3.0), (10, -6.0)] {
+                curl(first, [52.0, 48.0, 30.0], spread);
+            }
+            curl(13, [26.0, 18.0, 18.0], -32.0);
+        }
+        _ => {}
+    }
+    pose
+}
+
+/// What people read for the head's preset poses, in order.
+pub const HEAD_PRESETS: [&str; 7] = [
+    "Front",
+    "Three-quarter",
+    "Look up",
+    "Look down",
+    "Turn left",
+    "Tilt",
+    "Open mouth",
+];
+
+/// Head preset pose `index` (see [`HEAD_PRESETS`]): the neck turns and
+/// tilts the head; the jaw opens the mouth.
+#[must_use]
+pub fn head_preset(index: usize) -> Pose {
+    let mut pose = Pose(vec![[0.0; 3]; HEAD_JOINTS.len()]);
+    match index {
+        1 => {
+            pose.0[0] = [0.0, 30.0, 0.0];
+            pose.0[1] = [4.0, 10.0, 0.0];
+        }
+        2 => {
+            pose.0[0] = [-12.0, 0.0, 0.0];
+            pose.0[1] = [-18.0, 0.0, 0.0];
+        }
+        3 => {
+            pose.0[0] = [12.0, 0.0, 0.0];
+            pose.0[1] = [20.0, 0.0, 0.0];
+        }
+        4 => {
+            pose.0[0] = [0.0, 60.0, 0.0];
+            pose.0[1] = [0.0, 15.0, 0.0];
+        }
+        5 => pose.0[1] = [0.0, 0.0, 16.0],
+        6 => pose.0[2] = [26.0, 0.0, 0.0],
+        _ => {}
+    }
+    pose
+}
+
+/// Preset pose `index` (see [`PRESETS`]).
+#[must_use]
+pub fn preset(index: usize) -> Pose {
+    let mut pose = Pose::rest();
+    let mut set = |joint: usize, turn: [f32; 3]| pose.0[joint] = turn;
+    match index {
+        1 => {
+            set(5, [0.0, 0.0, 90.0]);
+            set(8, [0.0, 0.0, -90.0]);
+        }
+        2 => {
+            set(11, [-25.0, 0.0, 2.0]);
+            set(12, [10.0, 0.0, 0.0]);
+            set(13, [-5.0, 0.0, 0.0]);
+            set(14, [18.0, 0.0, -2.0]);
+            set(15, [30.0, 0.0, 0.0]);
+            set(16, [-15.0, 0.0, 0.0]);
+            set(5, [20.0, 0.0, 8.0]);
+            set(6, [-15.0, 0.0, 0.0]);
+            set(8, [-22.0, 0.0, -8.0]);
+            set(9, [-25.0, 0.0, 0.0]);
+        }
+        3 => {
+            set(0, [10.0, 0.0, 0.0]);
+            set(11, [-55.0, 0.0, 0.0]);
+            set(12, [70.0, 0.0, 0.0]);
+            set(14, [35.0, 0.0, 0.0]);
+            set(15, [75.0, 0.0, 0.0]);
+            set(16, [-25.0, 0.0, 0.0]);
+            set(5, [45.0, 0.0, 10.0]);
+            set(6, [-80.0, 0.0, 0.0]);
+            set(8, [-50.0, 0.0, -10.0]);
+            set(9, [-85.0, 0.0, 0.0]);
+        }
+        4 => {
+            set(11, [-90.0, 0.0, 4.0]);
+            set(12, [90.0, 0.0, 0.0]);
+            set(14, [-90.0, 0.0, -4.0]);
+            set(15, [90.0, 0.0, 0.0]);
+            set(5, [-30.0, 0.0, 8.0]);
+            set(6, [-40.0, 0.0, 0.0]);
+            set(8, [-30.0, 0.0, -8.0]);
+            set(9, [-40.0, 0.0, 0.0]);
+        }
+        // Arms up: the shoulders rise with them.
+        5 => {
+            set(17, [0.0, 0.0, 12.0]);
+            set(18, [0.0, 0.0, -12.0]);
+            set(5, [-8.0, 0.0, 152.0]);
+            set(8, [-8.0, 0.0, -152.0]);
+            set(6, [-10.0, 0.0, 0.0]);
+            set(9, [-10.0, 0.0, 0.0]);
+        }
+        6 => {
+            set(4, [12.0, 0.0, -6.0]);
+            set(8, [-45.0, 0.0, -10.0]);
+            set(9, [-135.0, 0.0, 0.0]);
+            set(5, [10.0, 0.0, 15.0]);
+            set(6, [-90.0, 0.0, 0.0]);
+        }
+        // Contrapposto: the weight on one leg, the hips and shoulders
+        // tilted against each other.
+        7 => {
+            set(0, [0.0, 0.0, 6.0]);
+            set(1, [0.0, 0.0, -5.0]);
+            set(2, [0.0, 8.0, -6.0]);
+            set(4, [0.0, -12.0, 4.0]);
+            set(11, [-4.0, 0.0, 2.0]);
+            set(14, [-14.0, 0.0, -10.0]);
+            set(15, [24.0, 0.0, 0.0]);
+            set(16, [-8.0, 0.0, 0.0]);
+            set(5, [5.0, 0.0, 14.0]);
+            set(6, [-18.0, 0.0, 0.0]);
+            set(8, [-8.0, 0.0, -16.0]);
+            set(9, [-30.0, 0.0, 0.0]);
+        }
+        // Hands on hips.
+        8 => {
+            set(5, [22.0, -70.0, 46.0]);
+            set(6, [-98.0, 0.0, 0.0]);
+            set(8, [22.0, 70.0, -46.0]);
+            set(9, [-98.0, 0.0, 0.0]);
+            set(11, [0.0, 0.0, 6.0]);
+            set(14, [0.0, 0.0, -6.0]);
+        }
+        // Arms crossed.
+        9 => {
+            set(5, [-18.0, -60.0, 16.0]);
+            set(6, [-95.0, 0.0, 0.0]);
+            set(7, [0.0, 0.0, 0.0]);
+            set(8, [-18.0, 60.0, -16.0]);
+            set(9, [-95.0, 0.0, 0.0]);
+            set(4, [4.0, 0.0, 0.0]);
+        }
+        // Wave.
+        10 => {
+            set(18, [0.0, 0.0, -6.0]);
+            set(8, [0.0, -90.0, -90.0]);
+            set(9, [-78.0, 0.0, 0.0]);
+            set(5, [0.0, 0.0, 10.0]);
+            set(6, [-10.0, 0.0, 0.0]);
+            set(4, [0.0, -8.0, -6.0]);
+            set(2, [0.0, 0.0, -4.0]);
+        }
+        // Reach forward.
+        11 => {
+            set(1, [16.0, 0.0, 0.0]);
+            set(2, [10.0, 12.0, 0.0]);
+            set(8, [-88.0, 0.0, -4.0]);
+            set(9, [-8.0, 0.0, 0.0]);
+            set(5, [22.0, 0.0, 12.0]);
+            set(6, [-20.0, 0.0, 0.0]);
+            set(11, [-24.0, 0.0, 3.0]);
+            set(12, [18.0, 0.0, 0.0]);
+            set(14, [16.0, 0.0, -3.0]);
+            set(15, [22.0, 0.0, 0.0]);
+        }
+        // Crouch.
+        12 => {
+            set(1, [28.0, 0.0, 0.0]);
+            set(2, [14.0, 0.0, 0.0]);
+            set(4, [-24.0, 0.0, 0.0]);
+            set(11, [-112.0, 0.0, 10.0]);
+            set(12, [132.0, 0.0, 0.0]);
+            set(13, [-22.0, 0.0, 0.0]);
+            set(14, [-112.0, 0.0, -10.0]);
+            set(15, [132.0, 0.0, 0.0]);
+            set(16, [-22.0, 0.0, 0.0]);
+            set(5, [-58.0, 0.0, 10.0]);
+            set(6, [-42.0, 0.0, 0.0]);
+            set(8, [-58.0, 0.0, -10.0]);
+            set(9, [-42.0, 0.0, 0.0]);
+        }
+        // Kneel, on one knee.
+        13 => {
+            set(11, [-88.0, 0.0, 4.0]);
+            set(12, [88.0, 0.0, 0.0]);
+            set(14, [6.0, 0.0, -4.0]);
+            set(15, [96.0, 0.0, 0.0]);
+            set(16, [38.0, 0.0, 0.0]);
+            set(5, [-36.0, 0.0, 8.0]);
+            set(6, [-48.0, 0.0, 0.0]);
+            set(8, [6.0, 0.0, -8.0]);
+            set(9, [-12.0, 0.0, 0.0]);
+        }
+        // Jump.
+        14 => {
+            set(1, [-10.0, 0.0, 0.0]);
+            set(11, [-72.0, 0.0, 6.0]);
+            set(12, [102.0, 0.0, 0.0]);
+            set(14, [22.0, 0.0, -6.0]);
+            set(15, [64.0, 0.0, 0.0]);
+            set(16, [30.0, 0.0, 0.0]);
+            set(2, [-8.0, 0.0, 0.0]);
+            set(17, [0.0, 0.0, 10.0]);
+            set(18, [0.0, 0.0, -10.0]);
+            set(5, [-14.0, 0.0, 130.0]);
+            set(6, [-24.0, 0.0, 0.0]);
+            set(8, [-14.0, 0.0, -140.0]);
+            set(9, [-20.0, 0.0, 0.0]);
+            set(13, [34.0, 0.0, 0.0]);
+            set(4, [-12.0, 0.0, 0.0]);
+        }
+        // Punch.
+        15 => {
+            set(0, [0.0, 10.0, 0.0]);
+            set(2, [6.0, 24.0, 0.0]);
+            set(4, [0.0, -26.0, 0.0]);
+            set(8, [-84.0, 0.0, -8.0]);
+            set(9, [-6.0, 0.0, 0.0]);
+            set(5, [14.0, -40.0, 24.0]);
+            set(6, [-122.0, 0.0, 0.0]);
+            set(11, [-28.0, 0.0, 8.0]);
+            set(12, [28.0, 0.0, 0.0]);
+            set(14, [22.0, 0.0, -8.0]);
+            set(15, [18.0, 0.0, 0.0]);
+        }
+        // Kick.
+        16 => {
+            set(1, [-12.0, 0.0, 0.0]);
+            set(14, [-86.0, 0.0, -4.0]);
+            set(15, [10.0, 0.0, 0.0]);
+            set(16, [28.0, 0.0, 0.0]);
+            set(11, [6.0, 0.0, 4.0]);
+            set(12, [8.0, 0.0, 0.0]);
+            set(5, [-30.0, 0.0, 30.0]);
+            set(6, [-62.0, 0.0, 0.0]);
+            set(8, [36.0, 0.0, -26.0]);
+            set(9, [-40.0, 0.0, 0.0]);
+        }
+        // Sit on the floor, knees up, leaning on the hands.
+        17 => {
+            set(0, [-16.0, 0.0, 0.0]);
+            set(1, [10.0, 0.0, 0.0]);
+            set(11, [-84.0, 0.0, 12.0]);
+            set(12, [84.0, 0.0, 0.0]);
+            set(13, [-6.0, 0.0, 0.0]);
+            set(14, [-84.0, 0.0, -12.0]);
+            set(15, [84.0, 0.0, 0.0]);
+            set(16, [-6.0, 0.0, 0.0]);
+            set(5, [36.0, 0.0, 16.0]);
+            set(6, [-4.0, 0.0, 0.0]);
+            set(8, [36.0, 0.0, -16.0]);
+            set(9, [-4.0, 0.0, 0.0]);
+        }
+        // Bow.
+        18 => {
+            set(1, [36.0, 0.0, 0.0]);
+            set(2, [24.0, 0.0, 0.0]);
+            set(3, [10.0, 0.0, 0.0]);
+            set(5, [-6.0, 0.0, 6.0]);
+            set(8, [-6.0, 0.0, -6.0]);
+        }
+        // Look back over the shoulder.
+        19 => {
+            set(1, [0.0, 20.0, 0.0]);
+            set(2, [0.0, 32.0, 0.0]);
+            set(3, [0.0, 38.0, 0.0]);
+            set(4, [4.0, 24.0, 0.0]);
+            set(5, [10.0, 0.0, 12.0]);
+            set(6, [-14.0, 0.0, 0.0]);
+            set(8, [-14.0, 0.0, -14.0]);
+            set(9, [-22.0, 0.0, 0.0]);
+            set(14, [-10.0, 0.0, -4.0]);
+            set(15, [16.0, 0.0, 0.0]);
+        }
+        _ => {
+            set(5, [0.0, 0.0, 12.0]);
+            set(8, [0.0, 0.0, -12.0]);
+            set(6, [-8.0, 0.0, 0.0]);
+            set(9, [-8.0, 0.0, 0.0]);
+        }
+    }
+    pose
+}
+
+type Mat3 = [[f32; 3]; 3];
+
+fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
+    let mut out = [[0.0; 3]; 3];
+    for (row, out_row) in out.iter_mut().enumerate() {
+        for (column, value) in out_row.iter_mut().enumerate() {
+            *value = (0..3).map(|k| a[row][k] * b[k][column]).sum();
+        }
+    }
+    out
+}
+
+fn apply(m: &Mat3, v: [f32; 3]) -> [f32; 3] {
+    [0, 1, 2].map(|row| m[row][0] * v[0] + m[row][1] * v[1] + m[row][2] * v[2])
+}
+
+/// The turn by `[x, y, z]` degrees: about z, then y, then x.
+fn euler([x, y, z]: [f32; 3]) -> Mat3 {
+    let (sx, cx) = x.to_radians().sin_cos();
+    let (sy, cy) = y.to_radians().sin_cos();
+    let (sz, cz) = z.to_radians().sin_cos();
+    let rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
+    let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
+    let rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
+    mul(&mul(&rz, &ry), &rx)
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+/// Where every joint is and how it is turned, for `pose`.
+#[must_use]
+pub fn solve(pose: &Pose, body: &Body) -> Vec<([f32; 3], Mat3)> {
+    let shaped = rig::shaped(body);
+    let stand = body.place.matrix();
+    let flip = rig::is_mirrored(body);
+    rig::posed(pose, &shaped, body)
+        .into_iter()
+        .map(|(mut at, mut frame)| {
+            // A right hand: the left hand's mirror image.
+            if flip {
+                at[0] = -at[0];
+                for (row, line) in frame.iter_mut().enumerate() {
+                    for (column, value) in line.iter_mut().enumerate() {
+                        if (row == 0) != (column == 0) {
+                            *value = -*value;
+                        }
+                    }
+                }
+            }
+            (
+                add(body.place.position, apply(&stand, at)),
+                mul(&stand, &frame),
+            )
+        })
+        .collect()
+}
+
+fn transpose(m: &Mat3) -> Mat3 {
+    [0, 1, 2].map(|row| [0, 1, 2].map(|column| m[column][row]))
+}
+
+fn unit(v: [f32; 3]) -> Option<[f32; 3]> {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (length > 1e-6).then(|| v.map(|value| value / length))
+}
+
+/// The shortest turn that takes unit `from` onto unit `to`.
+fn between(from: [f32; 3], to: [f32; 3]) -> Mat3 {
+    let dot = (from[0] * to[0] + from[1] * to[1] + from[2] * to[2]).clamp(-1.0, 1.0);
+    let cross = [
+        from[1] * to[2] - from[2] * to[1],
+        from[2] * to[0] - from[0] * to[2],
+        from[0] * to[1] - from[1] * to[0],
+    ];
+    let axis = unit(cross).unwrap_or_else(|| {
+        // Opposite: any axis across `from`.
+        let other = if from[0].abs() < 0.9 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        unit([
+            from[1] * other[2] - from[2] * other[1],
+            from[2] * other[0] - from[0] * other[2],
+            from[0] * other[1] - from[1] * other[0],
+        ])
+        .unwrap_or([0.0, 0.0, 1.0])
+    });
+    let angle = dot.acos();
+    let (sin, cos) = angle.sin_cos();
+    let [x, y, z] = axis;
+    let t = 1.0 - cos;
+    [
+        [t * x * x + cos, t * x * y - sin * z, t * x * z + sin * y],
+        [t * x * y + sin * z, t * y * y + cos, t * y * z - sin * x],
+        [t * x * z - sin * y, t * y * z + sin * x, t * z * z + cos],
+    ]
+}
+
+/// The degrees about x, y and z of turn `m`, as [`euler`] composes them.
+fn degrees(m: &Mat3) -> [f32; 3] {
+    let y = (-m[2][0]).clamp(-1.0, 1.0).asin();
+    let x = m[2][1].atan2(m[2][2]);
+    let z = m[1][0].atan2(m[0][0]);
+    [x.to_degrees(), y.to_degrees(), z.to_degrees()]
+}
+
+/// A pose that turns each bone to lie along its target direction (the least
+/// turn from its rest direction in its parent's frame), starting from `base`.
+/// `root` turns the hips; `targets` gives each joint's direction, if any.
+#[must_use]
+pub fn aimed(
+    joints: &[Joint],
+    base: &Pose,
+    root: Option<Mat3>,
+    targets: &[Option<[f32; 3]>],
+) -> Pose {
+    let mut pose = Pose(
+        (0..joints.len())
+            .map(|at| base.0.get(at).copied().unwrap_or([0.0; 3]))
+            .collect(),
+    );
+    let mut frames: Vec<Mat3> = vec![IDENTITY; joints.len()];
+    // Parents first, whatever order the joints are listed in.
+    let mut order: Vec<usize> = Vec::with_capacity(joints.len());
+    let mut done = vec![false; joints.len()];
+    while order.len() < joints.len() {
+        let before = order.len();
+        for (at, joint) in joints.iter().enumerate() {
+            if !done[at]
+                && joint
+                    .parent
+                    .is_none_or(|parent| parent >= joints.len() || done[parent])
+            {
+                done[at] = true;
+                order.push(at);
+            }
+        }
+        if order.len() == before {
+            break;
+        }
+    }
+    for at in order {
+        let joint = &joints[at];
+        let parent = joint
+            .parent
+            .filter(|parent| *parent < joints.len())
+            .map_or(IDENTITY, |parent| frames[parent]);
+        if at == 0
+            && let Some(root) = root
+        {
+            pose.0[0] = degrees(&root);
+        } else if let Some(target) = targets.get(at).copied().flatten().and_then(unit)
+            && let Some(bone) = unit(joint.bone)
+        {
+            let local = apply(&transpose(&parent), target);
+            pose.0[at] = degrees(&between(bone, local));
+        }
+        frames[at] = mul(&parent, &euler(pose.0[at]));
+    }
+    pose
+}
+
+pub(crate) const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// Each joint's bone, start and end, for `pose`.
+#[must_use]
+pub fn bones(pose: &Pose, body: &Body) -> Vec<([f32; 3], [f32; 3])> {
+    solve(pose, body)
+        .iter()
+        .zip(body.joints().iter())
+        .map(|((start, frame), joint)| (*start, add(*start, apply(frame, joint.bone))))
+        .collect()
+}
+
+/// The posed body as a surface to draw: its skin bent to the pose, with
+/// its guide lines and the relief of its hands.
+#[must_use]
+pub fn surface(pose: &Pose, body: &Body) -> crate::three::Surface {
+    rig::surface(pose, body)
+}
+
+/// The posed body as `view` sees it on a `size` canvas.
+#[must_use]
+pub fn render(
+    pose: &Pose,
+    body: &Body,
+    view: &crate::three::View3D,
+    size: [u32; 2],
+) -> crate::three::Buffers {
+    crate::three::render_surface(&surface(pose, body), view, size, body.frame())
+}
+
+/// The posed body as one shape of triangles.
+#[must_use]
+pub fn geometry(pose: &Pose, body: &Body) -> Geometry {
+    let surface = surface(pose, body);
+    let mut geometry = Geometry::new();
+    let ids: Vec<u32> = surface
+        .positions
+        .iter()
+        .map(|p| geometry.add_point(p.map(f64::from)))
+        .collect();
+    for t in surface.indices.as_chunks::<3>().0 {
+        let _ = geometry.add_prim(PrimKind::Polygon, &t.map(|i| ids[i as usize]));
+    }
+    geometry
+}
+
+/// The posed body as triangles.
+#[must_use]
+pub fn mesh(pose: &Pose, body: &Body) -> MeshBuffer3D {
+    let surface = surface(pose, body);
+    MeshBuffer3D::new(surface.positions, surface.indices).unwrap_or_default()
+}
+
+/// A new figure model, standing.
+#[must_use]
+pub fn new_model(name: &str) -> Entity {
+    new_of(name, Kind::Body)
+}
+
+/// A new figure model of `kind`, in its first preset pose.
+#[must_use]
+pub fn new_of(name: &str, kind: Kind) -> Entity {
+    let body = Body {
+        kind,
+        ..Body::default()
+    };
+    Entity::empty(name, CLASS)
+        .with_property(KIND, Value::from(kind.key()))
+        .with_property(GROUND, Value::from(kind == Kind::Body))
+        .with_property(POSE, Value::from(body.standing().to_text()))
+}
+
+/// The three rings of the rotation manipulator round joint `joint` of
+/// the posed body: for each of the joint's own x, y and z, a circle of
+/// points square to it, in the model's space. Turning a ring turns the
+/// joint about that axis ([`turned`]).
+#[must_use]
+pub fn rings(pose: &Pose, body: &Body, joint: usize) -> Option<[Vec<[f32; 3]>; 3]> {
+    let placed = solve(pose, body);
+    let (at, frame) = *placed.get(joint)?;
+    let joints = body.joints();
+    let bone = joints.get(joint)?.bone;
+    let long = (bone[0] * bone[0] + bone[1] * bone[1] + bone[2] * bone[2]).sqrt();
+    let size = body.frame().1 * body.place.scale;
+    let radius = (long * 0.8).clamp(size * 0.035, size * 0.075);
+    let axis = |k: usize| [frame[0][k], frame[1][k], frame[2][k]];
+    Some([0, 1, 2].map(|k| {
+        let (u, v) = (axis((k + 1) % 3), axis((k + 2) % 3));
+        (0..=48)
+            .map(|step| {
+                let (sin, cos) = (step as f32 / 48.0 * std::f32::consts::TAU).sin_cos();
+                [0, 1, 2].map(|i| at[i] + radius * (cos * u[i] + sin * v[i]))
+            })
+            .collect()
+    }))
+}
+
+/// The three arrows of the translate manipulator at the root of the
+/// posed body (its hips): for the world's x, y and z, where the arrow
+/// starts and ends, just outside the rotation rings. Dragging one moves
+/// the whole body along that axis ([`moved`]). `None` for a joint that
+/// is not the root.
+#[must_use]
+pub fn arrows(pose: &Pose, body: &Body, joint: usize) -> Option<[[[f32; 3]; 2]; 3]> {
+    let joints = body.joints();
+    if joints.get(joint)?.parent.is_some() {
+        return None;
+    }
+    let at = solve(pose, body).get(joint)?.0;
+    let size = body.frame().1 * body.place.scale;
+    let (from, to) = (size * 0.085, size * 0.16);
+    Some([0, 1, 2].map(|axis| {
+        let mut start = at;
+        let mut end = at;
+        start[axis] += from;
+        end[axis] += to;
+        [start, end]
+    }))
+}
+
+/// The hands and feet pinned on figure model `entity`, by joint.
+#[must_use]
+pub fn pins_of(entity: &Entity) -> Vec<usize> {
+    entity
+        .property(PINS)
+        .and_then(Value::as_str)
+        .map(|text| {
+            text.split(',')
+                .filter_map(|joint| joint.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `pins` as [`PINS`] keeps them.
+#[must_use]
+pub fn pins_text(pins: &[usize]) -> String {
+    pins.iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// `true` if `entity` is a drawing figure.
+#[must_use]
+pub fn is_figure(entity: &Entity) -> bool {
+    entity.class() == CLASS
+}
+
+/// The figure model shown by 3D layer `layer`, if it shows one.
+#[must_use]
+pub fn of_layer(arena: &Arena, layer: EntityId) -> Option<EntityId> {
+    let model = crate::three::model_of(arena, layer)?;
+    arena
+        .get_by_id(model)
+        .ok()
+        .filter(|entity| is_figure(entity))
+        .map(Entity::id)
+}
+
+/// The edit that poses the figure of 3D layer `layer` as `pose` and draws
+/// the layer again, as one step named `label`.
+#[must_use]
+pub fn set_pose(arena: &Arena, layer: EntityId, pose: &Pose, label: &str) -> Option<Edit> {
+    let model = of_layer(arena, layer)?;
+    let raster = crate::doc::raster(arena, layer)?;
+    let size = [raster.width(), raster.height()];
+    let view = crate::three::View3D::of(arena.get_by_id(layer).ok()?);
+    let body = Body::of(arena.get_by_id(model).ok()?);
+    let buffers = render(pose, &body, &view, size);
+    let drawn = crate::three::draw(&buffers, &view)?;
+    Some(
+        Edit::new(label)
+            .then(SetProperty::new(model, POSE, pose.to_text()))
+            .then(ReplaceComponent::new(layer, drawn, label)),
+    )
+}
+
+/// [`set_pose`], also standing the figure at `position`, as one step:
+/// what moving the whole body records.
+#[must_use]
+pub fn set_pose_placed(
+    arena: &Arena,
+    layer: EntityId,
+    pose: &Pose,
+    position: [f32; 3],
+    label: &str,
+) -> Option<Edit> {
+    let model = of_layer(arena, layer)?;
+    let raster = crate::doc::raster(arena, layer)?;
+    let size = [raster.width(), raster.height()];
+    let view = crate::three::View3D::of(arena.get_by_id(layer).ok()?);
+    let mut body = Body::of(arena.get_by_id(model).ok()?);
+    body.place.position = position;
+    let buffers = render(pose, &body, &view, size);
+    let drawn = crate::three::draw(&buffers, &view)?;
+    let mut edit = Edit::new(label).then(SetProperty::new(model, POSE, pose.to_text()));
+    for (key, value) in [
+        (crate::three::OBJECT_X, position[0]),
+        (crate::three::OBJECT_Y, position[1]),
+        (crate::three::OBJECT_Z, position[2]),
+    ] {
+        edit = edit.then(SetProperty::new(model, key, f64::from(value)));
+    }
+    Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
+}
+
+/// The edit that shapes the figure of 3D layer `layer` as `body` and draws
+/// the layer again, as one step named `label`.
+#[must_use]
+pub fn set_body(arena: &Arena, layer: EntityId, body: &Body, label: &str) -> Option<Edit> {
+    let model = of_layer(arena, layer)?;
+    let raster = crate::doc::raster(arena, layer)?;
+    let size = [raster.width(), raster.height()];
+    let view = crate::three::View3D::of(arena.get_by_id(layer).ok()?);
+    let pose = Pose::of(arena.get_by_id(model).ok()?);
+    let buffers = render(&pose, body, &view, size);
+    let drawn = crate::three::draw(&buffers, &view)?;
+    let mut edit = Edit::new(label)
+        .then(SetProperty::new(model, HEIGHT, f64::from(body.height)))
+        .then(SetProperty::new(model, HEADS, f64::from(body.heads)))
+        .then(SetProperty::new(model, PARTS_TEXT, body.parts_text()))
+        .then(SetProperty::new(model, GUIDES, body.guides))
+        .then(SetProperty::new(model, GROUND, body.ground));
+    if body.kind == Kind::Hand {
+        edit = edit.then(SetProperty::new(model, SIDE, body.side.key()));
+    }
+    if body.kind == Kind::Body {
+        edit = edit
+            .then(SetProperty::new(model, BUILD, body.build.key()))
+            .then(SetProperty::new(model, SHAPE, body.shape.to_text()))
+            .then(SetProperty::new(model, FOLLOW, body.follow))
+            .then(SetProperty::new(model, ANATOMY, body.anatomy));
+    }
+    for set in body.place.edits(model) {
+        edit = edit.then(set);
+    }
+    Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
+}

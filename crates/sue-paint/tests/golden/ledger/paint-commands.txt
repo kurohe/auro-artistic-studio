@@ -235,7 +235,6 @@ layer.new.figure
 layer.new.fill
 layer.new.folder
 layer.new.frame
-layer.new.gradient
 layer.new.hand
 layer.new.head
 layer.new.paper

@@ -25,7 +25,7 @@ pub(super) fn rows(tour: &mut Tour<'_>) -> Result<(), String> {
             (3, "brush-tip"),
             (4, "spraying-effect"),
             (5, "stroke"),
-            (12, "correction"),
+            (10, "correction"),
         ] {
             tour.paint_go(&[&format!("detail/{index}")]);
             tour.shoot(&format!("36s-sue-paint-rows-{name}-detail-{category}"))?;

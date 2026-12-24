@@ -1,98 +1,77 @@
-//! Gives `sue.exe` Sue's icon on Windows, so Explorer, shortcuts and the
-//! taskbar show it. The icon's sizes are copied from `assets/icons/sue_icon.ico`
-//! into a compiled resource file (`.res`: one icon resource per size and an
-//! icon group pointing at them), which the MSVC linker takes as it is. Other
-//! targets build without it.
+//! Wires the folders of modules, tests and scenes, and stamps the build's date.
 
 use std::path::PathBuf;
 
-/// A resource of type `kind` and id `name`, as a `.res` file holds it.
-fn resource(out: &mut Vec<u8>, kind: u16, name: u16, flags: u16, data: &[u8]) {
-    let mut header = Vec::with_capacity(32);
-    header.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    header.extend_from_slice(&32_u32.to_le_bytes());
-    for ordinal in [kind, name] {
-        header.extend_from_slice(&0xFFFF_u16.to_le_bytes());
-        header.extend_from_slice(&ordinal.to_le_bytes());
-    }
-    header.extend_from_slice(&0_u32.to_le_bytes()); // data version
-    header.extend_from_slice(&flags.to_le_bytes());
-    header.extend_from_slice(&(if kind == 0 { 0_u16 } else { 0x0409 }).to_le_bytes());
-    header.extend_from_slice(&0_u32.to_le_bytes()); // version
-    header.extend_from_slice(&0_u32.to_le_bytes()); // characteristics
-    out.extend_from_slice(&header);
-    out.extend_from_slice(data);
-    while !out.len().is_multiple_of(4) {
-        out.push(0);
-    }
-}
-
-/// The `.res` bytes for an `.ico` file: its images as icon resources 1 to
-/// n and an icon group (id 1) listing them.
-fn res_of(ico: &[u8]) -> Option<Vec<u8>> {
-    let count = usize::from(u16::from_le_bytes([*ico.get(4)?, *ico.get(5)?]));
-    let mut out = Vec::new();
-    // Every .res file starts with an empty resource.
-    resource(&mut out, 0, 0, 0, &[]);
-    let mut group = Vec::new();
-    group.extend_from_slice(&0_u16.to_le_bytes());
-    group.extend_from_slice(&1_u16.to_le_bytes());
-    group.extend_from_slice(&(count as u16).to_le_bytes());
-    for index in 0..count {
-        let entry = ico.get(6 + index * 16..22 + index * 16)?;
-        let size = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
-        let offset = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
-        let image = ico.get(offset..offset.checked_add(size)?)?;
-        let id = (index + 1) as u16;
-        resource(&mut out, 3, id, 0x1010, image);
-        group.extend_from_slice(&entry[..12]);
-        group.extend_from_slice(&id.to_le_bytes());
-    }
-    resource(&mut out, 14, 1, 0x1030, &group);
-    Some(out)
-}
-
-/// Finds the add-ons in `addons/*.rs` and writes `addons.rs` into the build
-/// folder: a `mod` for each file and `register_all`, which calls each file's
-/// `register`. Dropping a file in is all it takes; no list to edit.
-fn add_ons() {
-    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let folder = root.join("addons");
+/// Auto-discovery of modules, as `sue-addon` finds its add-ons: writes `out`
+/// with a module for every `.rs` file of `folder` but `mod.rs`, so adding a
+/// file wires it in and deleting it takes it out.
+fn wire(folder: &str, out: &str) {
+    let folder = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(folder);
     println!("cargo:rerun-if-changed={}", folder.display());
-    let mut names: Vec<String> = std::fs::read_dir(&folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-        .filter_map(|path| path.file_stem().map(|n| n.to_string_lossy().into_owned()))
-        .filter(|name| {
-            name.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_')
-                && !name.starts_with(|c: char| c.is_ascii_digit())
-        })
-        .collect();
-    names.sort();
+    let mut found: Vec<PathBuf> = match std::fs::read_dir(&folder) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+            .filter(|path| path.file_name().is_some_and(|name| name != "mod.rs"))
+            .collect(),
+        Err(error) => panic!("could not read {}: {error}", folder.display()),
+    };
+    found.sort();
     let mut code = String::new();
-    for name in &names {
-        let path = folder.join(format!("{name}.rs"));
-        println!("cargo:rerun-if-changed={}", path.display());
+    for path in &found {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
         code.push_str(&format!(
             "#[path = {:?}]\nmod {name};\n",
             path.display().to_string()
         ));
     }
-    code.push_str("\n/// Registers every add-on found in `addons/`.\npub fn register_all() {\n");
-    for name in &names {
-        code.push_str(&format!("    {name}::register();\n"));
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join(out);
+    if let Err(error) = std::fs::write(&out, code) {
+        panic!("could not write {}: {error}", out.display());
     }
-    code.push_str("}\n");
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("addons.rs");
-    let _ = std::fs::write(out, code);
+}
+
+/// Every folder of `src/modules/` is a module: one file in it has
+/// `fn applet()`. Writes `modules.rs` with each and the list `MODULES`.
+fn wire_modules() {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
+        .join("src/modules");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let entries = |dir: &std::path::Path| -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
+        found.sort();
+        found
+    };
+    let (mut mods, mut list) = (String::new(), String::new());
+    for folder in entries(&root).into_iter().filter(|path| path.is_dir()) {
+        let entry = entries(&folder).into_iter().find(|path| {
+            std::fs::read_to_string(path).is_ok_and(|text| text.contains("fn applet("))
+        });
+        let (Some(name), Some(entry)) = (folder.file_name().and_then(|name| name.to_str()), entry)
+        else {
+            panic!("{} has no file with `fn applet()`", folder.display());
+        };
+        mods += &format!("#[path = {:?}]\nmod {name};\n", entry.display().to_string());
+        list += &format!("{name}::applet, ");
+    }
+    let code = format!("{mods}const MODULES: &[fn() -> Box<dyn SueApplet>] = &[{list}];\n");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("modules.rs");
+    if let Err(error) = std::fs::write(&out, code) {
+        panic!("could not write {}: {error}", out.display());
+    }
 }
 
 fn main() {
-    add_ons();
+    wire_modules();
+    wire("src/runtime/tests", "runtime_tests.rs");
+    wire("src/snapshot/scenes", "snapshot_scenes.rs");
+
     // When this copy was built, for the update check: a release made
     // after it is newer than it, whatever the version numbers say.
     // A reproducible build names its own time.
@@ -109,20 +88,5 @@ fn main() {
         });
     if let Some(built) = built {
         println!("cargo:rustc-env=SUE_BUILD_DATE={built}");
-    }
-    let icon = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
-        .join("../../assets/icons/sue_icon.ico");
-    println!("cargo:rerun-if-changed={}", icon.display());
-    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
-    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
-    if !(windows && msvc) {
-        return;
-    }
-    let Some(res) = std::fs::read(&icon).ok().and_then(|ico| res_of(&ico)) else {
-        return;
-    };
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("sue.res");
-    if std::fs::write(&out, res).is_ok() {
-        println!("cargo:rustc-link-arg-bins={}", out.display());
     }
 }

@@ -2,6 +2,7 @@
 //!
 //! - [`Fitter`] takes a stroke dab by dab ([`Dab`]) and keeps a short
 //!   [`FittedLine`] of it, re-fitting only the open tail.
+//! - [`PenSim`] sizes a mouse stroke as a pen's pressure would.
 //! - [`FittedLine::pixel_spans`] gives the pixels the line covers.
 //!
 //! The crate stands on the standard library alone: no window, no platform
@@ -34,6 +35,9 @@ mod remove_extra_knots;
 #[path = "stroke/fit_pen_stroke_to_vectors.rs"]
 mod fit_pen_stroke_to_vectors;
 pub use fit_pen_stroke_to_vectors::{Dab, Fitter, Settings, live_settings};
+#[path = "stroke/size_mouse_stroke_like_pen.rs"]
+mod size_mouse_stroke_like_pen;
+pub use size_mouse_stroke_like_pen::PenSim;
 
 #[path = "pixels/fill_pixels_from_vectors.rs"]
 mod fill_pixels_from_vectors;

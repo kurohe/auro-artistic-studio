@@ -277,7 +277,6 @@ fn a_snapshot_keeps_its_revisions_and_writes_mark_only_their_tiles() {
     assert_eq!(raster.tile_revisions(), after.as_slice());
     // Revisions are not pixels.
     assert_eq!(raster, snapshot);
-    raster.f32_samples_mut();
     raster.bytes_mut().unwrap();
     assert!(raster.tile_revisions().iter().all(|r| !before.contains(r)));
 }

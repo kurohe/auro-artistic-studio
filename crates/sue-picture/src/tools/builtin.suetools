@@ -53,27 +53,13 @@ sub	fill	Close and fill
 sub	fill	Paint unpainted area
 tool	Gradient	gradient	G
 group	Gradient
-sub	gradient	Drawing Color to Transparent
-sub	gradient	Main to Sub Color
-sub	gradient	Radial
-sub	gradient	Ellipse
-sub	gradient	Soft Glow
-sub	gradient	Repeating Bands
-sub	gradient	Dusk
-sub	gradient	Sea
-sub	gradient	Forest
-sub	gradient	Spectrum
-group	Contour line
-sub	gradient	Contour Fill
-sub	gradient	Contour Bands
+sub	gradient	Gradient
 tool	Figure	figure	U
 group	Figure
 sub	figure	Lasso fill
 tool	Frame Border	frame_border	U
 group	Frame Border
-sub	frame_border	Rectangle Frame
-sub	frame_border	Polyline frame
-sub	frame_border	Frame Border Division
+sub	frame_border	Frame Border
 tool	Ruler	ruler	U
 group	Create ruler
 sub	ruler	Curve Ruler
@@ -87,14 +73,4 @@ group	Balloon
 sub	balloon	Balloon
 tool	Correct Line	correct_line	Y
 group	Correct Line
-sub	correct_line	Control point
-sub	correct_line	Pinch vector line
-sub	correct_line	Simplify vector line
-sub	correct_line	Connect vector lines
-sub	correct_line	Adjust line width
-sub	correct_line	Redraw vector line
-sub	correct_line	Redraw vector line width
-group	Remove dust
-sub	correct_line	Remove dust
-sub	correct_line	Fill leftover
-sub	correct_line	Select garbage
+sub	correct_line	Correct Line

@@ -1,6 +1,6 @@
 [package]
 name = "sue-type"
-description = "Typography shared by every studio that sets text: paragraph styles, the rich text editor, page layout and typesetting for print."
+description = "Text drawn into pictures, and the motion of the caret that types it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,18 +10,8 @@ license-file.workspace = true
 
 [dependencies]
 egui.workspace = true
-miniz_oxide.workspace = true
-regex.workspace = true
-sue-core.workspace = true
-sue-lang.workspace = true
-sue-io.workspace = true
-sue-model.workspace = true
-sue-platform.workspace = true
 sue-wm.workspace = true
 ttf-parser.workspace = true
-
-[dev-dependencies]
-sue-rice.workspace = true
 
 [lints]
 workspace = true

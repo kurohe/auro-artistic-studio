@@ -26,40 +26,73 @@ macro_rules! tr {
     ($($arg:tt)*) => { sue_lang::tr!("wm", $($arg)*) };
 }
 
+#[path = "applets/define_the_applet_contract.rs"]
 mod applet;
-pub mod brand;
+#[path = "applets/describe_the_running_system.rs"]
 mod catalog;
+#[path = "widgets/pick_colors.rs"]
 mod color_pick;
+#[path = "commands/register_studio_commands.rs"]
 pub mod commands;
+#[path = "settings/read_window_settings.rs"]
 mod config;
+#[path = "window_layout/track_what_covers_what.rs"]
 pub mod cover;
+#[path = "appearance/adjust_interface_density.rs"]
 mod density;
+#[path = "docking/dock_studio_palettes.rs"]
 pub mod dock;
+#[path = "errors/list_shell_errors.rs"]
 mod error;
+#[path = "export/show_export_settings.rs"]
 pub mod export;
+#[path = "files/list_the_files_browser.rs"]
 pub mod files;
+#[path = "fonts/keep_the_font_library.rs"]
 pub mod fonts;
+#[path = "icons/define_the_icon_set.rs"]
 pub mod icons;
+#[path = "export/convert_files_in_batches.rs"]
 pub mod job_list;
+#[path = "commands/match_riced_keybinds.rs"]
 pub mod keys;
+#[path = "language/pick_each_language.rs"]
 mod lang;
+#[path = "applets/register_and_launch_applets.rs"]
 mod launchpad;
+#[path = "window_layout/place_bars_and_page.rs"]
 mod layout;
+#[path = "menus/draw_menu_bars.rs"]
 mod menubar;
+#[path = "packages/show_optional_packages.rs"]
 pub mod packages;
+#[path = "command_palette/search_actions_fuzzily.rs"]
 mod palette;
+#[path = "window_layout/draw_only_dirty_frames.rs"]
 mod scheduler;
+#[path = "shell/run_the_sue_window.rs"]
 mod shell;
+#[path = "commands/offer_shortcuts_as_settings.rs"]
 pub mod shortcuts;
+#[path = "window_layout/step_spring_physics.rs"]
 mod spring;
+#[path = "start_page/draw_start_pages.rs"]
 pub mod start;
+#[path = "editing/edit_text_in_the_arena.rs"]
 mod text;
+#[path = "appearance/bind_the_theme_to_egui.rs"]
 mod theme;
+#[path = "transfers/track_data_transfers.rs"]
 mod transfers;
+#[path = "audio/play_shared_audio.rs"]
 mod transport;
+#[path = "ui/list_the_design_system.rs"]
 pub mod ui;
+#[path = "widgets/draw_shared_widgets.rs"]
 pub mod widgets;
+#[path = "editing/remember_recent_work.rs"]
 mod work;
+#[path = "editing/undo_world_changes.rs"]
 mod world;
 
 pub use applet::HubPlace;

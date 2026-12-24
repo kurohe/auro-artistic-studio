@@ -9,22 +9,34 @@ macro_rules! tr {
     ($($arg:tt)*) => { sue_lang::tr!("sue", $($arg)*) };
 }
 
-mod addons;
+#[path = "applets/install_modules.rs"]
 mod applets;
+#[path = "desktop/open_the_window.rs"]
 mod desktop;
+#[path = "engine/boot_the_engine.rs"]
 mod engine;
+#[path = "gallery/show_design_gallery.rs"]
 mod gallery;
 #[cfg(test)]
+#[path = "legal/check_license_notices.rs"]
 mod legal;
+#[path = "runtime/drive_the_shell.rs"]
 mod runtime;
+#[path = "selfcheck/verify_every_subsystem.rs"]
 mod selfcheck;
+#[path = "settings/draw_settings_pages.rs"]
 mod settings;
+#[path = "snapshot/render_offscreen_scenes.rs"]
 mod snapshot;
 #[cfg(test)]
+#[path = "style/check_source_style.rs"]
 mod style;
 #[cfg(test)]
+#[path = "ui_lint/check_interface_rules.rs"]
 mod ui_lint;
+#[path = "update/check_for_updates.rs"]
 mod update;
+#[path = "util/share_small_helpers.rs"]
 mod util;
 
 use std::path::PathBuf;

@@ -258,14 +258,6 @@ value = 50
 range = [0, 100]
 doc = "Opacity of a new selection layer (%; Preferences, Layer/Frame)"
 
-[sue_paint.smart_shape_hold]
-value = true
-doc = "Holding the pen still at the end of a stroke makes the figure it was meant to be"
-
-[sue_paint.smart_shape_hold_seconds]
-value = 0.7
-range = [0.1, 5.0]
-doc = "How long the pen is held before the figure is made (seconds; Preferences, Tools, Smart Shape)"
 
 [sue_paint.rotate_step]
 value = 15

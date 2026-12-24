@@ -36,43 +36,72 @@ pub(crate) fn localize(text: &str) -> String {
     sue_lang::translate("paint", text)
 }
 
+#[path = "automation/define_bar_items.rs"]
 mod bar_items;
-mod brush_rows;
+#[path = "canvas/define_the_canvas.rs"]
 mod canvas;
+#[path = "files/exchange_clip_files.rs"]
 pub mod clip_io;
+#[path = "color/keep_color_sets.rs"]
 mod colorsets;
+#[path = "comic/make_comic_pages.rs"]
 mod comic;
+#[path = "workspace/register_commands.rs"]
 mod commands;
+#[path = "workspace/open_dialogs.rs"]
 mod dialogs;
+#[path = "workspace/arrange_docked_palettes.rs"]
 mod dock;
+#[path = "workspace/keep_extra_settings.rs"]
 mod extras;
+#[path = "color/edit_gradient_bar.rs"]
 mod gradient_bar;
+#[path = "rulers/draw_grid.rs"]
 pub mod grid;
+#[path = "workspace/show_in_hub.rs"]
 pub mod hub;
+#[path = "workspace/draw_icons.rs"]
 mod icons;
+#[path = "automation/look_up_keys.rs"]
 mod key_lookup;
+#[path = "automation/place_launcher_buttons.rs"]
 mod launchers;
+#[path = "workspace/style_the_layout.rs"]
 mod layout_style;
+#[path = "comic/type_lettering.rs"]
 mod lettering;
+#[path = "materials/edit_material_properties.rs"]
 mod material_props;
+#[path = "materials/manage_materials.rs"]
 pub mod materials;
+#[path = "workspace/build_menus.rs"]
 mod menus;
+#[path = "workspace/adapt_to_mobile.rs"]
 mod mobile;
+#[path = "automation/set_modifier_keys.rs"]
 mod modifier_keys;
+#[path = "workspace/lay_out_panels.rs"]
 mod panels;
+#[path = "workspace/keep_preferences.rs"]
 mod prefs;
+#[path = "workspace/offer_simple_mode.rs"]
 pub mod simple;
+#[path = "workspace/define_the_studio.rs"]
 mod studio;
+#[path = "workspace/switch_studio_mode.rs"]
 pub mod studio_mode;
+#[path = "navigation/keep_sub_view.rs"]
 mod subview;
+#[path = "transform/transform_layers.rs"]
 mod transform_ui;
+#[path = "navigation/move_the_view.rs"]
 pub mod view;
 
 // The picture engine moved to `sue-picture`; these keep every
 // `crate::brush::Tip` and `sue_paint::composite::flatten` path working.
 pub use sue_picture::{
     anim, blend, brush, camera, color, colorize, composite, correct, decoration, doc, effects,
-    figure, fill, filters, gradient, gradient_map, manga, model3d, print, proof, psd_io,
+    figure, fill, filters, gradient_map, manga, model3d, print, proof, psd_io,
     quick, rulers, select, templates, three, timelapse, tools, warp,
 };
 // Private in Sue Paint before the move, so private here still.

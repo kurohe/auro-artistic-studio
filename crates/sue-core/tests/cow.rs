@@ -130,16 +130,16 @@ fn the_golden_file_is_written_back_the_same_from_a_snapshot() {
     let mut painted = arena.clone();
     let snapshot = arena.clone();
     assert_eq!(shared_copies(), start);
-    // Write every raster of one clone.
+    // Write every 8-bit raster of one clone.
+    let mut written = 0;
     for &id in &rasters {
         let layer = raster_mut(&mut painted, id);
         if let Some(pixels) = layer.bytes_mut() {
             pixels.iter_mut().for_each(|byte| *byte = !*byte);
-        } else if let Some(samples) = layer.f32_samples_mut() {
-            samples.iter_mut().for_each(|sample| *sample += 1.0);
+            written += 1;
         }
     }
-    assert_eq!(shared_copies(), start + rasters.len() as u64);
+    assert_eq!(shared_copies(), start + written);
     // The file written from the arena, and from its untouched snapshot,
     // is the same file.
     let save = |arena: &Arena| {

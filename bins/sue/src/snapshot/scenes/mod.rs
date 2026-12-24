@@ -9,50 +9,8 @@
 //! after every picture (`Tour::shoot`), and Sue Paint's palettes are put
 //! at rest ([`paint_at_rest`]) where a run of scenes moved them.
 
-mod fit;
-mod gallery;
-mod hub;
-mod icons;
-mod menus;
-mod p6_brush_rows;
-mod p6_tools_a;
-mod p6_tools_b;
-mod p81_bugs;
-mod p81_figures;
-mod p82_figures;
-mod paint_3d;
-mod paint_assets;
-mod paint_canvas;
-mod paint_canvas_chrome;
-mod paint_color;
-mod paint_comic;
-mod paint_command_bar;
-mod paint_dialogs;
-mod paint_dock;
-mod paint_engine;
-mod paint_export;
-mod paint_extras;
-mod paint_fill;
-mod paint_filters;
-mod paint_gradient;
-mod paint_handles;
-mod paint_jobs;
-mod paint_layers;
-mod paint_modifiers;
-mod paint_polish;
-mod paint_saving;
-mod paint_start;
-mod paint_timeline;
-mod paint_tools;
-mod paint_touch;
-mod paint_view;
-mod settings;
-mod shell;
-mod shell_polish;
-mod ui_buttons;
-mod ui_dialogs;
-mod ui_export;
-mod ui_inputs;
+// Every other file of this folder is a module, found by `build.rs`.
+include!(concat!(env!("OUT_DIR"), "/snapshot_scenes.rs"));
 
 use sue_rice::RiceValue;
 use sue_wm::ShellRequest;
