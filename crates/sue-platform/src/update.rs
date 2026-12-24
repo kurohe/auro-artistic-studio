@@ -549,7 +549,7 @@ pub fn check_latest(user_agent: &str) -> Job<Result<Release, String>> {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = user_agent;
-        Job::done(Err("the browser always runs the newest Sue".to_owned()))
+        Job::done(Err("the browser always runs the newest Auro Artistic Studio".to_owned()))
     }
 }
 
@@ -625,7 +625,7 @@ pub fn download(release: &Release, asset: &Asset, dir: &Path, user_agent: &str) 
     #[cfg(target_arch = "wasm32")]
     let answer = {
         let _ = (release, dir, user_agent);
-        Job::done(Err("the browser always runs the newest Sue".to_owned()))
+        Job::done(Err("the browser always runs the newest Auro Artistic Studio".to_owned()))
     };
     Download {
         received,
@@ -659,7 +659,7 @@ pub fn run_update(path: &Path) -> io::Result<()> {
         let _ = path;
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "this system updates Sue another way",
+            "this system updates Auro Artistic Studio another way",
         ))
     }
 }
@@ -799,7 +799,7 @@ pub fn download_link(
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (dir, user_agent, progress, cancelled);
-        Err("the browser cannot download files for Sue".to_owned())
+        Err("the browser cannot download files for Auro Artistic Studio".to_owned())
     }
 }
 

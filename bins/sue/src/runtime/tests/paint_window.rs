@@ -48,7 +48,7 @@ fn sue_paint_runs_every_window_command_without_touching_the_picture() {
         assert_eq!(error_shown(&driver), None, "{name}");
         let message = driver.runtime.shell.message().map(|(text, _)| text);
         assert!(
-            !message.is_some_and(|text| text.contains("not in Sue Paint yet")),
+            !message.is_some_and(|text| text.contains("not in Auro Artistic Studio Paint yet")),
             "{name}: {message:?}"
         );
         // Close whatever opened (the workspace dialogs).

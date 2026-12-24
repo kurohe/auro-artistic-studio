@@ -209,7 +209,7 @@
         );
         let (ClipHead::Sue { id: head_a }, ClipHead::Sue { id: head_b }) = (&a.head, &b.head)
         else {
-            panic!("the head is laid out as Sue writes it");
+            panic!("the head is laid out as Auro Artistic Studio writes it");
         };
         assert_ne!(head_a, head_b);
         assert_ne!(*head_a, [0; 16]);

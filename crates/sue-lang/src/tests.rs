@@ -49,7 +49,7 @@ fn settings_resolve_to_languages_sue_has() {
     assert_eq!(
         resolve("tlh"),
         ENGLISH,
-        "a language Sue lacks reads English"
+        "a language Auro Artistic Studio lacks reads English"
     );
     assert_eq!(resolve_for(FOLLOW, "xx"), "xx");
     assert_eq!(resolve_for("", "xx"), "xx");
@@ -302,7 +302,7 @@ fn a_line_that_starts_a_message_is_told_from_the_rest() {
         starts_message("sue_paint-theme =Theme"),
         Some("sue_paint-theme")
     );
-    assert_eq!(starts_message("-brand = Sue"), Some("-brand"));
+    assert_eq!(starts_message("-brand = Auro Artistic Studio"), Some("-brand"));
     assert_eq!(starts_message("empty ="), Some("empty"));
     assert_eq!(starts_message("    .description = Indented"), None);
     assert_eq!(starts_message("   *[other] { $count } = more"), None);

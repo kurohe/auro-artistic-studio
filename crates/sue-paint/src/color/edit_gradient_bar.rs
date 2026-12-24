@@ -477,7 +477,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         let mut library = GradientLibrary::default();
         library.load(Some(data.clone()));
-        assert_eq!(library.sets.len(), 1, "Sue's own set only");
+        assert_eq!(library.sets.len(), 1, "Auro Artistic Studio's own set only");
         // Adding on Sue's own set makes My Gradients and writes it.
         let map = GradientMap::of(&[
             Stop::new(0.0, [1, 2, 3]),

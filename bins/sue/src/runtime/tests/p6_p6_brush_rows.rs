@@ -283,7 +283,7 @@ fn detail(driver: &mut PaintDriver, category: &str) {
                 .position(|name| *name == category)
                 .unwrap_or_else(|| panic!("no category {category}"));
             let id = AppletId::new(sue_paint::ID).unwrap();
-            let applet = driver.runtime.applets.get_mut(&id).expect("Sue Paint");
+            let applet = driver.runtime.applets.get_mut(&id).expect("Auro Artistic Studio Paint");
             assert!(applet.navigate(&format!("detail/{index}")), "{category}");
         }
     }

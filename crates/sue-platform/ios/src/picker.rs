@@ -92,7 +92,7 @@ fn present(
     picker: &UIDocumentPickerViewController,
     folder: bool,
 ) -> Result<(), String> {
-    let top = top_controller(mtm).ok_or_else(|| "Sue's window is not showing".to_owned())?;
+    let top = top_controller(mtm).ok_or_else(|| "Auro Artistic Studio's window is not showing".to_owned())?;
     let delegate = DELEGATE.with(|delegate| delegate.get_or_init(|| Delegate::new(mtm)).clone());
     picker.setAllowsMultipleSelection(false);
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));

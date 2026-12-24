@@ -642,7 +642,7 @@ mod tests {
             Some(StructuredFormat::Script)
         );
         assert_eq!(
-            structured(b"# Sue rice\n\n[layout]\ngap = 8\n"),
+            structured(b"# Auro Artistic Studio rice\n\n[layout]\ngap = 8\n"),
             Some(StructuredFormat::Toml)
         );
         assert_eq!(

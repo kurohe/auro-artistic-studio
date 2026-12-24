@@ -391,7 +391,7 @@ fn chunks_this_build_does_not_know_survive_saves_and_keeps() {
     let later = sue_core::file::Chunk {
         tag: *b"ZLTR",
         version: 3,
-        payload: b"from a later Sue".to_vec(),
+        payload: b"from a later Auro Artistic Studio".to_vec(),
     };
     file.set(later.clone());
     std::fs::write(&path, file.to_bytes()).unwrap();

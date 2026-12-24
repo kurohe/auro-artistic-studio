@@ -75,7 +75,7 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Vec<ImportedBrush>, String> {
             ..brush
         }]
     } else {
-        return Err(format!("{name} is not a brush file Sue reads"));
+        return Err(format!("{name} is not a brush file Auro Artistic Studio reads"));
     };
     if brushes.is_empty() || brushes.iter().all(|brush| brush.tips.is_empty()) {
         return Err(format!("{name} has no brush tip in it"));
@@ -226,7 +226,7 @@ fn abr(bytes: &[u8], stem: &str) -> Result<Vec<ImportedBrush>, String> {
     let version = be16(bytes, 0)?;
     if version != 6 {
         return Err(format!(
-            "this Photoshop brush file is version {version}; Sue reads version 6 (Photoshop 7 and later)"
+            "this Photoshop brush file is version {version}; Auro Artistic Studio reads version 6 (Photoshop 7 and later)"
         ));
     }
     let mut at = 4;

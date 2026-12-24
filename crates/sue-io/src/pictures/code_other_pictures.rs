@@ -213,7 +213,7 @@ pub fn encode_as(
         other => match PictureFormat::from_extension(other) {
             Some(format) if !format.keeps_alpha() => encode_picture(&over_white(tile), format),
             Some(format) => encode_picture(tile, format),
-            None => Err(format!("Sue cannot write .{other} pictures")),
+            None => Err(format!("Auro Artistic Studio cannot write .{other} pictures")),
         },
     }
 }

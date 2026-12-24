@@ -477,7 +477,7 @@ mod tests {
         let opens: &dyn Fn(&Path) -> bool = &picture;
         let paint_only = [Studio {
             id: paint.clone(),
-            name: "Sue Paint".to_owned(),
+            name: "Auro Artistic Studio Paint".to_owned(),
             opens: Some(opens),
         }];
         let all = items(&work, &paint_only);
@@ -538,13 +538,13 @@ mod tests {
         let studios = [
             Studio {
                 id: paint.clone(),
-                name: "Sue Paint".to_owned(),
+                name: "Auro Artistic Studio Paint".to_owned(),
                 opens: Some(opens),
             },
             // Sue Writer's files are the ones last worked on in it.
             Studio {
                 id: writer.clone(),
-                name: "Sue Writer".to_owned(),
+                name: "Auro Artistic Studio Writer".to_owned(),
                 opens: None,
             },
         ];

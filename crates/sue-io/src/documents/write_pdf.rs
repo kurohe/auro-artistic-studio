@@ -646,7 +646,7 @@ pub fn write_pdf(doc: &PdfDocument) -> Result<Vec<u8>, String> {
             "<< /Title {} /Author {} /Producer {} >>",
             text_string(&doc.title),
             text_string(&doc.author),
-            text_string("Sue")
+            text_string("Auro Artistic Studio")
         ),
     );
     let xref = objects.out.len();
@@ -680,7 +680,7 @@ mod tests {
         };
         let doc = PdfDocument {
             title: "Test".to_owned(),
-            author: "Sue".to_owned(),
+            author: "Auro Artistic Studio".to_owned(),
             fonts: vec![font],
             images: vec![PdfImage {
                 width: 1,

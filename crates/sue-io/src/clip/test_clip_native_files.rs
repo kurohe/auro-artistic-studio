@@ -535,7 +535,7 @@ fn clip_studios_id_counts_are_raised_past_what_sue_wrote() {
     assert_eq!(
         max("Track"),
         Some(9),
-        "a table Sue did not write keeps its count"
+        "a table Auro Artistic Studio did not write keeps its count"
     );
 }
 

@@ -13,7 +13,7 @@ doc = "Ask before closing the window"
 [general.language]
 value = "system"
 kind = "text"
-doc = "Sue's language, which every studio and tool follows unless set apart (system follows the system's language)"
+doc = "Auro Artistic Studio's language, which every studio and tool follows unless set apart (system follows the system's language)"
 
 [general.autosave_seconds]
 value = 60
@@ -23,7 +23,7 @@ doc = "Keep unsaved work this often, so the Hub can bring it back (s; 0 turns au
 [launchpad.pinned]
 value = ""
 kind = "text"
-doc = "The studio or tool Sue opens straight into (the pin on its box in the Hub; empty opens the Hub)"
+doc = "The studio or tool Auro Artistic Studio opens straight into (the pin on its box in the Hub; empty opens the Hub)"
 
 [launchpad.recent_count]
 value = 8
@@ -62,17 +62,17 @@ doc = "GPU that draws the window; auto uses the display's GPU (applies after a r
 [display.hub_layout]
 value = ""
 kind = "text"
-doc = "Where the panels of the Hub's Home sit; Sue keeps this itself (empty: default layout)"
+doc = "Where the panels of the Hub's Home sit; Auro Artistic Studio keeps this itself (empty: default layout)"
 
 [display.dialog_places]
 value = ""
 kind = "text"
-doc = "Where each dialog was last put and the size it was made; Sue keeps this itself (empty opens every dialog in the middle again)"
+doc = "Where each dialog was last put and the size it was made; Auro Artistic Studio keeps this itself (empty opens every dialog in the middle again)"
 
 [display.hub_order]
 value = ""
 kind = "text"
-doc = "The order a person dragged the Hub's projects into; Sue keeps this itself (empty: newest first)"
+doc = "The order a person dragged the Hub's projects into; Auro Artistic Studio keeps this itself (empty: newest first)"
 
 [input.wheel_line_px]
 value = 48
@@ -101,7 +101,7 @@ doc = "Columns in the byte map of unknown files"
 [io.max_ingest_mib]
 value = 512
 range = [1, 4096]
-doc = "Largest file Sue opens (MiB)"
+doc = "Largest file Auro Artistic Studio opens (MiB)"
 
 [io.convert_dir]
 value = ""
@@ -111,7 +111,7 @@ doc = "Folder for exported and batch converted files (empty saves next to the so
 [io.save_dir]
 value = ""
 kind = "text"
-doc = "Folder for save files (empty: Sue's own folder)"
+doc = "Folder for save files (empty: Auro Artistic Studio's own folder)"
 
 [audio.output_device]
 value = ""
@@ -135,7 +135,7 @@ doc = "Ask the OS to schedule the audio thread in real time"
 [audio.volume]
 value = 0.8
 range = [0.0, 1.0]
-doc = "Volume of everything Sue plays"
+doc = "Volume of everything Auro Artistic Studio plays"
 
 [packages.require_signatures]
 value = true
@@ -143,7 +143,7 @@ doc = "Only accept packages with a valid Ed25519 signature"
 
 [updates.check_automatically]
 value = true
-doc = "Look for a newer Sue every time it starts"
+doc = "Look for a newer Auro Artistic Studio every time it starts"
 
 [sue_paint.width]
 value = 1600
@@ -163,17 +163,17 @@ doc = "Resolution of new illustrations (dpi)"
 [sue_paint.materials_dir]
 value = ""
 kind = "text"
-doc = "Where Sue Paint keeps its materials and brush tips (empty: its own folder)"
+doc = "Where Auro Artistic Studio Paint keeps its materials and brush tips (empty: its own folder)"
 
 [sue_paint.save_format]
 value = "sue"
 choices = ["clip", "sue"]
-doc = "How Save keeps a picture: a Clip Studio Paint .clip file, or a Sue project"
+doc = "How Save keeps a picture: a Clip Studio Paint .clip file, or an Auro Artistic Studio project"
 
 [sue_paint.touch_mode]
 value = "simple"
 choices = ["simple", "studio"]
-doc = "Sue Paint on phones and tablets: Simple Mode or Studio Mode"
+doc = "Auro Artistic Studio Paint on phones and tablets: Simple Mode or Studio Mode"
 
 [sue_paint.custom_key_1]
 value = "edit.undo"
@@ -272,11 +272,11 @@ doc = "The frame rate the canvas tries to hold: higher blurs chunks sooner, lowe
 [sue_paint.layout_style]
 value = "sue_paint"
 choices = ["sue_paint"]
-doc = "How Sue Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style)"
+doc = "How Auro Artistic Studio Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style)"
 
 [sue_paint.remember_layout]
 value = true
-doc = "Sue Paint opens with its palettes where they were left (Window, Workspace)"
+doc = "Auro Artistic Studio Paint opens with its palettes where they were left (Window, Workspace)"
 
 [sue_paint.tool_color_icon]
 value = true
@@ -285,7 +285,7 @@ doc = "The Tool palette shows the main and sub colors under its tools (Tool pale
 [sue_paint.language]
 value = "sue"
 kind = "text"
-doc = "Language: sue follows Sue's language, a language tag sets this one apart"
+doc = "Language: sue follows Auro Artistic Studio's language, a language tag sets this one apart"
 
 [sue_paint.ask_delete_folders]
 value = true
@@ -341,7 +341,7 @@ doc = "Save the project"
 [keys.quit]
 value = "Ctrl+Q"
 kind = "keybind"
-doc = "Quit Sue"
+doc = "Quit Auro Artistic Studio"
 
 [keys.undo]
 value = "Ctrl+Z"
@@ -804,7 +804,7 @@ doc = "Height of pill buttons (px)"
 [layout.bar_height]
 value = 28
 range = [22, 64]
-doc = "Height of the top bar with the Sue button and the menus (px; touch layouts make it taller)"
+doc = "Height of the top bar with the Auro Artistic Studio button and the menus (px; touch layouts make it taller)"
 
 [layout.status_bar]
 value = false

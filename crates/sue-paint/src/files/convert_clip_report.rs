@@ -240,8 +240,8 @@ mod tests {
         report.stale_copy = true;
         assert_eq!(
             report.summary(),
-            "the copy of the Sue project inside does not match the layers \
-             (they were changed after Sue saved it), so it opened from the \
+            "the copy of the Auro Artistic Studio project inside does not match the layers \
+             (they were changed after Auro Artistic Studio saved it), so it opened from the \
              layers; left out: A, B, C and 2 more"
         );
         report.lines = vec![line("Only", Outcome::Exact)];
@@ -258,8 +258,8 @@ mod tests {
         assert_eq!(
             report.summary(),
             "1 layer converted exactly; approximated: Words; in Clip Studio as \
-             their pixels, live again when Sue opens the file: Words; kept for \
-             Sue only, empty in Clip Studio: Warm; for Sue, not read by Clip \
+             their pixels, live again when Auro Artistic Studio opens the file: Words; kept for \
+             Auro Artistic Studio only, empty in Clip Studio: Warm; for Auro Artistic Studio, not read by Clip \
              Studio yet: the timeline"
         );
     }

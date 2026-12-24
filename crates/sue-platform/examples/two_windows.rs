@@ -164,7 +164,7 @@ impl DesktopApp for Two {
 
 fn main() {
     let options = DesktopOptions {
-        title: "Sue".to_owned(),
+        title: "Auro Artistic Studio".to_owned(),
         width: 640.0,
         height: 480.0,
         gpu: GpuPreference::default(),

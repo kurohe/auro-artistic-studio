@@ -632,7 +632,7 @@ pub fn write_sound(
         "wav" | "wave" => Ok(encode_wav_as(pcm, depth)),
         "flac" => encode_flac(pcm, depth),
         "aiff" | "aif" => Ok(encode_aiff(pcm, depth)),
-        other => Err(format!("Sue cannot write .{other} sounds")),
+        other => Err(format!("Auro Artistic Studio cannot write .{other} sounds")),
     }
 }
 

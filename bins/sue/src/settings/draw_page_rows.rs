@@ -124,7 +124,7 @@ impl SueApplet for Settings {
             sue_wm::icons::Icon::Settings,
         )
         .localized("settings");
-        manifest.summary = "Everything you can change in Sue.".to_owned();
+        manifest.summary = "Everything you can change in Auro Artistic Studio.".to_owned();
         manifest
     }
 

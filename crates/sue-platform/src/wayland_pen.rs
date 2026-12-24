@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn globals_bind_at_the_version_both_sides_know() {
         let known = ZwpTabletManagerV2::interface().version;
-        assert_eq!(version(known + 3, known), known, "never above Sue's tables");
+        assert_eq!(version(known + 3, known), known, "never above Auro Artistic Studio's tables");
         assert_eq!(version(1, known), 1);
     }
 

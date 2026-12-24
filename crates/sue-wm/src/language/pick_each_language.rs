@@ -49,7 +49,7 @@ pub fn language_declaration(id: &AppletId) -> RiceDeclaration {
         RiceParameter::Text {
             value: sue_lang::FOLLOW.to_owned(),
         },
-        "Language: sue follows Sue's language, a language tag sets this one apart",
+        "Language: sue follows Auro Artistic Studio's language, a language tag sets this one apart",
     )
     .labeled("Language")
 }

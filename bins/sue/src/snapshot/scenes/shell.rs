@@ -127,7 +127,7 @@ pub(super) fn overlays(tour: &mut Tour<'_>) -> Result<(), String> {
         .map(|applet| applet.unsaved(&tour.runtime.engine.world.arena))
         .unwrap_or_default();
     if unsaved.is_empty() {
-        return Err("Sue Paint has no work to ask about".to_owned());
+        return Err("Auro Artistic Studio Paint has no work to ask about".to_owned());
     }
     tour.runtime.shell.begin_quit();
     tour.shoot("19m-quit-question")?;

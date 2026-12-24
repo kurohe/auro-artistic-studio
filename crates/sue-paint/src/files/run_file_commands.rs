@@ -923,7 +923,7 @@ mod tests {
                 sue_io::PICTURE_SAVE_TYPES
                     .iter()
                     .any(|(_, extensions)| extensions.contains(&extension)),
-                "{name}: Sue does not save .{extension}"
+                "{name}: Auro Artistic Studio does not save .{extension}"
             );
         }
     }

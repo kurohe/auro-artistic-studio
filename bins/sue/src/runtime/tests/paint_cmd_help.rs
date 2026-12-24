@@ -47,7 +47,7 @@ fn every_help_command_runs_on_a_canvas() {
 
     // The guide opens over the canvas.
     let texts = run(&mut paint, "help.guide");
-    assert!(drawn(&texts, "Sue Paint Guide"), "{texts:?}");
+    assert!(drawn(&texts, "Auro Artistic Studio Paint Guide"), "{texts:?}");
     assert!(drawn(&texts, "Starting"), "{texts:?}");
     close(&mut paint);
 
@@ -69,7 +69,7 @@ fn every_help_command_runs_on_a_canvas() {
     run(&mut paint, "help.about");
     let (message, error) = paint.runtime.shell.message().expect("a notice");
     assert!(
-        message.starts_with("Sue Paint: layered painting"),
+        message.starts_with("Auro Artistic Studio Paint: layered painting"),
         "{message}"
     );
     assert!(!error);
@@ -121,11 +121,11 @@ fn the_guide_and_the_update_notes_open_without_a_canvas() {
         texts: Vec::new(),
     };
     let before = paint.settle(30);
-    assert!(!drawn(&before, "Sue Paint Guide"), "{before:?}");
+    assert!(!drawn(&before, "Auro Artistic Studio Paint Guide"), "{before:?}");
     assert!(!drawn(&before, "Check for Updates"), "{before:?}");
 
     let texts = run(&mut paint, "help.guide");
-    assert!(drawn(&texts, "Sue Paint Guide"), "{texts:?}");
+    assert!(drawn(&texts, "Auro Artistic Studio Paint Guide"), "{texts:?}");
     close(&mut paint);
 
     let texts = run(&mut paint, "help.updates");

@@ -25,7 +25,7 @@ impl SueApplet for SuePaint {
     fn manifest(&self) -> AppletManifest {
         let mut manifest = AppletManifest::new(
             ID,
-            "Sue Paint",
+            "Auro Artistic Studio Paint",
             AppletRole::Studio,
             sue_wm::icons::Icon::AppPaint,
         )
@@ -62,7 +62,7 @@ impl SueApplet for SuePaint {
                 RiceParameter::Text {
                     value: String::new(),
                 },
-                "Where Sue Paint keeps its materials and brush tips (empty: its own folder)",
+                "Where Auro Artistic Studio Paint keeps its materials and brush tips (empty: its own folder)",
             ),
             RiceDeclaration::new(
                 crate::clip_io::SAVE_FORMAT_KEY,
@@ -70,7 +70,7 @@ impl SueApplet for SuePaint {
                     value: "sue".to_owned(),
                     options: vec!["clip".to_owned(), "sue".to_owned()],
                 },
-                "How Save keeps a picture: a Clip Studio Paint .clip file, or a Sue project",
+                "How Save keeps a picture: a Clip Studio Paint .clip file, or an Auro Artistic Studio project",
             ),
             RiceDeclaration::new(
                 crate::simple::MODE_KEY,
@@ -78,7 +78,7 @@ impl SueApplet for SuePaint {
                     value: "simple".to_owned(),
                     options: vec!["simple".to_owned(), "studio".to_owned()],
                 },
-                "Sue Paint on phones and tablets: Simple Mode or Studio Mode",
+                "Auro Artistic Studio Paint on phones and tablets: Simple Mode or Studio Mode",
             ),
             RiceDeclaration::new(
                 crate::dialogs::PEN_PRESSURE,
@@ -145,13 +145,13 @@ impl SueApplet for SuePaint {
                         .map(|style| style.id.to_owned())
                         .collect(),
                 },
-                "How Sue Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style)",
+                "How Auro Artistic Studio Paint's workspace is designed: which palettes there are and where they sit (Window, Layout Style)",
             )
             .labeled("Layout Style"),
             RiceDeclaration::new(
                 crate::extras::REMEMBER_LAYOUT,
                 RiceParameter::Bool { value: true },
-                "Sue Paint opens with its palettes where they were left (Window, Workspace)",
+                "Auro Artistic Studio Paint opens with its palettes where they were left (Window, Workspace)",
             )
             .labeled("Remember the palette layout"),
             RiceDeclaration::new(

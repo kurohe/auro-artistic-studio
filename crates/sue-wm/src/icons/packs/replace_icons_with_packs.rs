@@ -164,7 +164,7 @@ impl Manifest {
     /// The manifest as its file.
     #[must_use]
     pub fn write(&self) -> String {
-        let mut out = String::from("# A Sue icon pack: docs/icon-packs.md says how to make one.\n");
+        let mut out = String::from("# An Auro Artistic Studio icon pack: docs/icon-packs.md says how to make one.\n");
         let _ = writeln!(out, "format = {}", self.format.max(1));
         for (key, value) in [
             ("name", &self.name),

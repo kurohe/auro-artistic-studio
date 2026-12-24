@@ -218,7 +218,7 @@ fn a_menu_taller_than_the_window_scrolls_by_the_keyboard() {
     let tall = menus
         .iter()
         .max_by_key(|menu| menu.items.len())
-        .expect("Sue Paint has menus");
+        .expect("Auro Artistic Studio Paint has menus");
     let labels: Vec<&str> = tall
         .items
         .iter()

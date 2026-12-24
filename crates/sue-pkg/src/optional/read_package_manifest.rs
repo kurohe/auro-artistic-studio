@@ -187,7 +187,7 @@ impl OptionalPackage {
             Some(FORMAT) => {}
             Some(other) => {
                 return Err(bad(format!(
-                    "the manifest is format {other}; this Sue reads format {FORMAT}"
+                    "the manifest is format {other}; this Auro Artistic Studio reads format {FORMAT}"
                 )));
             }
             None => return Err(bad("the manifest has no `format`".to_owned())),

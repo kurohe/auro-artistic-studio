@@ -254,7 +254,7 @@ fn labels(items: &[MenuItem]) -> Vec<&str> {
 #[test]
 fn the_skeleton_has_the_standard_menus_in_one_order() {
     let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let menus = Skeleton::new("Sue Writer").build();
+    let menus = Skeleton::new("Auro Artistic Studio Writer").build();
     let titles: Vec<&str> = menus.iter().map(|menu| menu.title.as_str()).collect();
     // View and Window are empty, so they are not shown.
     assert_eq!(titles, ["File", "Edit", "Help"]);
@@ -276,7 +276,7 @@ fn the_skeleton_has_the_standard_menus_in_one_order() {
             "Settings...",
             "-",
             "Back to the Hub",
-            "Quit Sue",
+            "Quit Auro Artistic Studio",
         ]
     );
     assert_eq!(
@@ -295,12 +295,12 @@ fn the_skeleton_has_the_standard_menus_in_one_order() {
     assert_eq!(
         labels(&menus[2].items),
         [
-            "Sue Writer Guide",
+            "Auro Artistic Studio Writer Guide",
             "Keyboard Shortcuts",
             "-",
             "Check for Updates",
             "-",
-            "About Sue Writer",
+            "About Auro Artistic Studio Writer",
         ]
     );
     // Every standard item runs its slot's command.
@@ -319,7 +319,7 @@ fn the_skeleton_has_the_standard_menus_in_one_order() {
 #[test]
 fn a_studio_fills_the_skeleton() {
     let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let menus = Skeleton::new("Sue Paint")
+    let menus = Skeleton::new("Auro Artistic Studio Paint")
         .after(
             Slot::New,
             vec![MenuItem::action("New from Clipboard", "file.new_clipboard")],
@@ -404,7 +404,7 @@ fn phones_and_tablets_show_no_quit_desktops_do() {
     menus[0].items.push(MenuItem::Separator);
     menus[0]
         .items
-        .push(MenuItem::action("Quit Sue", QUIT).key("Ctrl+Q"));
+        .push(MenuItem::action("Quit Auro Artistic Studio", QUIT).key("Ctrl+Q"));
     let shown = |touch: bool| {
         let ctx = egui::Context::default();
         crate::widgets::set_touch(&ctx, touch);
@@ -414,10 +414,10 @@ fn phones_and_tablets_show_no_quit_desktops_do() {
         drawn(&ctx, &mut bar, &menus, Vec::new())
     };
     let desktop = shown(false);
-    assert!(desktop.iter().any(|text| text == "Quit Sue"), "{desktop:?}");
+    assert!(desktop.iter().any(|text| text == "Quit Auro Artistic Studio"), "{desktop:?}");
     let touch = shown(true);
     assert!(touch.iter().any(|text| text == "New..."), "{touch:?}");
-    assert!(!touch.iter().any(|text| text == "Quit Sue"), "{touch:?}");
+    assert!(!touch.iter().any(|text| text == "Quit Auro Artistic Studio"), "{touch:?}");
     // The line before Quit goes with it.
     let file = without_quit(&menus[0].items);
     assert!(!matches!(file.last(), Some(MenuItem::Separator)));

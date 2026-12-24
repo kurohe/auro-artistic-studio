@@ -111,7 +111,7 @@ fn closing_the_last_canvas_leaves_the_palettes_menus_and_new_and_open() {
     assert_eq!(
         paint.runtime.shell.page().map(AppletId::as_str),
         Some(sue_paint::ID),
-        "Sue Paint stays"
+        "Auro Artistic Studio Paint stays"
     );
     for text in [
         "No canvas is open",
@@ -183,7 +183,7 @@ fn back_to_the_hub_replaces_the_start_page_and_its_routes_are_gone() {
             .message()
             .is_none_or(|(_, error)| !error)
     );
-    assert_eq!(pictures(&paint), 1, "the canvas stays open in Sue Paint");
+    assert_eq!(pictures(&paint), 1, "the canvas stays open in Auro Artistic Studio Paint");
     // The palette offers it by its new name.
     paint
         .runtime
@@ -193,7 +193,7 @@ fn back_to_the_hub_replaces_the_start_page_and_its_routes_are_gone() {
     }
     paint.settle(4);
     assert!(
-        paint.rect_of("Sue Paint: Back to the Hub").is_some(),
+        paint.rect_of("Auro Artistic Studio Paint: Back to the Hub").is_some(),
         "{:?}",
         paint.texts
     );
@@ -340,7 +340,7 @@ fn the_materials_place_and_its_menu_find_redraw_show_and_move_them() {
         "All materials",
         "Favorite",
         "Recently used",
-        "Sue Paint's own",
+        "Auro Artistic Studio Paint's own",
         "Added by you",
         "Add a material",
     ] {
@@ -386,7 +386,7 @@ fn the_materials_place_and_its_menu_find_redraw_show_and_move_them() {
     };
     assert_eq!(location(&paint), elsewhere.display().to_string());
     // And back to Sue Paint's own folder.
-    menu(&mut paint, "Use Sue Paint's Own Folder");
+    menu(&mut paint, "Use Auro Artistic Studio Paint's Own Folder");
     assert_eq!(location(&paint), "");
 }
 
@@ -437,7 +437,7 @@ fn a_material_added_in_the_hub_is_listed_pasted_on_the_canvas_and_deleted() {
     assert_eq!(
         paint.runtime.shell.page().map(AppletId::as_str),
         Some(sue_paint::ID),
-        "Sue Paint shows"
+        "Auro Artistic Studio Paint shows"
     );
     let after = layer_names(&paint);
     let count = |names: &[String]| names.iter().filter(|name| *name == "Starfish").count();
@@ -535,7 +535,7 @@ fn the_launchers_settings_are_rows_of_sue_paints_settings() {
         .filter(|page| page.id == sue_paint::ID)
         .flat_map(|page| &page.groups)
         .collect();
-    assert!(!groups.is_empty(), "Settings has a Sue Paint page");
+    assert!(!groups.is_empty(), "Settings has an Auro Artistic Studio Paint page");
     for key in [
         "sue_paint.theme",
         "sue_paint.materials_dir",
@@ -553,7 +553,7 @@ fn the_launchers_settings_are_rows_of_sue_paints_settings() {
                     sue_wm::SettingsItem::Section(section) => section == entry.section(),
                     _ => false,
                 }),
-            "{key} is a row of Settings, Sue Paint"
+            "{key} is a row of Settings, Auro Artistic Studio Paint"
         );
     }
     let _ = std::fs::remove_dir_all(&root);

@@ -8,8 +8,8 @@ use super::super::Tour;
 
 /// What the notices of these scenes say.
 const NEWS: [&str; 5] = [
-    "Sue uses the Tablet interface",
-    "Sue uses the Desktop interface",
+    "Auro Artistic Studio uses the Tablet interface",
+    "Auro Artistic Studio uses the Desktop interface",
     "Copied two layers",
     "Saved Picture.png (PNG) in your Pictures folder",
     "no.such.command is not available",

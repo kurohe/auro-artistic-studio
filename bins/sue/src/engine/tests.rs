@@ -94,7 +94,7 @@ fn boot_starts_an_empty_project_with_the_studios_and_tools_installed() {
     };
     assert_eq!(
         pages(AppletRole::Studio),
-        ["Sue Paint"]
+        ["Auro Artistic Studio Paint"]
     );
     // Sue ships no tool of its own; a package may add one.
     assert_eq!(pages(AppletRole::Tool), Vec::<String>::new());
@@ -153,7 +153,7 @@ fn the_catalog_reaches_every_rice_section() {
             "Display and Performance",
             "Sound",
             "Files",
-            "Sue Paint",
+            "Auro Artistic Studio Paint",
             "Keyboard Shortcuts",
             "Packages",
             "Advanced"
@@ -186,7 +186,7 @@ fn the_catalog_reaches_every_rice_section() {
     assert_eq!(
         engine.world.rice.get_str(sue_wm::PIN_KEY),
         Some(""),
-        "nothing is pinned: Sue opens on the Hub"
+        "nothing is pinned: Auro Artistic Studio opens on the Hub"
     );
     assert!(
         engine

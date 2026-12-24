@@ -441,7 +441,7 @@ impl FormatRegistry {
         options: &Properties,
     ) -> Result<Bundle, FormatError> {
         self.importer_for(bytes, name)
-            .ok_or_else(|| FormatError::new(format!("Sue cannot open {name} yet")))?
+            .ok_or_else(|| FormatError::new(format!("Auro Artistic Studio cannot open {name} yet")))?
             .import(bytes, name, options)
     }
 

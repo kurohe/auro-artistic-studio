@@ -93,7 +93,7 @@ fn every_picture_file_opens_as_a_canvas_in_sue_paint() {
             entities + 2,
             "{name}: a canvas and its layer, and no copy of the file beside them"
         );
-        assert_eq!(runtime.shell.page(), Some(&paint()), "{name}: in Sue Paint");
+        assert_eq!(runtime.shell.page(), Some(&paint()), "{name}: in Auro Artistic Studio Paint");
         let canvas = canvas(&runtime);
         let layer = layer_of(&runtime, canvas);
         assert_eq!((layer.width(), layer.height()), (6, 4), "{name}");
@@ -212,10 +212,10 @@ fn a_dropped_brush_file_becomes_a_sub_tool() {
     let entities = runtime.engine.world.arena.len();
     runtime.request(ShellRequest::OpenFile(path.clone()), &mut NoTextures, now);
     frames(&mut runtime, &ctx, vec2(1440.0, 900.0), now, |_| Vec::new());
-    let (message, error) = runtime.shell.message().expect("Sue Paint said what it did");
+    let (message, error) = runtime.shell.message().expect("Auro Artistic Studio Paint said what it did");
     assert!(!error, "{message}");
     assert_eq!(message, "One brush added from Dot.GBR");
-    assert_eq!(runtime.shell.page(), Some(&paint()), "in Sue Paint");
+    assert_eq!(runtime.shell.page(), Some(&paint()), "in Auro Artistic Studio Paint");
     assert_eq!(
         runtime.engine.world.arena.len(),
         entities,
@@ -323,7 +323,7 @@ fn a_float_picture_opens_as_an_8_bit_copy_and_save_asks_where() {
             .applets
             .page_for(runtime.engine.world.arena.get(handle).unwrap()),
         Some(paint()),
-        "Sue Paint takes a flat picture"
+        "Auro Artistic Studio Paint takes a flat picture"
     );
     runtime.request(
         ShellRequest::OpenIn {

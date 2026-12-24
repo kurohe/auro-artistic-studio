@@ -275,7 +275,7 @@ fn a_newer_store_or_arena_is_refused_clearly() {
     store.version = 2;
     newer.set(store);
     let error = newer.arena(&registry()).unwrap_err();
-    assert!(error.message.contains("newer Sue"), "{}", error.message);
+    assert!(error.message.contains("newer Auro Artistic Studio"), "{}", error.message);
     let mut newer = file.clone();
     let mut arena = newer.chunk(ARENA).unwrap().clone();
     arena.version = 3;
@@ -285,7 +285,7 @@ fn a_newer_store_or_arena_is_refused_clearly() {
             .arena(&registry())
             .unwrap_err()
             .message
-            .contains("newer Sue")
+            .contains("newer Auro Artistic Studio")
     );
 }
 

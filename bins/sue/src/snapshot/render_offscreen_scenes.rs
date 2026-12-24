@@ -100,7 +100,7 @@ fn write_samples(home: &Path) -> Result<(), String> {
         ("default.toml", DEFAULT_RICE.as_bytes().to_vec()),
         (
             "README.md",
-            b"# Sue\n\nA jack of all trades is a master of none,\nbut oftentimes better than a master of one.\n"
+            b"# Auro Artistic Studio\n\nA jack of all trades is a master of none,\nbut oftentimes better than a master of one.\n"
                 .to_vec(),
         ),
     ];

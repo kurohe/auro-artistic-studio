@@ -377,7 +377,7 @@ pub fn decode_frames(bytes: &[u8]) -> Result<(Vec<RasterTile2D>, f64), String> {
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"AVI ") {
         return avi_frames(bytes);
     }
-    Err("Sue reads movies as animated GIF, PNG or WebP, or Motion JPEG AVI".to_owned())
+    Err("Auro Artistic Studio reads movies as animated GIF, PNG or WebP, or Motion JPEG AVI".to_owned())
 }
 
 /// The JPEG frames of a Motion JPEG AVI and its frame rate.

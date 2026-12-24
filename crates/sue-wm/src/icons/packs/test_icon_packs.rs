@@ -36,8 +36,8 @@ fn write(folder: &Path, files: &[(&str, &str)]) {
 pub(super) const TEST_PACK: &[(&str, &str)] = &[
     (
         "icon-pack.txt",
-        "# made for the tests\nformat = 1\nname = Test Blocks\nauthor = Sue tests\n\
-         licence = CC0-1.0\nversion = 0.1.0\ndescription = Every SVG feature Sue reads.\n",
+        "# made for the tests\nformat = 1\nname = Test Blocks\nauthor = Auro Artistic Studio tests\n\
+         licence = CC0-1.0\nversion = 0.1.0\ndescription = Every SVG feature Auro Artistic Studio reads.\n",
     ),
     // rect with round corners, circle, line; a viewBox twice the canvas.
     (
@@ -476,7 +476,7 @@ fn packs_are_installed_listed_chosen_replaced_and_removed() {
     assert_eq!(
         home.chosen(),
         None,
-        "removing the chosen pack goes back to Sue"
+        "removing the chosen pack goes back to Auro Artistic Studio"
     );
     assert_eq!(home.ids(), vec!["test-blocks".to_owned()]);
     // What is refused.

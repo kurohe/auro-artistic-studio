@@ -51,7 +51,7 @@ pub(crate) fn choose_display_server(builder: &mut EventLoopBuilder<()>) {
             if wayland && choice.is_none() {
                 eprintln!(
                     "sue: this Wayland compositor does not pass pen tablets on (no tablet-v2), \
-                     so Sue opens through XWayland for the pen ({}=wayland keeps Wayland)",
+                     so Auro Artistic Studio opens through XWayland for the pen ({}=wayland keeps Wayland)",
                     tablets::CHOICE_VARIABLE
                 );
             }

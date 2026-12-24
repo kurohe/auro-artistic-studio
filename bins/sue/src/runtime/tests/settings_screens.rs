@@ -246,7 +246,7 @@ fn write_pack(folder: &std::path::Path, names: &[&str], extra: &[(&str, &str)]) 
     std::fs::create_dir_all(folder).unwrap();
     std::fs::write(
         folder.join("icon-pack.txt"),
-        "format = 1\nname = Square Test\nauthor = Sue's tests\nlicence = CC0-1.0\nversion = 2\n",
+        "format = 1\nname = Square Test\nauthor = Auro Artistic Studio's tests\nlicence = CC0-1.0\nversion = 2\n",
     )
     .unwrap();
     let square = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="black"/></svg>"#;
@@ -318,7 +318,7 @@ fn an_icon_pack_without_its_filled_twins_reads_no_problem() {
     // Its card: who made it, how many icons, and the twins in plain words.
     scroll(&mut paint, 400.0);
     assert!(
-        said(&paint, "By Sue's tests, CC0-1.0, version 2. Draws 5 icons."),
+        said(&paint, "By Auro Artistic Studio's tests, CC0-1.0, version 2. Draws 5 icons."),
         "{:?}",
         paint.texts
     );
@@ -350,7 +350,7 @@ fn an_icon_pack_without_its_filled_twins_reads_no_problem() {
     );
     std::fs::write(
         broken.join("icon-pack.txt"),
-        "format = 1\nname = Broken Test\nauthor = Sue's tests\nlicence = CC0-1.0\nversion = 1\n",
+        "format = 1\nname = Broken Test\nauthor = Auro Artistic Studio's tests\nlicence = CC0-1.0\nversion = 1\n",
     )
     .unwrap();
     install(&mut paint, &broken);
@@ -359,13 +359,13 @@ fn an_icon_pack_without_its_filled_twins_reads_no_problem() {
     assert!(
         shows(
             &paint,
-            "1 file could not be read; Sue's own icon stands in for it."
+            "1 file could not be read; Auro Artistic Studio's own icon stands in for it."
         ),
         "{:?}",
         paint.texts
     );
     let said_on_install =
-        "Installed Broken Test. 1 file could not be read; Sue's own icon stands in for it.";
+        "Installed Broken Test. 1 file could not be read; Auro Artistic Studio's own icon stands in for it.";
     for _ in 0..10 {
         if shows(&paint, said_on_install) {
             break;
@@ -396,7 +396,7 @@ fn shows(paint: &PaintDriver, text: &str) -> bool {
 fn release() -> sue_platform::update::Release {
     sue_platform::update::Release {
         tag: "v9.9.9".to_owned(),
-        name: "Sue 9.9.9".to_owned(),
+        name: "Auro Artistic Studio 9.9.9".to_owned(),
         notes:
             "## What is new\n\n- A **better** card.\n- Notes read [plainly](https://example.com).\n"
                 .to_owned(),
@@ -415,14 +415,14 @@ fn the_update_card_offers_a_release_and_reads_its_notes() {
     let mut paint = PaintDriver::new("settings-update-card");
     paint.runtime.updater_mut().offer(release());
     paint.settle(8);
-    assert!(shows(&paint, "Sue 9.9.9 is out"), "{:?}", paint.texts);
+    assert!(shows(&paint, "Auro Artistic Studio 9.9.9 is out"), "{:?}", paint.texts);
     assert!(shows(&paint, "A better card."), "{:?}", paint.texts);
     assert!(shows(&paint, "Notes read plainly."), "{:?}", paint.texts);
-    let card = paint.rect_of("Sue 9.9.9 is out").expect("the card's title");
+    let card = paint.rect_of("Auro Artistic Studio 9.9.9 is out").expect("the card's title");
     paint.click_text("Release Notes");
     paint.settle(20);
     assert!(
-        shows(&paint, "What is new in Sue 9.9.9"),
+        shows(&paint, "What is new in Auro Artistic Studio 9.9.9"),
         "{:?}",
         paint.texts
     );
@@ -430,7 +430,7 @@ fn the_update_card_offers_a_release_and_reads_its_notes() {
     paint.click_text("Close");
     paint.settle(30);
     assert!(
-        !shows(&paint, "What is new in Sue 9.9.9"),
+        !shows(&paint, "What is new in Auro Artistic Studio 9.9.9"),
         "Close closes the notes: {:?}",
         paint.texts
     );
@@ -438,26 +438,26 @@ fn the_update_card_offers_a_release_and_reads_its_notes() {
     paint.click_text("Release Notes");
     paint.settle(20);
     assert!(
-        shows(&paint, "What is new in Sue 9.9.9"),
+        shows(&paint, "What is new in Auro Artistic Studio 9.9.9"),
         "{:?}",
         paint.texts
     );
     paint.step(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
     paint.settle(30);
     assert!(
-        !shows(&paint, "What is new in Sue 9.9.9"),
+        !shows(&paint, "What is new in Auro Artistic Studio 9.9.9"),
         "Escape closes the notes: {:?}",
         paint.texts
     );
     assert!(
-        shows(&paint, "Sue 9.9.9 is out"),
+        shows(&paint, "Auro Artistic Studio 9.9.9 is out"),
         "the card stays: {:?}",
         paint.texts
     );
     paint.click_text("Later");
     paint.settle(30);
     assert!(
-        !shows(&paint, "Sue 9.9.9 is out"),
+        !shows(&paint, "Auro Artistic Studio 9.9.9 is out"),
         "Later puts it away: {:?}",
         paint.texts
     );

@@ -70,7 +70,7 @@ fn tall(tour: &mut Tour<'_>) -> Result<(), String> {
         .iter()
         .max_by_key(|menu| menu.items.len())
         .map(|menu| menu.title.clone())
-        .ok_or("Sue Paint has no menus")?;
+        .ok_or("Auro Artistic Studio Paint has no menus")?;
     tour.paint_go(&[&format!("menu/{title}")]);
     tour.camera.input.push(key(Key::ArrowDown));
     tour.shoot("29b-menu-scrolls-top")?;
@@ -139,8 +139,8 @@ fn tip(tour: &mut Tour<'_>) -> Result<(), String> {
     let mut events = vec![Vec::new(), vec![Event::PointerMoved(button.center())]];
     events.extend(std::iter::repeat_n(Vec::new(), 90));
     shoot_ui(tour, "29e-tooltip", events, |ui, theme| {
-        let response = ui.put(button, egui::Button::new("Sue"));
-        tooltip(response, &Tip::new("Sue").help(&help), theme);
+        let response = ui.put(button, egui::Button::new("Auro Artistic Studio"));
+        tooltip(response, &Tip::new("Auro Artistic Studio").help(&help), theme);
         ui.put(save, egui::Button::new(save_label.as_str()));
         tip_beside(
             ui.ctx(),

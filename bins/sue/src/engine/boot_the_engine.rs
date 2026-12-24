@@ -111,7 +111,7 @@ pub fn shell_declarations() -> Vec<RiceDeclaration> {
         declare(
             "io.max_ingest_mib",
             int(512, 1, 4096),
-            "Largest file Sue opens (MiB)",
+            "Largest file Auro Artistic Studio opens (MiB)",
         ),
         declare(
             "io.convert_dir",
@@ -121,7 +121,7 @@ pub fn shell_declarations() -> Vec<RiceDeclaration> {
         declare(
             "io.save_dir",
             text(""),
-            "Folder for save files (empty: Sue's own folder)",
+            "Folder for save files (empty: Auro Artistic Studio's own folder)",
         ),
         declare(
             "audio.output_device",
@@ -150,7 +150,7 @@ pub fn shell_declarations() -> Vec<RiceDeclaration> {
                 min: Some(0.0),
                 max: Some(1.0),
             },
-            "Volume of everything Sue plays",
+            "Volume of everything Auro Artistic Studio plays",
         ),
         declare(
             "packages.require_signatures",
@@ -160,7 +160,7 @@ pub fn shell_declarations() -> Vec<RiceDeclaration> {
         declare(
             "updates.check_automatically",
             toggle(true),
-            "Look for a newer Sue every time it starts",
+            "Look for a newer Auro Artistic Studio every time it starts",
         ),
     ]
 }

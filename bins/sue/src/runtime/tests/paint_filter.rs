@@ -522,7 +522,7 @@ fn gradient_map_offers_its_set_and_maps_with_stops() {
         .gradients
         .into_iter()
         .find(|gradient| gradient.name == "Dusk")
-        .expect("Sue ships Dusk")
+        .expect("Auro Artistic Studio ships Dusk")
         .map;
     assert!(dusk.stops().len() > 2, "more than two stops");
     let mut want = before.clone();

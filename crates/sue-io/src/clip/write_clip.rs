@@ -347,7 +347,7 @@ pub fn write(doc: &ClipDocument) -> Result<Vec<u8>, String> {
             .any(|name| *name == row.table && *name != "ExternalChunk")
     }) {
         return Err(format!(
-            "a kept row belongs to the table {}, which Sue does not write",
+            "a kept row belongs to the table {}, which Auro Artistic Studio does not write",
             row.table
         ));
     }

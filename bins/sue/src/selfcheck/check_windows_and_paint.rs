@@ -28,14 +28,14 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         None => {
             ensure(
                 runtime.shell.hub_open() && runtime.shell.page().is_none(),
-                "with nothing pinned, Sue did not open on the Hub",
+                "with nothing pinned, Auro Artistic Studio did not open on the Hub",
             )?;
             "booted on the Hub".to_owned()
         }
         Some(id) => {
             ensure(
                 runtime.shell.page() == Some(id) && runtime.shell.reveal() > 0.999,
-                "Sue did not open straight into the pinned studio or tool",
+                "Auro Artistic Studio did not open straight into the pinned studio or tool",
             )?;
             runtime.request(ShellRequest::Hub, &mut tex, clock);
             run_frames(runtime, &ctx, &mut clock, Vec::new());
@@ -74,12 +74,12 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     let sue = runtime.shell.sue_button();
     ensure(
         sue.min == egui::Pos2::ZERO,
-        "the Sue button is not in the window's top left corner",
+        "the Auro Artistic Studio button is not in the window's top left corner",
     )?;
 
     // A click on a box opens its studio, gliding in over the Hub; on
     // legacy hardware it snaps.
-    let (paint_box, _) = hub_box(runtime, sue_paint::ID).ok_or("the Hub has no Sue Paint")?;
+    let (paint_box, _) = hub_box(runtime, sue_paint::ID).ok_or("the Hub has no Auro Artistic Studio Paint")?;
     let glide = click_at(
         runtime,
         &ctx,
@@ -88,7 +88,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     );
     ensure(
         runtime.shell.page() == Some(&paint) && runtime.shell.reveal() > 0.999,
-        "a click on Sue Paint's box did not open it",
+        "a click on Auro Artistic Studio Paint's box did not open it",
     )?;
     ensure(
         runtime.shell.hub_boxes().is_empty(),
@@ -98,7 +98,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     run_frames(runtime, &ctx, &mut clock, Vec::new());
     ensure(
         runtime.shell.hub_open() && runtime.shell.reveal() == 0.0,
-        "Sue Paint did not go back to the Hub",
+        "Auro Artistic Studio Paint did not go back to the Hub",
     )?;
     let profile = runtime.engine.profile;
     runtime
@@ -132,28 +132,28 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     click_at(runtime, &ctx, &mut clock, sue.center());
     ensure(
         runtime.shell.sue_menu_open(),
-        "the Sue button did not open the Sue menu",
+        "the Auro Artistic Studio button did not open the Auro Artistic Studio menu",
     )?;
     let labels = runtime.shell.sue_menu_labels(&[]);
-    for wanted in ["Hub", "Studios", "New", "Interface", "Settings", "Quit Sue"] {
+    for wanted in ["Hub", "Studios", "New", "Interface", "Settings", "Quit Auro Artistic Studio"] {
         ensure(
             labels.iter().any(|label| label == wanted),
-            &format!("the Sue menu has no {wanted}"),
+            &format!("the Auro Artistic Studio menu has no {wanted}"),
         )?;
     }
     for gone in ["File", "Project"] {
         ensure(
             !labels.iter().any(|label| label == gone),
-            &format!("the Sue menu over a studio still has {gone}"),
+            &format!("the Auro Artistic Studio menu over a studio still has {gone}"),
         )?;
     }
     ensure(
-        runtime.shell.sue_menu_labels(&["Studios"]) == ["Sue Paint"],
-        "the Sue menu's Studios are not the studios",
+        runtime.shell.sue_menu_labels(&["Studios"]) == ["Auro Artistic Studio Paint"],
+        "the Auro Artistic Studio menu's Studios are not the studios",
     )?;
     ensure(
         labels.iter().any(|label| label == "Tools") == (tools > 0),
-        "the Sue menu shows Tools with no tool installed, or hides the ones there are",
+        "the Auro Artistic Studio menu shows Tools with no tool installed, or hides the ones there are",
     )?;
     run_frames(
         runtime,
@@ -163,7 +163,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     );
     ensure(
         !runtime.shell.sue_menu_open(),
-        "Esc did not close the Sue menu",
+        "Esc did not close the Auro Artistic Studio menu",
     )?;
 
     // A picture file opens in Sue Paint as a canvas of its own, and Save
@@ -186,7 +186,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     );
     ensure(
         runtime.shell.page() == Some(&paint),
-        "the palette's Open Sue Paint did not run",
+        "the palette's Open Auro Artistic Studio Paint did not run",
     )?;
     run_frames(
         runtime,
@@ -259,7 +259,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         "the idle shell keeps drawing",
     )?;
     let mut detail = format!(
-        "{opened} ({}, {}); Home, Files and Materials in its rail; pinned with a click, one pin at a time, Ctrl+Z and Ctrl+Y; a box opened Sue Paint, gliding in {glide} frames ({}) vs {snap} (legacy snap); the Sue button's menu; a PNG opened in Sue Paint and saved as JPEG XL; palette, Settings, back to the Hub; then 0 FPS",
+        "{opened} ({}, {}); Home, Files and Materials in its rail; pinned with a click, one pin at a time, Ctrl+Z and Ctrl+Y; a box opened Auro Artistic Studio Paint, gliding in {glide} frames ({}) vs {snap} (legacy snap); the Auro Artistic Studio button's menu; a PNG opened in Auro Artistic Studio Paint and saved as JPEG XL; palette, Settings, back to the Hub; then 0 FPS",
         count(studios, "studio", "studios"),
         count(windows, "window", "windows"),
         sue_wm::profile_label(profile)
@@ -284,7 +284,7 @@ fn check_paint_studio(subject: &mut Subject) -> Result<String, String> {
     runtime.request(ShellRequest::Open(studio.clone()), &mut textures, now);
     ensure(
         runtime.shell.page() == Some(&studio),
-        "Sue Paint did not open",
+        "Auro Artistic Studio Paint did not open",
     )?;
     let depth = runtime.engine.history.depth();
     let picture = runtime
@@ -398,7 +398,7 @@ fn check_paint_studio(subject: &mut Subject) -> Result<String, String> {
     runtime.request(ShellRequest::Hub, &mut textures, now);
     ensure(
         runtime.shell.hub_open(),
-        "Sue Paint did not go back to the Hub",
+        "Auro Artistic Studio Paint did not go back to the Hub",
     )?;
     Ok(format!(
         "illustration of {} painted in {} undo steps, composited, undone, redone, saved in the project in the background with its preview and exported as PNG ({} KiB)",
@@ -433,7 +433,7 @@ fn check_backbone(subject: &mut Subject) -> Result<String, String> {
     let path = dir.join("backbone.sue");
     runtime.save_project_to(&path)?;
     let bytes = std::fs::read(&path).map_err(text)?;
-    ensure(SueFile::sniff(&bytes), "the project file has no Sue header")?;
+    ensure(SueFile::sniff(&bytes), "the project file has no Auro Artistic Studio header")?;
     runtime.open_project(&path, &bytes)?;
     let _ = std::fs::remove_dir_all(&dir);
     ensure(

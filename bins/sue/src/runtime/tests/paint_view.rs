@@ -62,7 +62,7 @@ fn sue_paint_runs_every_view_command() {
         now += Duration::from_millis(8);
         assert!(
             !runtime.shell.message().is_some_and(|(text, _)| {
-                text.contains("not in Sue Paint yet") || text.contains("arrives in a later")
+                text.contains("not in Auro Artistic Studio Paint yet") || text.contains("arrives in a later")
             }),
             "{name}: {:?}",
             runtime.shell.message()

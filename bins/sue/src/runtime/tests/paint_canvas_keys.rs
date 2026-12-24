@@ -176,7 +176,7 @@ fn zoom(driver: &PaintDriver) -> f32 {
         .applets
         .get(&AppletId::new(sue_paint::ID).unwrap())
         .and_then(|applet| applet.window_title(&driver.runtime.engine.world.arena))
-        .expect("Sue Paint names its window");
+        .expect("Auro Artistic Studio Paint names its window");
     title
         .split_whitespace()
         .find_map(|word| {

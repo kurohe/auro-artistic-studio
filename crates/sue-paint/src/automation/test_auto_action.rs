@@ -8,7 +8,7 @@ fn sets_round_trip_with_their_ids_and_switches() {
     off.off = true;
     let sets = vec![
         ActionSet {
-            name: "Sue Paint Actions".to_owned(),
+            name: "Auro Artistic Studio Paint Actions".to_owned(),
             actions: AutoActions::builtin(),
         },
         ActionSet {

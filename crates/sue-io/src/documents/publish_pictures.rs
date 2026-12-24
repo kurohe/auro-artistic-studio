@@ -156,7 +156,7 @@ mod tests {
         };
         PictureBook {
             title: "Walk & Run".to_owned(),
-            author: "Sue".to_owned(),
+            author: "Auro Artistic Studio".to_owned(),
             language: "ja".to_owned(),
             identifier: "urn:sue:test".to_owned(),
             pages: vec![page(250), page(20)],

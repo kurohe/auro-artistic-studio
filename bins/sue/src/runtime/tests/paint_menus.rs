@@ -19,7 +19,7 @@ fn tab_hides_the_palettes_in_sue_paint_and_never_opens_the_command_palette() {
     paint.settle(30);
     assert!(
         !paint.runtime.shell.palette_open(),
-        "Tab stayed with Sue Paint"
+        "Tab stayed with Auro Artistic Studio Paint"
     );
     assert!(paint.rect_of("Navigator").is_none(), "the palettes hid");
     // Tab again shows them.
@@ -36,7 +36,7 @@ fn tab_hides_the_palettes_in_sue_paint_and_never_opens_the_command_palette() {
     paint.settle(4);
     assert!(
         !paint.runtime.shell.palette_open(),
-        "/ stayed with Sue Paint"
+        "/ stayed with Auro Artistic Studio Paint"
     );
 }
 

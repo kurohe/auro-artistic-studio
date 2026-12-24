@@ -284,7 +284,7 @@ fn a_reworded_line_keeps_no_translation_of_its_old_words() {
 /// into Advanced.
 fn booted() -> (crate::engine::Engine, Vec<SettingsPage>, std::path::PathBuf) {
     let (host, root) = crate::engine::tests::temp_host("settings-pages");
-    let engine = crate::engine::Engine::boot(&host).expect("Sue boots");
+    let engine = crate::engine::Engine::boot(&host).expect("Auro Artistic Studio boots");
     let pages = all_pages(&engine.catalog, &engine.world.rice);
     (engine, pages, root)
 }
@@ -395,7 +395,7 @@ fn every_row_and_group_reads_english() {
     let paint = engine
         .catalog
         .keymap(sue_paint::ID)
-        .expect("Sue Paint's keys");
+        .expect("Auro Artistic Studio Paint's keys");
     let titles: Vec<&str> = paint
         .groups
         .iter()
@@ -416,7 +416,7 @@ fn a_key_held_twice_is_marked_on_both_rows_and_can_be_taken_back() {
     let map = engine
         .catalog
         .keymap(sue_paint::ID)
-        .expect("Sue Paint's keys")
+        .expect("Auro Artistic Studio Paint's keys")
         .clone();
     let maps = engine.catalog.keymaps.clone();
     let before = keys::resolve(&rice, &map, &maps);
@@ -483,9 +483,9 @@ fn a_key_of_sue_and_of_a_studio_is_marked_on_both_rows() {
     let (engine, _, root) = booted();
     let rice = engine.world.rice.clone();
     let maps = engine.catalog.keymaps.clone();
-    let sue = engine.catalog.keymap(SUE_KEYMAP).expect("Sue's keys");
-    let paint = engine.catalog.keymap(sue_paint::ID).expect("Sue Paint's");
-    assert_eq!(maps[0].id, SUE_KEYMAP, "Sue's own keys come first");
+    let sue = engine.catalog.keymap(SUE_KEYMAP).expect("Auro Artistic Studio's keys");
+    let paint = engine.catalog.keymap(sue_paint::ID).expect("Auro Artistic Studio Paint's");
+    assert_eq!(maps[0].id, SUE_KEYMAP, "Auro Artistic Studio's own keys come first");
     let tab: sue_rice::Keybind = "Tab".parse().unwrap();
     // Tab ships as the command palette and as Hide All Palettes.
     let on_sue = keys::resolve(&rice, sue, &maps);
@@ -497,7 +497,7 @@ fn a_key_of_sue_and_of_a_studio_is_marked_on_both_rows() {
     assert_eq!(held, std::slice::from_ref(&hide));
     assert_eq!(
         keys::holder_label(&hide, sue, &maps),
-        "Hide All Palettes in Sue Paint"
+        "Hide All Palettes in Auro Artistic Studio Paint"
     );
     let on_paint = keys::resolve(&rice, paint, &maps);
     let palette = keys::Holder::Other {

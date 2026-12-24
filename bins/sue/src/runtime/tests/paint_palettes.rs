@@ -180,7 +180,7 @@ fn sue_paint_docks_at_the_top_keeps_a_default_workspace_and_resets_to_it() {
     let factory = title(&texts);
     assert!(
         factory.left() > 1000.0 && factory.top() > top + 200.0,
-        "back to Sue Paint's own layout: {factory:?}"
+        "back to Auro Artistic Studio Paint's own layout: {factory:?}"
     );
 }
 

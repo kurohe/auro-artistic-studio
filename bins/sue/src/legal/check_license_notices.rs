@@ -159,7 +159,7 @@ fn nothing_reaches_or_names_another_companys_material_site() {
     }
     assert!(
         offenders.is_empty(),
-        "Sue must not reach or name another company's material site, store \
+        "Auro Artistic Studio must not reach or name another company's material site, store \
          or hardware (see bins/sue/src/legal.rs):\n{}",
         offenders.join("\n")
     );

@@ -963,7 +963,7 @@ pub fn any_imported() -> bool {
 /// If it is not a language file or cannot be kept.
 pub fn import_file(path: &Path) -> Result<(), String> {
     if Database::imported(&[path.to_path_buf()]).imported.is_empty() {
-        return Err("This is not a Sue language file.".to_owned());
+        return Err("This is not an Auro Artistic Studio language file.".to_owned());
     }
     let target = match var("SUE_LANG_FILE") {
         Some(file) => PathBuf::from(file),

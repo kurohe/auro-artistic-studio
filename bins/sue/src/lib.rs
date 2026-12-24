@@ -49,7 +49,7 @@ const USAGE: &str = "\
 Usage: sue [--self-check | --snapshot <dir> | --version | --help]
        sue lang [list | check [<tag>]]
 
-  (no flags)        Open the Sue window (the Hub)
+  (no flags)        Open the Auro Artistic Studio window (the Hub)
   --self-check      Boot every subsystem headlessly and verify they work together
   --snapshot <dir>  Render the shell offscreen into PNG files in <dir>
   --snapshot <dir> [--scale <n>] [--profile <dir>]
@@ -59,17 +59,17 @@ Usage: sue [--self-check | --snapshot <dir> | --version | --help]
                     Count, scene by scene, the pixels that differ between
                     two snapshot folders; fails when a scene differs that
                     no --changed names (a name, or its start and a *)
-  --gallery         Open the Sue window with the design system's gallery
+  --gallery         Open the Auro Artistic Studio window with the design system's gallery
                     listed under Tools in the Hub
   --version         Print the version
   --help            Print this help
-  lang list         List Sue's languages and how much of each is translated
+  lang list         List Auro Artistic Studio's languages and how much of each is translated
   lang check [tag]  Check one language (or all) against English: missing,
                     stale and mismatched messages, ready to translate";
 
 /// Prints Sue's name, codename and motto, at the start of a self-check.
 fn banner() {
-    println!("Sue {SUE_VERSION} \"{SUE_CODENAME}\"");
+    println!("Auro Artistic Studio {SUE_VERSION} \"{SUE_CODENAME}\"");
     println!("{SUE_MOTTO}");
     println!();
 }

@@ -424,7 +424,7 @@ mod tests {
             assert!(begun.elapsed().as_secs() < 20);
             std::thread::yield_now();
         }
-        let (_, thumb) = thumbs.get(&project).expect("Sue Paint's picture");
+        let (_, thumb) = thumbs.get(&project).expect("Auro Artistic Studio Paint's picture");
         assert_eq!(thumb.size, [40, 20]);
         assert_eq!(&thumb.pixels[..4], &[255, 255, 255, 255], "white paper");
         // Without Sue Paint's thumbnailer the shared browser has none.

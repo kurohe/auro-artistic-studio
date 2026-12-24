@@ -390,7 +390,7 @@ impl PackageCenter {
         let package = OptionalPackage::parse(&text)?;
         if self.built_in(&package.id) {
             return Err(PkgError::Manifest(format!(
-                "`{}` is a package of Sue's own",
+                "`{}` is a package of Auro Artistic Studio's own",
                 package.id
             )));
         }

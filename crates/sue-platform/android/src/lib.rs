@@ -21,7 +21,7 @@ use sue_platform::android::jni::{
 #[cfg(target_os = "android")]
 #[allow(
     unsafe_code,
-    reason = "Android's native activity starts the app by calling this exported symbol; it only hands the activity on and runs Sue"
+    reason = "Android's native activity starts the app by calling this exported symbol; it only hands the activity on and runs Auro Artistic Studio"
 )]
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {

@@ -953,7 +953,7 @@ mod tests {
             face_bytes("Sue Sans", false, false),
             face_bytes(SANS, false, false)
         );
-        assert!(!families().iter().any(|name| name.starts_with("Sue ")));
+        assert!(!families().iter().any(|name| name.starts_with("Auro Artistic Studio ")));
     }
 
     #[test]

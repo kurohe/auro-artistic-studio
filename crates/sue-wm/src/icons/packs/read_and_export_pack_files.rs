@@ -166,12 +166,12 @@ pub(super) fn archive_files(bytes: &[u8]) -> Result<(Files, Vec<Note>), PackErro
 #[must_use]
 pub fn sue_manifest() -> Manifest {
     Manifest {
-        name: "Sue".to_owned(),
-        author: "The Sue authors".to_owned(),
-        licence: "the licence of Sue".to_owned(),
+        name: "Auro Artistic Studio".to_owned(),
+        author: "The Auro Artistic Studio authors".to_owned(),
+        licence: "the licence of Auro Artistic Studio".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         format: FORMAT,
-        description: "Sue's own icons, as a template for a new pack.".to_owned(),
+        description: "Auro Artistic Studio's own icons, as a template for a new pack.".to_owned(),
     }
 }
 

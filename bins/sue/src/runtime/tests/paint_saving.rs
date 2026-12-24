@@ -75,7 +75,7 @@ fn a_new_canvas_saves_as_a_sue_project() {
     assert_eq!(asked.purpose, "save-project");
     assert!(
         asked.types.iter().all(|kind| kind.extensions == ["sue"]),
-        "a Sue project, not a .clip: {:?}",
+        "an Auro Artistic Studio project, not a .clip: {:?}",
         asked.types
     );
     assert_eq!(
@@ -110,7 +110,7 @@ fn save_on_a_canvas_from_a_clip_asks_once_and_then_exports_back() {
         "nothing written yet"
     );
     assert!(driver.rect_of("Export to the .clip").is_some(), "Save asks");
-    assert!(driver.rect_of("Keep in a Sue Project").is_some());
+    assert!(driver.rect_of("Keep in an Auro Artistic Studio Project").is_some());
     // Cancel: still nothing written, and the next Save asks again.
     driver.click_text("Cancel");
     assert!(driver.rect_of("Export to the .clip").is_none());
@@ -122,7 +122,7 @@ fn save_on_a_canvas_from_a_clip_asks_once_and_then_exports_back() {
     );
     driver.click_text("Export to the .clip");
     let written = sue_io::clip::read(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(written.sue, None, "no hidden Sue project");
+    assert_eq!(written.sue, None, "no hidden Auro Artistic Studio project");
     assert_eq!(written.layers()[0].name, "Ink");
     // Answered: the next Save exports without a word.
     std::fs::remove_file(&path).unwrap();
@@ -143,7 +143,7 @@ fn keeping_a_clip_canvas_in_a_project_asks_where_beside_it() {
     std::fs::write(&path, &original).unwrap();
     open(&mut driver, &path);
     save(&mut driver);
-    driver.click_text("Keep in a Sue Project");
+    driver.click_text("Keep in an Auro Artistic Studio Project");
     let asked = driver.runtime.pending_pick().expect("asks where").clone();
     assert_eq!(asked.purpose, "save-project");
     assert_eq!(asked.save_as.as_deref(), Some("Comic page.sue"));

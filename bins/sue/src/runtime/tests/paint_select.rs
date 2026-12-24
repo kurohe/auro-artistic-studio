@@ -68,7 +68,7 @@ impl Canvas {
                 .runtime
                 .shell
                 .message()
-                .is_some_and(|(message, _)| message.contains("not in Sue Paint")),
+                .is_some_and(|(message, _)| message.contains("not in Auro Artistic Studio Paint")),
             "{name}: {:?}",
             self.runtime.shell.message()
         );

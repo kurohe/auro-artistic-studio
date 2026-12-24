@@ -27,7 +27,7 @@ fn opened(bytes: &[u8]) -> (Arena, EntityId, Report) {
     let mut arena = Arena::new();
     let (opened, report) = open(&arena, bytes, "Opened", "Open").unwrap();
     let Opened::Layers(edit, picture) = opened else {
-        panic!("opened from a copy of Sue's project");
+        panic!("opened from a copy of Auro Artistic Studio's project");
     };
     apply(&mut arena, edit);
     (arena, picture, report)

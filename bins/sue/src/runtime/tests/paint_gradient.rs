@@ -399,7 +399,7 @@ fn sue_paint_gradient_bar_and_sets_are_files_people_keep() {
     canvas.tool_property();
     // Dusk from Sue's own set, laid across the whole picture.
     let set = canvas.reveal("Gradient Set");
-    canvas.pick(set, "Dusk (Sue)");
+    canvas.pick(set, "Dusk (Auro Artistic Studio)");
     let layer = canvas.top();
     canvas.drag(middle - vec2(340.0, 0.0), middle + vec2(340.0, 0.0));
     let width = sue_paint::doc::raster(canvas.arena(), layer)

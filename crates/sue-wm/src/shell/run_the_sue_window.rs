@@ -330,7 +330,7 @@ impl Shell {
             window_rect: Rect::NOTHING,
             hub_boxes: Vec::new(),
             language_error: None,
-            window_title: "Sue".to_owned(),
+            window_title: "Auro Artistic Studio".to_owned(),
             own_frame: false,
             quitting: None,
             quit_stops_work: false,

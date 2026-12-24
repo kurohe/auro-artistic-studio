@@ -84,7 +84,7 @@ fn quitting_asks_about_unsaved_work_in_the_dialog_host() {
     let ask = |runtime: &mut Runtime| {
         runtime.shell.begin_quit();
         frames(runtime, &ctx, size, start, |_| Vec::new());
-        assert!(runtime.shell.quitting(), "Sue asks");
+        assert!(runtime.shell.quitting(), "Auro Artistic Studio asks");
     };
     // Escape is Cancel: Sue stays open.
     ask(&mut runtime);
@@ -95,7 +95,7 @@ fn quitting_asks_about_unsaved_work_in_the_dialog_host() {
             Vec::new()
         }
     });
-    assert!(!runtime.shell.quitting(), "Cancel keeps Sue open");
+    assert!(!runtime.shell.quitting(), "Cancel keeps Auro Artistic Studio open");
     assert!(!runtime.wants_exit());
     assert_eq!(unsaved(&runtime).len(), 1);
 
@@ -140,10 +140,10 @@ fn files_open_through_the_system_dialog_in_the_studio_or_tool_that_takes_them() 
     let pick = FilePick::open(Some(paint.clone()), "open", "Open Picture").extensions(&["png"]);
     runtime.request(ShellRequest::PickFile(pick.clone()), &mut NoTextures, start);
     assert_eq!(runtime.pending_pick(), Some(&pick), "the dialog was asked");
-    assert_eq!(runtime.shell.window(), None, "no window of Sue's own");
+    assert_eq!(runtime.shell.window(), None, "no window of Auro Artistic Studio's own");
     let before = pictures(&runtime);
     assert!(runtime.answer_pick(&picture, &mut NoTextures, start));
-    assert_eq!(pictures(&runtime), before + 1, "Sue Paint opened it");
+    assert_eq!(pictures(&runtime), before + 1, "Auro Artistic Studio Paint opened it");
     assert_eq!(runtime.shell.page(), Some(&paint));
     assert!(!runtime.answer_pick(&picture, &mut NoTextures, start));
 
@@ -173,7 +173,7 @@ fn files_open_through_the_system_dialog_in_the_studio_or_tool_that_takes_them() 
             .and_then(|id| runtime.engine.world.arena.get_by_id(id).ok())
             .and_then(|entity| entity.meta(sue_io::meta::SOURCE)),
         Some(picture.display().to_string().as_str()),
-        "Sue Paint shows the file"
+        "Auro Artistic Studio Paint shows the file"
     );
     // Nothing opens an unknown file, and it does not stay behind.
     let data = root.join("data.bin");

@@ -1523,7 +1523,7 @@ pub fn run_desktop<A: DesktopApp + 'static>(
     let event_loop = {
         use winit::platform::android::EventLoopBuilderExtAndroid;
         let android = crate::android::app().ok_or_else(|| {
-            PlatformError::Window("Android did not hand Sue its activity".to_owned())
+            PlatformError::Window("Android did not hand Auro Artistic Studio its activity".to_owned())
         })?;
         EventLoop::builder()
             .with_android_app(android)

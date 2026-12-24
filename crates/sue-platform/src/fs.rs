@@ -77,7 +77,7 @@ pub fn in_sue_folders(path: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn not_there() -> io::Error {
-    io::Error::new(io::ErrorKind::NotFound, "not kept in Sue's own folders")
+    io::Error::new(io::ErrorKind::NotFound, "not kept in Auro Artistic Studio's own folders")
 }
 
 /// One entry of a directory listing.

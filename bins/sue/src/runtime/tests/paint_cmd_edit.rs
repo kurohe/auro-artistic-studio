@@ -123,7 +123,7 @@ fn every_edit_command_runs_and_undoes_to_the_arena_it_found() {
         assert!(
             !message
                 .as_deref()
-                .is_some_and(|text| text.contains("not in Sue Paint")),
+                .is_some_and(|text| text.contains("not in Auro Artistic Studio Paint")),
             "{name}: {message:?}"
         );
         // A transform or a warp waits for the pen; Escape leaves it as

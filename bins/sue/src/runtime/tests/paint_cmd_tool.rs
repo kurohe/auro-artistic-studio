@@ -7,7 +7,7 @@ use sue_paint::tools::Tool;
 /// `true` while the shell says a command is not in Sue Paint yet.
 fn not_yet(driver: &PaintDriver) -> bool {
     driver.runtime.shell.message().is_some_and(|(text, _)| {
-        text.contains("not in Sue Paint yet") || text.contains("arrives in a later")
+        text.contains("not in Auro Artistic Studio Paint yet") || text.contains("arrives in a later")
     })
 }
 

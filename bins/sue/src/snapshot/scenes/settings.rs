@@ -179,11 +179,11 @@ pub(super) fn desktop(tour: &mut Tour<'_>) -> Result<(), String> {
 fn updates(tour: &mut Tour<'_>) -> Result<(), String> {
     let release = sue_platform::update::Release {
         tag: "v9.9.9".to_owned(),
-        name: "Sue 9.9.9".to_owned(),
+        name: "Auro Artistic Studio 9.9.9".to_owned(),
         notes: [
             "## What is new",
             "",
-            "- Settings and the update window on Sue's own controls.",
+            "- Settings and the update window on Auro Artistic Studio's own controls.",
             "- Icon packs show their own icons on their cards.",
             "  - Optional filled twins are no longer counted as problems.",
             "",
@@ -273,7 +273,7 @@ fn write_test_pack(folder: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let manifest = "format = 1
 name = Snapshot Shapes
-author = Sue's snapshot tour
+author = Auro Artistic Studio's snapshot tour
                     licence = CC0-1.0
 version = 1
 ";

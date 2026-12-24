@@ -28,7 +28,7 @@ impl FormatHandler for SueFormat {
     fn info(&self) -> FormatInfo {
         FormatInfo {
             id: "sue",
-            name: "Sue project",
+            name: "Auro Artistic Studio project",
             extensions: &["sue"],
             mime: "application/x-sue",
             category: "Project",

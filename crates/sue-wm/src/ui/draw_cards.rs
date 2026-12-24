@@ -715,7 +715,7 @@ mod tests {
     fn a_tile_is_clicked_and_is_as_large_as_its_density_asks() {
         let mut run = Run::new();
         let draw = |ui: &mut Ui, theme: &Theme| {
-            Tile::new("t", "Sue Paint")
+            Tile::new("t", "Auro Artistic Studio Paint")
                 .icon(Icon::ToolBrush)
                 .detail("Draw and paint")
                 .show(ui, theme)

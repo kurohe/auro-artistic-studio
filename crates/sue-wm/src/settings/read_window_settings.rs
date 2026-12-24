@@ -54,7 +54,7 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
             RiceParameter::Text {
                 value: String::new(),
             },
-            "The studio or tool Sue opens straight into (the pin on its box in the Hub; empty opens the Hub)",
+            "The studio or tool Auro Artistic Studio opens straight into (the pin on its box in the Hub; empty opens the Hub)",
         )
         .labeled("Open At Launch"),
         declare(
@@ -68,7 +68,7 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
             RiceParameter::Text {
                 value: sue_lang::SYSTEM.to_owned(),
             },
-            "Sue's language, which every studio and tool follows unless set apart (system follows the system's language)",
+            "Auro Artistic Studio's language, which every studio and tool follows unless set apart (system follows the system's language)",
         )
         .labeled("Language"),
         declare(
@@ -104,21 +104,21 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
             RiceParameter::Text {
                 value: String::new(),
             },
-            "Where each dialog was last put and the size it was made; Sue keeps this itself (empty opens every dialog in the middle again)",
+            "Where each dialog was last put and the size it was made; Auro Artistic Studio keeps this itself (empty opens every dialog in the middle again)",
         ),
         declare(
             crate::HUB_ORDER_KEY,
             RiceParameter::Text {
                 value: String::new(),
             },
-            "The order a person dragged the Hub's projects into; Sue keeps this itself (empty: newest first)",
+            "The order a person dragged the Hub's projects into; Auro Artistic Studio keeps this itself (empty: newest first)",
         ),
         declare(
             crate::HUB_LAYOUT_KEY,
             RiceParameter::Text {
                 value: String::new(),
             },
-            "Where the panels of the Hub's Home sit; Sue keeps this itself (empty: default layout)",
+            "Where the panels of the Hub's Home sit; Auro Artistic Studio keeps this itself (empty: default layout)",
         ),
         declare(
             "display.gpu_preference",
@@ -205,7 +205,7 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
         declare(
             "layout.bar_height",
             int(28, 22, 64),
-            "Height of the top bar with the Sue button and the menus (px; touch layouts make it taller)",
+            "Height of the top bar with the Auro Artistic Studio button and the menus (px; touch layouts make it taller)",
         ),
         declare(
             "layout.status_bar",
@@ -323,7 +323,7 @@ pub fn rice_declarations() -> Vec<RiceDeclaration> {
         declare("keys.open_settings", chord("Ctrl+,"), "Open Settings"),
         declare("keys.open_file", chord("Ctrl+O"), "Open a file"),
         declare("keys.save", chord("Ctrl+S"), "Save the project"),
-        declare("keys.quit", chord("Ctrl+Q"), "Quit Sue"),
+        declare("keys.quit", chord("Ctrl+Q"), "Quit Auro Artistic Studio"),
         declare("keys.undo", chord("Ctrl+Z"), "Undo the last change"),
         declare("keys.redo", chord("Ctrl+Shift+Z"), "Redo"),
         declare("keys.redo_alt", chord("Ctrl+Y"), "Redo (alternative)"),
@@ -512,7 +512,7 @@ mod tests {
             config.metrics.status_bar_height, 0.0,
             "off unless asked for"
         );
-        assert_eq!(config.pinned, "", "nothing pinned: Sue opens on the Hub");
+        assert_eq!(config.pinned, "", "nothing pinned: Auro Artistic Studio opens on the Hub");
         assert_eq!(config.recent_count, 8);
         assert_eq!(config.keymap.command_palette.to_string(), "Tab");
     }

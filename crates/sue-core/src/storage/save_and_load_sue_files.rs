@@ -80,7 +80,7 @@ fn damaged(tag: [u8; 4], offset: usize) -> CodecError {
 
 fn newer(part: &str, version: u32) -> CodecError {
     CodecError::new(
-        format!("the document was saved by a newer Sue ({part} version {version})"),
+        format!("the document was saved by a newer Auro Artistic Studio ({part} version {version})"),
         0,
     )
 }
@@ -615,7 +615,7 @@ impl SueFile {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CodecError> {
         let mut input = Reader::new(bytes);
         if input.raw(MAGIC.len()).ok() != Some(&MAGIC[..]) {
-            return Err(CodecError::new("not a Sue document", 0));
+            return Err(CodecError::new("not an Auro Artistic Studio document", 0));
         }
         // This build reads neither past version 1 and writes both back.
         let version = input.u32()?;
@@ -670,7 +670,7 @@ impl SueFile {
             total,
         };
         if input.array().ok() != Some(MAGIC) {
-            return Err(CodecError::new("not a Sue document", 0));
+            return Err(CodecError::new("not an Auro Artistic Studio document", 0));
         }
         let version = u32::from_le_bytes(input.array()?);
         let len = input.varint()?;

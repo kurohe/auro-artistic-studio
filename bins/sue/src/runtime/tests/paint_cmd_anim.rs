@@ -63,7 +63,7 @@ fn every_animation_command_runs_and_each_change_undoes_and_redoes() {
             let message = runtime.shell.message().map(|(text, _)| text.to_owned());
             assert!(
                 !message.as_deref().is_some_and(|text| {
-                    text.contains("not in Sue Paint yet") || text.contains("arrives in a later")
+                    text.contains("not in Auro Artistic Studio Paint yet") || text.contains("arrives in a later")
                 }),
                 "{name}: {message:?}"
             );

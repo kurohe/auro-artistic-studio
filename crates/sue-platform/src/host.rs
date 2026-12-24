@@ -334,7 +334,7 @@ mod tests {
 
     fn descriptor(width: f32, height: f32) -> SurfaceDescriptor {
         SurfaceDescriptor {
-            title: "Sue".into(),
+            title: "Auro Artistic Studio".into(),
             width,
             height,
             scale_factor: 3.0,

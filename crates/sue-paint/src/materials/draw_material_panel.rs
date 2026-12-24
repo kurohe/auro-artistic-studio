@@ -736,7 +736,7 @@ mod tests {
         let tone = entries
             .iter()
             .find(|entry| entry.material.kind == crate::materials::PATTERN)
-            .expect("Sue Paint has tones")
+            .expect("Auro Artistic Studio Paint has tones")
             .clone();
         let mut tagged = tone.clone();
         tagged.tags = vec!["Sky".to_owned(), "clouds".to_owned()];

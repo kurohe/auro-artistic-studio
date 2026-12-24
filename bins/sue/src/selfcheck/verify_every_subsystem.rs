@@ -131,7 +131,7 @@ fn check_platform(subject: &mut Subject) -> Result<String, String> {
     let host = &mut subject.host;
     let surface = host
         .create_surface(&SurfaceDescriptor {
-            title: format!("Sue {}", sue_core::SUE_VERSION),
+            title: format!("Auro Artistic Studio {}", sue_core::SUE_VERSION),
             width: 1280.0,
             height: 800.0,
             scale_factor: 1.0,
@@ -656,7 +656,7 @@ fn check_picture_file(
         .get(paint)
         .and_then(|applet| applet.focus())
         .filter(|_| runtime.shell.page() == Some(paint))
-        .ok_or("the PNG did not open in Sue Paint")?;
+        .ok_or("the PNG did not open in Auro Artistic Studio Paint")?;
     let canvas = runtime.engine.world.arena.get_by_id(canvas).map_err(text)?;
     ensure(
         sue_model::picture::is_picture(canvas)

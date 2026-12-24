@@ -110,7 +110,7 @@ fn every_file_command_runs_on_a_canvas() {
         assert!(
             !said
                 .as_deref()
-                .is_some_and(|text| text.contains("not in Sue Paint yet")),
+                .is_some_and(|text| text.contains("not in Auro Artistic Studio Paint yet")),
             "{command}: {said:?}"
         );
         // It ran: it opened something (a dialog, a page, a file

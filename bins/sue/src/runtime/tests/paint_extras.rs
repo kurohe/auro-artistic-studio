@@ -500,7 +500,7 @@ fn auto_actions_come_in_sets_with_switches_and_play_with_a_key() {
     kept.settle(4);
     let file = kept.data("auto_actions.txt");
     assert!(file.starts_with("sue-auto-actions 1"), "{file}");
-    assert!(file.contains("set Sue Paint Actions") && file.contains("set Set 2"));
+    assert!(file.contains("set Auro Artistic Studio Paint Actions") && file.contains("set Set 2"));
 }
 
 #[test]
@@ -539,14 +539,14 @@ fn auto_action_sets_are_shared_as_files() {
     answer(&mut kept, "auto.import_set", "auto-import");
     let file = kept.data("auto_actions.txt");
     assert_eq!(
-        file.matches("set Sue Paint Actions").count(),
+        file.matches("set Auro Artistic Studio Paint Actions").count(),
         2,
         "the shared set is read in beside the one it came from: {file}"
     );
     // Its ids were told apart, so a key still plays one action only.
     assert!(file.contains("id new-clipped-layer-2"), "{file}");
     // The imported set is the one in use, its action still off.
-    assert!(file.contains("set Sue Paint Actions\nin-use\n"), "{file}");
+    assert!(file.contains("set Auro Artistic Studio Paint Actions\nin-use\n"), "{file}");
     assert_eq!(
         kept.node("New Clipped Layer", Some(Role::CheckBox)).on,
         Some(false)
@@ -665,7 +665,7 @@ fn materials_are_searched_tagged_and_dragged_onto_the_canvas() {
     });
     assert!(
         all.len() > 4,
-        "Sue Paint's own materials show: {:?}",
+        "Auro Artistic Studio Paint's own materials show: {:?}",
         kept.nodes
     );
     // Several picked with Ctrl, then one alone.

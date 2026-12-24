@@ -104,7 +104,7 @@ fn every_widget_draws_and_a_popup_closes_on_escape() {
                     ui,
                     &[
                         Row::new(Some(Icon::Moon), "Dark mode", Trailing::Switch(true)),
-                        Row::new(None, "Version", Trailing::Text("1.0".into())).detail("Sue"),
+                        Row::new(None, "Version", Trailing::Text("1.0".into())).detail("Auro Artistic Studio"),
                     ],
                     &theme,
                 );

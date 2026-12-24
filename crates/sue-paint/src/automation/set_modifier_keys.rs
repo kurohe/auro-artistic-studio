@@ -448,7 +448,7 @@ impl ModifierKeys {
 
     /// The rows a person changed, as the file keeps them.
     pub(crate) fn to_text(&self) -> String {
-        let mut text = String::from("# Sue Paint modifier keys (docs/paint-modifier-keys.md)\n");
+        let mut text = String::from("# Auro Artistic Studio Paint modifier keys (docs/paint-modifier-keys.md)\n");
         for ((scope, input, keys), action) in &self.rows {
             text.push_str(&format!(
                 "{} {} {} = {}\n",
@@ -645,7 +645,7 @@ mod tests {
         let mut map = ModifierKeys::default();
         assert_eq!(
             map.to_text(),
-            "# Sue Paint modifier keys (docs/paint-modifier-keys.md)\n"
+            "# Auro Artistic Studio Paint modifier keys (docs/paint-modifier-keys.md)\n"
         );
         map.set(
             None,

@@ -694,7 +694,7 @@ pub fn failed(why: &str) {
         Some(screen)
     });
     if let Some(message) = document.get_element_by_id("loading-message") {
-        message.set_text_content(Some(&format!("Sue cannot go on here: {why}")));
+        message.set_text_content(Some(&format!("Auro Artistic Studio cannot go on here: {why}")));
     }
     if let Some(loading) = loading {
         let _ = loading.set_attribute("class", "failed");

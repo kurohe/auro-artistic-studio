@@ -182,7 +182,7 @@ fn a_notice_stays_solid_to_read_and_clears_under_a_press() {
 fn a_sticky_notice_stays_until_it_is_closed() {
     let mut bench = Bench::new();
     let mut toasts = Toasts::new("sticky");
-    let id = toasts.push(Toast::info("Sue Paint was updated").sticky());
+    let id = toasts.push(Toast::info("Auro Artistic Studio Paint was updated").sticky());
     assert!(run(&mut bench, &mut toasts, frames_in(20.0)).is_empty());
     let close = toasts.rects(id).expect("drawn").close.center();
     let events = click(&mut bench, &mut toasts, close);

@@ -139,7 +139,7 @@ fn opened(bytes: &[u8]) -> (Arena, EntityId, Report) {
             apply(&mut arena, edit);
             picture
         }
-        Opened::Copy(..) => panic!("opened from a copy of Sue's project"),
+        Opened::Copy(..) => panic!("opened from a copy of Auro Artistic Studio's project"),
     };
     (arena, picture, report)
 }
@@ -359,7 +359,7 @@ fn a_correction_layer_is_kept_for_sue_and_said() {
     assert!(
         report
             .summary()
-            .contains("kept for Sue only, empty in Clip Studio: Posterize"),
+            .contains("kept for Auro Artistic Studio only, empty in Clip Studio: Posterize"),
         "{}",
         report.summary()
     );

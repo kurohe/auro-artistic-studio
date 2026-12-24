@@ -553,7 +553,7 @@ mod tests {
             1,
         )
         .unwrap();
-        assert!(at(&real), "a TIFF Sue wrote");
+        assert!(at(&real), "a TIFF Auro Artistic Studio wrote");
         // PNM: the largest sample in the header.
         let ppm = |max: &str| format!("P6\n# made by hand\n2 1\n{max}\n").into_bytes();
         assert!(writes_back(

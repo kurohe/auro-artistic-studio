@@ -743,7 +743,7 @@ fn sue_paint_pick_screen_color_sets_the_drawing_color() {
     // color is neither the drawing color a fresh studio has (black) nor
     // its sub color (white), so a pick that went wrong shows.
     let want = [37_u8, 142, 211];
-    let patch = sue_platform::screen::ScreenPatch::show(want, 240).expect("Sue's color patch");
+    let patch = sue_platform::screen::ScreenPatch::show(want, 240).expect("Auro Artistic Studio's color patch");
     let at = patch
         .spot(Duration::from_secs(5))
         .expect("a point of the patch shows its color");

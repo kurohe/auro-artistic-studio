@@ -11,7 +11,7 @@ use crate::engine::{BootOptions, Engine, RICE_FILE};
 use crate::runtime::Runtime;
 
 /// The window title (house style: exactly `Sue`).
-pub const TITLE: &str = "Sue";
+pub const TITLE: &str = "Auro Artistic Studio";
 
 #[derive(Default)]
 struct DesktopShell {
@@ -129,7 +129,7 @@ pub fn run() -> Result<(), String> {
             icon: None,
             // Linux desktops match the window to its `.desktop` file, and
             // so to its SVG icon, by this id.
-            app_id: "io.github.MagiGun.Sue".to_owned(),
+            app_id: "io.github.MagiGun.Auro Artistic Studio".to_owned(),
             decorations: !sue_platform::own_frames(),
         },
     )

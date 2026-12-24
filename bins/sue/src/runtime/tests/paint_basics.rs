@@ -189,7 +189,7 @@ fn sue_paint_every_menu_command_and_tool_works() {
     step(&mut runtime, Vec::new());
     let not_yet = |runtime: &Runtime| {
         runtime.shell.message().is_some_and(|(text, _)| {
-            text.contains("not in Sue Paint yet") || text.contains("arrives in a later")
+            text.contains("not in Auro Artistic Studio Paint yet") || text.contains("arrives in a later")
         })
     };
     // Every tool, each sub tool its key cycles to, drawn across the
@@ -452,7 +452,7 @@ fn a_clip_file_opens_in_sue_paint_from_anywhere() {
         assert_eq!(
             runtime.shell.page().map(AppletId::as_str),
             Some(sue_paint::ID),
-            "{how}: in Sue Paint"
+            "{how}: in Auro Artistic Studio Paint"
         );
     }
     let _ = std::fs::remove_dir_all(&root);

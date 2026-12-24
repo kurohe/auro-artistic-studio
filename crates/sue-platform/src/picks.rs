@@ -1138,7 +1138,7 @@ mod tests {
 
         let Picking::Chosen(file) = picker.show(Kind::Save, &["sue".to_owned()], "Untitled.sue")
         else {
-            panic!("iOS saves to Sue's cache first");
+            panic!("iOS saves to Auro Artistic Studio's cache first");
         };
         assert!(picker.system.0.shown.lock().unwrap().is_empty());
         assert!(!picker.busy());
@@ -1320,7 +1320,7 @@ mod tests {
         let dir = scratch("ios-shown");
         let mut picker = Picker::new(Ios::default(), dir.join("cache"));
         let Picking::Chosen(file) = picker.show(Kind::Save, &[], "Untitled.sue") else {
-            panic!("iOS saves to Sue's cache first");
+            panic!("iOS saves to Auro Artistic Studio's cache first");
         };
         assert_eq!(picker.shown(&file), place("Untitled.sue", None));
         write(&file, "project");

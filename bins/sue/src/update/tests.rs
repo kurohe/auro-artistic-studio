@@ -12,7 +12,7 @@ fn notes_read_without_their_marks() {
 /// What GitHub answers for the latest release, cut to what Sue reads.
 fn latest(version: &str, published: &str) -> Release {
     let json = format!(
-        r###"{{"tag_name":"v{version}","name":"Sue v{version}",
+        r###"{{"tag_name":"v{version}","name":"Auro Artistic Studio v{version}",
             "published_at":"{published}",
             "html_url":"https://github.com/MagiGun/sue/releases/tag/v{version}",
             "body":"## What's new in {version}\n\n### Added\n\n- Something.\n",

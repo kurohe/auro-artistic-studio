@@ -100,7 +100,7 @@ impl Sheet {
             widgets::outline(ui1, rect, theme.hairline(), 0.0);
             let bar = Rect::from_min_size(rect.min, vec2(rect.width(), widgets::TITLE_BAR));
             ui1.push_id(("bar", index), |ui| {
-                widgets::title_bar(ui, bar, "Illustration 12.sue - Sue Paint", maximize, &theme);
+                widgets::title_bar(ui, bar, "Illustration 12.sue - Auro Artistic Studio Paint", maximize, &theme);
             });
             if index == 0 {
                 self.hover
@@ -136,7 +136,7 @@ impl Sheet {
                 .inner_margin(16)
                 .show(ui, |ui| {
                     ui.set_width(220.0);
-                    ui.label("Quit Sue?");
+                    ui.label("Quit Auro Artistic Studio?");
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let _ = widgets::pill_button(ui, "Quit", true, &theme);
