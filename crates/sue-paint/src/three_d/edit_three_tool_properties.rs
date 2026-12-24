@@ -6,11 +6,10 @@
 //! height, head to body ratio and the body shape chart) and pose. Also
 //! the Object tool's settings for a 2D camera folder.
 
-use sue_wm::ui::DotPaint;
-use egui::{Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Rect, Sense, Ui, Vec2, pos2, vec2};
 use sue_wm::Theme;
 use sue_wm::icons::Icon;
-use sue_wm::ui::{self, Density, Radius, Space, TextRole, Tip};
+use sue_wm::ui::{self, Density, Space, TextRole, Tip};
 
 use crate::studio::SuePaint;
 
@@ -188,126 +187,6 @@ fn drag_button(ui: &mut Ui, theme: &Theme, rect: Rect, spec: &DragSpec) -> Dragg
     }
 }
 
-/// The body shape chart: thin to fat across, less to more muscle up, a
-/// dot where `value` is. Dragging or clicking sets it; the arrow keys step
-/// it while it has focus. Returns what it did this frame.
-fn shape_chart(ui: &mut Ui, theme: &Theme, salt: usize, value: &mut [f32; 2]) -> Slid {
-    let density = Density::of(ui);
-    let label_height = theme.text_size(TextRole::Caption) + theme.space(Space::S2);
-    let side = ui
-        .available_width()
-        .min(density.control_height() * 5.0)
-        .max(density.control_height() * 3.0);
-    let (outer, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), side + label_height + label_height),
-        Sense::hover(),
-    );
-    let rect = Rect::from_center_size(outer.center(), Vec2::splat(side));
-    let id = ui.scope_id().with(("sue-paint-figure-chart", salt));
-    let response = ui.interact(rect, id, Sense::click_and_drag());
-    let name = tr!("body-shape-chart");
-    let response = ui::tooltip(
-        response,
-        &Tip::new(&name).help(&tr!("body-shape-chart-help")),
-        theme,
-    );
-    let mut slid = Slid::default();
-    if let Some(pointer) = response.interact_pointer_pos()
-        && (response.dragged() || response.clicked() || response.drag_started())
-    {
-        let at = [
-            ((pointer.x - rect.center().x) / (side / 2.0)).clamp(-1.0, 1.0),
-            ((rect.center().y - pointer.y) / (side / 2.0)).clamp(-1.0, 1.0),
-        ];
-        if at != *value {
-            *value = at;
-            slid.changed = true;
-        }
-    }
-    slid.released |= response.drag_stopped() || response.clicked();
-    if response.has_focus() {
-        let step = 0.05;
-        ui.input(|input| {
-            for (key, axis, by) in [
-                (egui::Key::ArrowLeft, 0, -step),
-                (egui::Key::ArrowRight, 0, step),
-                (egui::Key::ArrowDown, 1, -step),
-                (egui::Key::ArrowUp, 1, step),
-            ] {
-                if input.key_pressed(key) {
-                    value[axis] = (value[axis] + by).clamp(-1.0, 1.0);
-                    slid.changed = true;
-                    slid.released = true;
-                }
-            }
-        });
-    }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::accesskit::Role::Slider, ui.is_enabled(), &name)
-    });
-    if ui.is_rect_visible(outer) {
-        let painter = ui.painter();
-        let radius = theme.radius(Radius::Md);
-        let line = egui::Stroke::new(theme.border_width, theme.border);
-        painter.rect_filled(rect, radius, theme.surface(2));
-        painter.rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(theme.border_width, theme.border_strong()),
-            egui::StrokeKind::Inside,
-        );
-        painter.line_segment(
-            [
-                pos2(rect.center().x, rect.top()),
-                pos2(rect.center().x, rect.bottom()),
-            ],
-            line,
-        );
-        painter.line_segment(
-            [
-                pos2(rect.left(), rect.center().y),
-                pos2(rect.right(), rect.center().y),
-            ],
-            line,
-        );
-        let font = theme.text_font(TextRole::Caption);
-        let ink = theme.text_muted();
-        let gap = theme.space(Space::S1);
-        for (text, at, align) in [
-            (
-                tr!("muscle"),
-                pos2(rect.center().x, rect.top() - gap),
-                egui::Align2::CENTER_BOTTOM,
-            ),
-            (
-                tr!("less"),
-                pos2(rect.center().x, rect.bottom() + gap),
-                egui::Align2::CENTER_TOP,
-            ),
-            (
-                tr!("thin"),
-                pos2(rect.left() + gap * 2.0, rect.center().y - gap),
-                egui::Align2::LEFT_BOTTOM,
-            ),
-            (
-                tr!("fat"),
-                pos2(rect.right() - gap * 2.0, rect.center().y - gap),
-                egui::Align2::RIGHT_BOTTOM,
-            ),
-        ] {
-            painter.text(at, align, text, font.clone(), ink);
-        }
-        let dot = Pos2::new(
-            rect.center().x + value[0] * side / 2.0,
-            rect.center().y - value[1] * side / 2.0,
-        );
-        painter.dot_filled(dot, theme.space(Space::S3), theme.text);
-        painter.dot_stroke(dot, theme.space(Space::S3), egui::Stroke::new(theme.border_width, theme.surface(2)));
-        ui::focus_ring(ui, &response, radius, theme);
-    }
-    slid
-}
-
 impl SuePaint {
     /// A text button that runs `command`, with a tooltip naming it and its
     /// key as Settings has it.
@@ -381,7 +260,6 @@ impl SuePaint {
         ui.add_space(gap);
         slid |= outline_rows(ui, theme, &mut view);
         let figure = model.filter(|model| crate::figure::is_figure(model));
-        let mut shape: Option<(crate::figure::Body, crate::figure::Body)> = None;
         // A model from a file: its colors, limits and morph targets.
         let mut look = None;
         if let Some(model) = model.filter(|model| crate::model3d::is_imported(model)) {
@@ -395,14 +273,6 @@ impl SuePaint {
             ui.add_space(gap);
             self.model_rows(ui, theme, &body);
             ui.add_space(gap);
-            // A body has its type, height, ratio and chart, then every
-            // part's sliders; a hand its size and its own sliders.
-            let mut shaped = body;
-            if body.kind == crate::figure::Kind::Body {
-                slid |= self.body_rows(ui, theme, &mut shaped);
-                ui.add_space(gap);
-            }
-            ui.add_space(gap);
             self.figure_properties(
                 ui,
                 layer,
@@ -411,9 +281,6 @@ impl SuePaint {
                 arena,
                 theme,
             );
-            if body.kind != crate::figure::Kind::Imported {
-                shape = Some((body, shaped));
-            }
         }
         ui.add_space(gap);
         ui.label(
@@ -422,8 +289,7 @@ impl SuePaint {
                 .color(theme.text_muted()),
         );
         let place_changed = place != place_now;
-        let shape_changed = shape.is_some_and(|(was, now)| was != now);
-        if view != now || place_changed || shape_changed || look.is_some() {
+        if view != now || place_changed || look.is_some() {
             if self
                 .view3d_before
                 .as_ref()
@@ -437,9 +303,6 @@ impl SuePaint {
             }
             if let Some(place) = place.filter(|_| place_changed) {
                 self.pending_place = Some((layer, place));
-            }
-            if let Some((_, shaped)) = shape.filter(|_| shape_changed) {
-                self.pending_shape = Some((layer, shaped));
             }
             if let Some(look) = look {
                 self.pending_look = Some((layer, look));

@@ -1,12 +1,11 @@
 //! The `.clip` converter's promises, on generated pictures and documents
 //! only: no file made by Clip Studio enters the repository.
 
-use sue_core::{Arena, Bundle, Entity, EntityId, PixelFormat, RasterTile2D, ReversibleTransaction};
+use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, ReversibleTransaction};
 use sue_io::clip::{ClipBitmap, ClipDocument, ClipLayer, read, testkit, write};
 use sue_model::{BlendMode, Foreign, class, picture};
 
 use super::*;
-use crate::composite::{self, RenderOptions};
 use crate::doc::{self, NewPicture};
 
 fn apply(arena: &mut Arena, mut edit: impl ReversibleTransaction<Arena>) {
@@ -129,50 +128,6 @@ fn a_picture(arena: &mut Arena) -> EntityId {
     );
     apply(arena, doc::set(reference, doc::REFERENCE, true));
     picture
-}
-
-fn flat(arena: &Arena, picture: EntityId) -> Vec<u8> {
-    composite::flatten(
-        arena,
-        picture,
-        RenderOptions {
-            paper: true,
-            drafts: true,
-        },
-    )
-    .unwrap()
-    .bytes()
-    .unwrap()
-    .to_vec()
-}
-
-/// The layers in words: kind, name, style, folder, locks, mask switch.
-fn described(arena: &Arena, picture: EntityId) -> Vec<String> {
-    doc::layers(arena, picture)
-        .iter()
-        .map(|info| {
-            let folder = doc::folder_of(arena, info.id)
-                .and_then(|folder| arena.get_by_id(folder).ok())
-                .map(|folder| folder.name().to_owned());
-            let blend = if doc::is_folder(arena, info.id) {
-                doc::folder_blend(arena, info.id)
-            } else {
-                info.style.blend
-            };
-            format!(
-                "{:?} {} {} {:?} {} {} {} {} {:?}",
-                info.kind,
-                info.name,
-                info.style.opacity,
-                blend,
-                info.style.visible,
-                info.style.clip,
-                info.style.draft,
-                doc::is_reference(arena, info.id),
-                folder,
-            )
-        })
-        .collect()
 }
 
 /// Opens `bytes` into a fresh arena.
@@ -300,23 +255,6 @@ fn an_edited_layer_loses_its_kept_data_and_only_it_across_a_save_and_reopen() {
         .shapes
         .retain(|shape| shape.table != "SueDocumentPart");
     assert_eq!(got, want);
-}
-
-/// `picture` as Sue 0.0.75 wrote a `.clip`: its layers through the
-/// Photoshop records and the project hidden inside.
-fn as_0_0_75_wrote_it(arena: &Arena, picture: EntityId) -> Vec<u8> {
-    let bundle = Bundle::copy_from(arena, &[picture], true).unwrap();
-    let mut out = Arena::new();
-    for entity in bundle.entities {
-        out.insert_keep_id(entity).unwrap();
-    }
-    for relation in bundle.relations {
-        let _ = out.relate(relation);
-    }
-    let mut file = sue_core::SueFile::new();
-    file.set_arena(&out);
-    let psd = crate::psd_io::to_psd(arena, picture).unwrap();
-    sue_io::clip::encode_clip(&psd, 72.0, Some(&file.to_bytes())).unwrap()
 }
 
 #[test]

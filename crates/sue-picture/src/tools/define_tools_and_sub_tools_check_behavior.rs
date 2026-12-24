@@ -120,7 +120,6 @@ fn the_default_palette_is_clip_studio_paints_order_and_groups() {
             "Liquify",
             "Fill",
             "Gradient",
-            "Figure",
             "Frame Border",
             "Ruler",
             "Text",
@@ -140,12 +139,7 @@ fn the_default_palette_is_clip_studio_paints_order_and_groups() {
         assert!(kinds.contains(&tool), "{tool:?}");
     }
     assert!(kinds.iter().all(|tool| !tool.retired()));
-    let figure = slot_named(&toolbox, "Figure");
-    assert_eq!(
-        groups(&toolbox, figure),
-        [("Figure".to_owned(), 1)]
-    );
-    // Fill in Ver. 4's order, Lasso fill among them (A25V-22).
+    // Fill in Ver. 4's order (A25V-22).
     let fill: Vec<&str> = toolbox
         .subs(Tool::Fill)
         .iter()

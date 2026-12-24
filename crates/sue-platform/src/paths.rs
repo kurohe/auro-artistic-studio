@@ -163,22 +163,27 @@ impl PlatformPaths {
         Ok(paths)
     }
 
+    /// The package home, the one
+    /// [`crate::packages::PackageCenter::shared`] uses.
+    #[must_use]
+    pub fn packages_dir(&self) -> PathBuf {
+        // Not in Sue's data folder, which keeps nothing of its own.
+        std::env::temp_dir().join("sue-packages")
+    }
+
+    /// Where models go.
+    ///
+    /// PLACEHOLDER location, under the cache folder: check it before
+    /// anything that must survive a cache clean is kept there.
+    #[must_use]
+    pub fn models_dir(&self) -> PathBuf {
+        self.cache_dir.join("models")
+    }
+
     /// Directory holding rice TOML files.
     #[must_use]
     pub fn rice_dir(&self) -> PathBuf {
         self.config_dir.join("rice")
-    }
-
-    /// Content-addressed package store and generations.
-    #[must_use]
-    pub fn packages_dir(&self) -> PathBuf {
-        self.data_dir.join("packages")
-    }
-
-    /// Local AI models.
-    #[must_use]
-    pub fn models_dir(&self) -> PathBuf {
-        self.data_dir.join("models")
     }
 
 }

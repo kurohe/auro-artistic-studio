@@ -311,6 +311,37 @@ pub fn merge_down(
     ))
 }
 
+/// Lays selection layer `layer` onto `target`, one it took from, wherever
+/// the two stand in the stack, and removes it. What it took stays taken.
+///
+/// # Errors
+/// If `target` is locked, or either is not an 8-bit RGBA raster.
+pub fn merge_into(arena: &Arena, layer: EntityId, target: EntityId) -> Result<Edit, String> {
+    let upper = raster(arena, layer).ok_or(tr!("only-raster-layers-merge"))?;
+    let lower = raster(arena, target).ok_or(tr!("only-raster-layers-merge"))?;
+    if upper.format() != PixelFormat::Rgba8 || lower.format() != PixelFormat::Rgba8 {
+        return Err(tr!("only-rgba-layers-merge"));
+    }
+    let above = arena.get_by_id(layer).map_err(|error| error.to_string())?;
+    let below = arena.get_by_id(target).map_err(|error| error.to_string())?;
+    let style = LayerStyle::of(above);
+    let under = LayerStyle::of(below);
+    if picture::is_locked(below) {
+        return Err(tr!("is-locked", name = below.name()));
+    }
+    let mut edit = Edit::new(tr!("merge-2"));
+    if style.visible
+        && let Some(patch) = merged_patch(upper, style, lower, under.offset)
+    {
+        edit = edit.then(RasterEdit::new(target, tr!("merge-2"), vec![patch]));
+    }
+    Ok(forget_absorbed(
+        arena,
+        layer,
+        edit.then(DespawnEntity::new(layer)),
+    ))
+}
+
 /// `edit` and, if `layer` is a selection layer, the pieces it kept: merged
 /// down, what it took stays taken (the edited pixels are kept).
 fn forget_absorbed(arena: &Arena, layer: EntityId, mut edit: Edit) -> Edit {

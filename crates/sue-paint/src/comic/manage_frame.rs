@@ -244,6 +244,7 @@ impl SuePaint {
         }
         if let Some(doc) = self.docs.get_mut(self.active) {
             doc.compositor.set_palette_colors(palette);
+            doc.compositor.set_selection_sketch(self.selection_session);
             if held && doc.playing.is_none() {
                 doc.compositor
                     .sync_within(&cx.world.arena, visible, step, FRAME_COMPOSITE);

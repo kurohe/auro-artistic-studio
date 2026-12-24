@@ -243,7 +243,6 @@ pub struct Shell {
     hub_rows: Vec<(HubRow, Rect)>,
     /// The kept work whose Discard was clicked once and asks again.
     discard_armed: Option<String>,
-    booted: bool,
     /// The Hub's place [`ShellRequest::HubPlace`] asked for last (`None`:
     /// its Home).
     hub_place: Option<String>,
@@ -337,7 +336,6 @@ impl Shell {
             quit_stops_work: false,
             hub_rows: Vec::new(),
             discard_armed: None,
-            booted: false,
             hub_place: None,
             scripts: (Vec::new(), String::new()),
             hub: hub::HubState::default(),
@@ -394,26 +392,10 @@ impl Shell {
         self.form_factor.chosen(&self.config.interface)
     }
 
-    /// Starts quitting: each studio's work not saved is asked about first
-    /// (Save, Do Not Save, Cancel), then `app.quit.checked` is requested.
-    pub fn begin_quit(&mut self) {
-        if self.quitting.is_none() {
-            self.quitting = Some(Vec::new());
-            self.quit_stops_work = false;
-        }
-        self.touch();
-    }
-
     /// `true` while quitting asks about work not saved.
     #[must_use]
     pub fn quitting(&self) -> bool {
         self.quitting.is_some()
-    }
-
-    /// Draws the main window's frame (and those of Sue's windows of their
-    /// own) itself, the system's frame being off.
-    pub fn set_own_frame(&mut self, own: bool) {
-        self.own_frame = own;
     }
 
     /// Where the app draws: the whole window, or a phone-wide column in
@@ -497,34 +479,10 @@ impl Shell {
         }
     }
 
-    /// Marks the shell as running in the desktop window, where applets may
-    /// open native dialogs.
-    pub fn set_interactive(&mut self, interactive: bool) {
-        self.interactive = interactive;
-    }
-
     /// The open window applet, if any.
     #[must_use]
     pub fn window(&self) -> Option<&AppletId> {
         self.window.as_ref()
-    }
-
-    /// `true` while the palette is open.
-    #[must_use]
-    pub fn palette_open(&self) -> bool {
-        self.palette.is_some()
-    }
-
-    /// `true` while the Sue menu is open.
-    #[must_use]
-    pub fn sue_menu_open(&self) -> bool {
-        self.sue_menu.is_open()
-    }
-
-    /// `true` while any spring moves.
-    #[must_use]
-    pub fn is_animating(&self) -> bool {
-        self.animating
     }
 
     fn spring_mode(&self) -> SpringMode {
@@ -563,6 +521,42 @@ impl Shell {
         }
         ctx.set_zoom_factor(scale);
         self.touch();
+    }
+
+    /// Lets the shell use the OS (see [`ShellView::interactive`]).
+    pub fn set_interactive(&mut self, interactive: bool) {
+        self.interactive = interactive;
+    }
+
+    /// Whether Sue draws the main window's frame itself.
+    pub fn set_own_frame(&mut self, own_frame: bool) {
+        self.own_frame = own_frame;
+        self.touch();
+    }
+
+    /// `true` while a spring moved in the last frame.
+    #[must_use]
+    pub fn is_animating(&self) -> bool {
+        self.animating
+    }
+
+    /// Takes away a status message whose time is up. Returns `true` if
+    /// there was one.
+    pub fn expire(&mut self, now: Instant) -> bool {
+        if self.message.as_ref().is_none_or(|(_, _, until)| now < *until) {
+            return false;
+        }
+        self.message = None;
+        self.message_path = None;
+        true
+    }
+
+    /// Opens straight into the pinned studio or tool, if there is one.
+    pub fn boot(&mut self, io: &mut ShellIo<'_>) {
+        if let Some(id) = pinned(&io.world.rice, io.applets) {
+            self.open(id, io.applets);
+            self.reveal.snap_to(1.0);
+        }
     }
 
     /// Marks a change: keep drawing through the grace period.
@@ -648,20 +642,6 @@ impl Shell {
             .map_or(FramePacing::Sleep, FramePacing::WakeAt)
     }
 
-    /// Clears an expired message. Returns `true` if the window must redraw.
-    pub fn expire(&mut self, now: Instant) -> bool {
-        if self
-            .message
-            .as_ref()
-            .is_some_and(|(_, _, until)| *until <= now)
-        {
-            self.message = None;
-            self.message_path = None;
-            return true;
-        }
-        false
-    }
-
     fn view(&self, now: Instant, dt: f32) -> ShellView {
         ShellView {
             form_factor: self.form_factor(),
@@ -696,13 +676,6 @@ impl Shell {
         if self.palette.is_none() {
             self.palette = Some(Palette::open(self.config.spring, self.spring_mode()));
             self.touch();
-        }
-    }
-
-    /// Types into the open palette (scripted runs).
-    pub fn palette_query(&mut self, text: &str) {
-        if let Some(palette) = self.palette.as_mut() {
-            palette.set_query(text);
         }
     }
 
@@ -801,21 +774,6 @@ impl Shell {
             self.scripts = (tags, text);
         }
         crate::fonts::cover(ctx, &self.scripts.1);
-    }
-
-    /// Boots: opens the pinned studio or tool, already in place, or stays
-    /// on the Hub.
-    pub fn boot(&mut self, io: &mut ShellIo<'_>) {
-        if self.booted {
-            return;
-        }
-        self.booted = true;
-        if self.page.is_none()
-            && let Some(id) = pinned(&io.world.rice, io.applets)
-        {
-            self.open(id, io.applets);
-            self.reveal.snap_to(1.0);
-        }
     }
 
     fn undo(&mut self, io: &mut ShellIo<'_>, redo: bool) {

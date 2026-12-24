@@ -192,6 +192,7 @@ impl SuePaint {
                 doc.compositor
                     .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
             }
+            self.release_selection(cx);
             return;
         }
         crate::launchers::one_step(cx, label.clone(), |cx| {
@@ -245,6 +246,7 @@ impl SuePaint {
             moved.polygon(&quad, crate::select::Op::Replace);
             doc.set_selection(Some(moved));
         }
+        self.release_selection(cx);
     }
 
     /// Keeps the transform of part `index` when it reaches past the

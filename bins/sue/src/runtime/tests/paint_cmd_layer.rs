@@ -82,7 +82,6 @@ const CASES: &[Case] = &[
     case("layer.new.vector", &[], 1),
     case("layer.new.text", &[], 0),
     case("layer.new.balloon", &[], 1),
-    case("layer.new.gradient", &[], 1),
     case("layer.new.fill", &[], 1),
     // Simple Tone Settings: Enter makes the layer of tone.
     confirmed("layer.new.tone", 1),
@@ -93,9 +92,6 @@ const CASES: &[Case] = &[
         1,
     ),
     case("layer.new.3d", &[], 0),
-    case("layer.new.figure", &[], 1),
-    case("layer.new.hand", &[], 1),
-    case("layer.new.head", &[], 1),
     case("layer.new.frame", &[], 0),
     // A correction layer's settings open over it: Enter keeps the
     // layer (Esc takes it away again, see below).
@@ -118,17 +114,7 @@ const CASES: &[Case] = &[
     case("layer.delete_empty", &[], 1),
     case("layer.delete_hidden", &["layer.toggle.visible"], 1),
     case("layer.hide_drafts", &["layer.toggle.draft"], 1),
-    case("layer.mask.outside", &[], 1),
-    case("layer.mask.inside", &[], 1),
-    case("layer.mask.delete", &["layer.mask.outside"], 1),
-    case("layer.mask.apply", &["layer.mask.outside"], 1),
-    case("layer.mask.toggle", &["layer.mask.outside"], 1),
-    case("layer.mask.edit", &["layer.mask.outside"], 0),
-    case("layer.ruler.delete", &["layer.ruler.symmetry"], 1),
     case("layer.ruler.show", &[], 0),
-    case("layer.ruler.perspective", &[], 0),
-    case("layer.ruler.symmetry", &[], 1),
-    case("layer.ruler.circle", &[], 1),
     // Without a frame border layer and a panel picked they cannot work
     // (grayed out); paint_comic.rs drives them on panels, undo included.
     case("layer.frame.divide_equally", &[], 0),
@@ -163,16 +149,7 @@ const CASES: &[Case] = &[
     case("layer.flatten", &[], 1),
     case("layer.rasterize", &["layer.new.vector"], 1),
     case("layer.convert", &[], 0),
-    case("layer.lines_tones_vector", &["layer.new.figure"], 1),
-    case("layer.palette_color.none", &["layer.palette_color.red"], 1),
-    case("layer.palette_color.red", &[], 1),
-    case("layer.palette_color.orange", &[], 1),
-    case("layer.palette_color.yellow", &[], 1),
-    case("layer.palette_color.green", &[], 1),
-    case("layer.palette_color.blue", &[], 1),
-    case("layer.palette_color.purple", &[], 1),
     case("layer.ruler.link_layer", &[], 1),
-    case("layer.ruler.link_guide", &[], 1),
     // Settings, so the picture stays as it is.
     case("layer.palette_in_folder", &[], 0),
     case("layer.palette_on_canvas", &[], 0),

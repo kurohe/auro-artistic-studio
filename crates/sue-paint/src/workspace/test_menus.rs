@@ -213,7 +213,6 @@ fn the_file_menu_keeps_clip_studio_paints_order() {
         "file.export.webtoon",
         "file.timelapse.record",
         "file.import.image",
-        "file.import.pose_scanner",
         "file.print",
         "file.preferences",
         "file.command_bar",

@@ -95,13 +95,6 @@ pub struct IconStrip<P> {
 }
 
 impl<P: DockPanel> Laid<P> {
-    /// Fills the whole strip with the void surface, so nothing behind it
-    /// (a wallpaper) shows through the gaps. Call it before `paint_rows`
-    /// in a workspace that should look solid rather than see-through.
-    pub fn paint_backdrop(&self, ui: &Ui, theme: &Theme) {
-        ui.painter().rect_filled(self.center, 0.0, theme.surface(0));
-    }
-
     /// Paints the rows of the strip, the one rule for every workspace
     /// (the Hub, a studio): each row in the panel color, with a bar of
     /// void along its top. Nothing is filled between the rows, so what
@@ -181,38 +174,6 @@ pub(super) fn tab_rects<P: Copy>(strip: Rect, tabs: &[P]) -> Vec<(P, Rect)> {
             )
         })
         .collect()
-}
-
-/// Where the tab of the palette whose key is `key` is in a dock header,
-/// as the last frame drew it (none when no header drew it then): for what
-/// points at a palette (a tour, a test), whether its name shows or only
-/// its icon.
-pub fn tab_place(ctx: &egui::Context, key: &str) -> Option<Rect> {
-    let now = ctx.cumulative_pass_nr();
-    ctx.data(|data| data.get_temp::<(u64, Rect)>(tab_place_id(key)))
-        .filter(|(pass, _)| pass + 1 >= now)
-        .map(|(_, place)| place)
-}
-
-/// Where the tab named `name` (its palette's name, as its tooltip says
-/// it) is in a dock header, as the last frame drew it: for a test or a
-/// tour that points at a palette by the name it reads, while a folded tab
-/// shows only its icon.
-pub fn tab_place_named(ctx: &egui::Context, name: &str) -> Option<Rect> {
-    let now = ctx.cumulative_pass_nr();
-    ctx.data(|data| data.get_temp::<(u64, Rect)>(tab_name_id(name)))
-        .filter(|(pass, _)| pass + 1 >= now)
-        .map(|(_, place)| place)
-}
-
-/// Where the bottom row (the timeline's, under the work area) was laid
-/// in the last frame, while it is open: for a test or a tour that drags
-/// its edge or looks at how tall it is.
-pub fn bottom_row(ctx: &egui::Context) -> Option<Rect> {
-    let now = ctx.cumulative_pass_nr();
-    ctx.data(|data| data.get_temp::<(u64, Rect)>(Id::unique("sue-dock-bottom-row")))
-        .filter(|(pass, _)| pass + 1 >= now)
-        .map(|(_, place)| place)
 }
 
 /// Where [`tab_place_named`] keeps a tab's place.

@@ -369,7 +369,6 @@ pub(in crate::canvas) mod tests {
     //! the tool's own canvas code.
 
     use super::*;
-    use egui::Pos2;
     use crate::tools::Tool;
     use sue_core::{PixelFormat, RasterTile2D};
 

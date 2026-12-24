@@ -50,7 +50,6 @@ fn every_menu_command_is_registered() {
     for name in [
         "file.recent.open.0",
         "window.workspace.use.0",
-        "figure.preset.2",
     ] {
         assert!(registry().has(name), "{name}");
     }
@@ -61,7 +60,7 @@ fn every_menu_command_is_registered() {
 /// Animation Cels and light table palettes, and the 3D drawing figure's
 /// tool property, and Quick Access's palette menu. Named one by one, so a command no one can reach cannot
 /// hide behind a prefix.
-const IN_PALETTES: [&str; 83] = [
+const IN_PALETTES: [&str; 77] = [
     "anim.camera.key",
     "anim.camera.unkey",
     "anim.light_table.reverse",
@@ -75,9 +74,6 @@ const IN_PALETTES: [&str; 83] = [
     "anim.light_table.register_general",
     "anim.light_table.deregister",
     "anim.cel.lock",
-    "figure.pose_scanner",
-    "figure.hand_scanner",
-    "figure.hand_scanner_camera",
     "window.quick_access.new_set",
     "window.quick_access.delete_set",
     "window.quick_access.settings",
@@ -142,7 +138,6 @@ const IN_PALETTES: [&str; 83] = [
     "figure.object.reset_position",
     "figure.object.reset_angle",
     "figure.object.reset_scale",
-    "figure.body.initialize",
 ];
 
 /// The palettes' code, which runs those commands by name: every source
@@ -236,13 +231,10 @@ fn every_command_can_be_reached() {
             "edit.material.paste",
             "anim.camera.value_key.",
             "anim.camera.value_set",
-            "figure.flip",
             "figure.reset",
             "figure.reset_part",
             "figure.pin",
-            "figure.preset.",
             "figure.object.angle.",
-            "figure.slider.",
             "auto.run.",
             "subtool.",
             "auto.stroke.",
@@ -432,7 +424,6 @@ fn the_palette_offers_what_it_offered() {
             "file.open",
             "file.export.png",
             "file.fonts",
-            "file.import.pose_scanner",
             "file.batch_convert",
             "anim.cel.rename_timeline",
             "anim.cel.rename_layer",
@@ -500,7 +491,6 @@ fn the_palette_offers_what_it_offered() {
             "tool.pick.decoration",
             "tool.pick.fill",
             "tool.pick.gradient",
-            "tool.pick.figure",
             "tool.pick.frame",
             "tool.pick.ruler",
             "tool.pick.text",

@@ -760,6 +760,20 @@ impl IconHome {
         found
     }
 
+    /// [`Self::set_override`] with the SVG in the file at `path`.
+    ///
+    /// # Errors
+    /// The file cannot be read, or as [`Self::set_override`].
+    pub fn set_override_from(
+        &self,
+        icon: Icon,
+        style: IconStyle,
+        path: &std::path::Path,
+    ) -> Result<Vec<Note>, PackError> {
+        let bytes = sue_platform::fs::read(path).map_err(|error| io(&error))?;
+        self.set_override(icon, style, &bytes)
+    }
+
     /// Replaces `icon` in `style` on its own with the SVG `bytes`, and
     /// gives back what in them could not be read.
     ///
@@ -784,25 +798,6 @@ impl IconHome {
         std::fs::create_dir_all(&folder).map_err(|error| io(&error))?;
         std::fs::write(folder.join(name), bytes).map_err(|error| io(&error))?;
         Ok(notes)
-    }
-
-    /// Replaces `icon` in `style` on its own with the SVG file `source`.
-    ///
-    /// # Errors
-    /// As [`set_override`](Self::set_override), and a file that cannot be
-    /// read or is too large.
-    pub fn set_override_from(
-        &self,
-        icon: Icon,
-        style: IconStyle,
-        source: &Path,
-    ) -> Result<Vec<Note>, PackError> {
-        let length = std::fs::metadata(source).map_err(|error| io(&error))?.len();
-        if length > LARGEST_FILE {
-            return Err(PackError::TooLarge);
-        }
-        let bytes = std::fs::read(source).map_err(|error| io(&error))?;
-        self.set_override(icon, style, &bytes)
     }
 
     /// Gives `icon` in `style` back to the pack or to Sue.

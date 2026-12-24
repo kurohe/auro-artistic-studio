@@ -1,5 +1,5 @@
 //! The Layer palette driven through real frames on a picture as people
-//! have them: sixty layers, folders, masks and clipped layers. Picking
+//! have them: sixty layers, folders and clipped layers. Picking
 //! several with Ctrl and Shift and dragging them (into, out of and
 //! between folders, to the very top and bottom), the mark of where a
 //! dragged layer lands, renaming while scrolled, eyes swept in one drag,
@@ -501,7 +501,7 @@ fn undo_and_redo(driver: &mut PaintDriver, before: &[String]) {
 
 /// Sue Paint with a picture as people have them: `L01` (bottom) to
 /// `L60` over the paper; `Folder A` holds L11 to L20, `Folder B` L31 to
-/// L40 with `Folder C` (L35 to L37) inside it; L05 and L33 have masks;
+/// L40 with `Folder C` (L35 to L37) inside it;
 /// L06 and L07 are clipped to L05 and L34 to L33. Every fifth layer has
 /// paint.
 fn studio(tag: &str) -> PaintDriver {
@@ -544,13 +544,6 @@ fn studio(tag: &str) -> PaintDriver {
                 edit.apply(&mut world.arena).unwrap();
             }
         }
-    }
-    for number in [5, 33] {
-        let (mut edit, _) = doc::new_mask(&world.arena, of(number), |x, _| {
-            if x % 40 < 20 { 1.0 } else { 0.3 }
-        })
-        .unwrap();
-        edit.apply(&mut world.arena).unwrap();
     }
     for number in [6, 7, 34] {
         sue_core::txn::SetProperty::new(of(number), picture::CLIP, true)

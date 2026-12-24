@@ -670,6 +670,12 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// The camera's right and up directions in the world.
+    #[must_use]
+    pub fn axes(&self) -> [[f32; 3]; 2] {
+        [self.right, self.up]
+    }
+
     /// The camera `view` makes on a `size` canvas for a model whose
     /// middle and largest extent are `frame`.
     #[must_use]
@@ -1273,18 +1279,15 @@ pub fn set_placement(
     Some(edit.then(ReplaceComponent::new(layer, drawn, label)))
 }
 
-/// How a new 3D layer looks at a figure of `kind`: a little from the
-/// side and above, the light carried on the camera so the figure is lit
-/// from wherever it is seen, and a hand from its back, where its
-/// knuckles, tendons and veins are.
+/// How a new 3D layer looks at a figure: a little from the side and
+/// above, the light carried on the camera.
 #[must_use]
-pub fn figure_view(kind: crate::figure::Kind) -> View3D {
-    let hand = kind == crate::figure::Kind::Hand;
+pub fn figure_view() -> View3D {
     View3D {
-        yaw: if hand { 200.0 } else { 18.0 },
-        pitch: if hand { 12.0 } else { 6.0 },
-        distance: if hand { 3.4 } else { 4.4 },
-        // Shaded, as a clay figure; the outline is there to turn on.
+        yaw: 18.0,
+        pitch: 6.0,
+        distance: 4.4,
+        // Shaded; the outline is there to turn on.
         style: 0,
         follow_light: true,
         ..View3D::default()
@@ -1332,7 +1335,7 @@ pub fn new_layer_viewed(
     let view = if let Some(view) = view {
         view
     } else if figure {
-        figure_view(crate::figure::Body::of(&model).kind)
+        figure_view()
     } else {
         View3D::default()
     };

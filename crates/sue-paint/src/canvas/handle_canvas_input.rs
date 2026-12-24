@@ -235,7 +235,9 @@ impl SuePaint {
                             self.press_mouse_button(Input::Middle, pos, viewport, size, cx);
                         }
                         PointerButton::Secondary => {
-                            self.press_mouse_button(Input::Right, pos, viewport, size, cx);
+                            if !self.roll_press(pos, viewport, size, cx) {
+                                self.press_mouse_button(Input::Right, pos, viewport, size, cx);
+                            }
                         }
                         _ => {}
                     }

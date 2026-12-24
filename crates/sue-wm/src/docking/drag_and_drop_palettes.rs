@@ -360,6 +360,10 @@ impl<P: DockPanel> DockLayout<P> {
     pub fn splitters(&mut self, ui: &mut Ui, laid: &Laid<P>, theme: &Theme, salt: &str) {
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let lit = Stroke::new(2.0, theme.border_active);
+        if let Some(row) = laid.bottom {
+            let pass = ui.ctx().cumulative_pass_nr();
+            ui.data_mut(|data| data.insert_temp(super::bottom_row_id(), (pass, row)));
+        }
         for (side, column, rect) in &laid.edges {
             let response = ui.interact(
                 *rect,

@@ -14,8 +14,6 @@
 //!
 //! The modules:
 //!
-//! - [`camera`]: the cameras of this computer and pictures from one,
-//!   through the Media Foundation Source Reader, for the Hand Scanner.
 //! - [`decode`]: movies and sound read through the Media Foundation
 //!   Source Reader, on the graphics card where it can, with exact frame
 //!   seeking, for Sue VE.
@@ -26,8 +24,6 @@
 //!
 //! On every other system this library is empty.
 
-#[cfg(target_os = "windows")]
-pub mod camera;
 #[cfg(target_os = "windows")]
 pub mod decode;
 #[cfg(target_os = "windows")]

@@ -1,6 +1,6 @@
 //! The Operation tool on 3D layers: a drag turns the camera (Shift moves
-//! it, Ctrl comes nearer or goes further), and on a drawing figure a body
-//! part bends at its joint (Shift twists it).
+//! it, Ctrl comes nearer or goes further), and on a drawing figure the
+//! picked joint's sphere is dragged to pose it (right-drag rolls it).
 
 use egui::Pos2;
 use sue_wm::AppletContext;
@@ -8,6 +8,15 @@ use sue_wm::AppletContext;
 use super::Press;
 use crate::doc;
 use crate::studio::{Gesture, SuePaint};
+use crate::figure::SPHERE_RADIUS;
+use crate::tools::Tool;
+
+/// Degrees the sphere rolls for each point the pointer moves.
+const ROLL_SPEED: f32 = 0.6;
+/// What a `Gesture::Pose` does (its `how`).
+const MOVE: u8 = 0;
+const ROLL: u8 = 1;
+const MOVE_ROOT: u8 = 2;
 
 /// How a drawing figure is seen on its 3D layer.
 pub(crate) struct FigureSight {
@@ -38,71 +47,13 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return;
         };
-        // A drawing figure: a ring of the picked joint's rotation
-        // manipulator turns it about one axis; a body part under the
-        // pointer goes where it is dragged (a hand or foot with its arm
-        // or leg following; Shift twists the part instead).
-        let _ = size;
+        // A drawing figure: the picked joint's sphere, or a body part, goes
+        // where it is dragged (a limb following it).
         if let Some(sight) = self.figure_sight(&cx.world.arena, layer) {
             let local = [p.x - sight.offset[0], p.y - sight.offset[1]];
-            let zoom = self.doc().map_or(1.0, |doc| doc.view.zoom).max(0.01);
-            let reach = 7.0 / zoom;
-            let ring = self.figure_joint.and_then(|joint| {
-                let rings = crate::figure::rings(&sight.pose, &sight.body, joint)?;
-                let center = sight
-                    .lens
-                    .project(crate::figure::solve(&sight.pose, &sight.body).get(joint)?.0)?;
-                let mut best: Option<(usize, f32, f32)> = None;
-                for (axis, ring) in rings.iter().enumerate() {
-                    let flat: Vec<[f32; 2]> =
-                        ring.iter().filter_map(|p| sight.lens.project(*p)).collect();
-                    let near = flat
-                        .windows(2)
-                        .map(|pair| {
-                            crate::canvas::overlays::segment_distance(local, pair[0], pair[1])
-                        })
-                        .fold(f32::INFINITY, f32::min);
-                    // Which way round the ring runs on the layer.
-                    let round: f32 = flat
-                        .windows(2)
-                        .map(|pair| {
-                            (pair[0][0] - center[0]) * (pair[1][1] - center[1])
-                                - (pair[0][1] - center[1]) * (pair[1][0] - center[0])
-                        })
-                        .sum();
-                    if near <= reach && best.is_none_or(|(_, least, _)| near < least) {
-                        best = Some((axis, near, round.signum()));
-                    }
-                }
-                best.map(|(axis, _, way)| (joint, axis, center, way))
-            });
-            // An arrow of the translate manipulator at the root: it
-            // moves the whole body along one of the world's axes.
-            let arrow = if ring.is_some() {
-                None
-            } else {
-                self.figure_joint.and_then(|joint| {
-                    let arrows = crate::figure::arrows(&sight.pose, &sight.body, joint)?;
-                    let mut best: Option<(usize, f32, [f32; 3])> = None;
-                    for (axis, [from, to]) in arrows.iter().enumerate() {
-                        let (Some(a), Some(b)) =
-                            (sight.lens.project(*from), sight.lens.project(*to))
-                        else {
-                            continue;
-                        };
-                        let near = crate::canvas::overlays::segment_distance(local, a, b);
-                        if near <= reach && best.is_none_or(|(_, least, _)| near < least) {
-                            best = Some((axis, near, *from));
-                        }
-                    }
-                    best.map(|(axis, _, from)| (joint, axis, from))
-                })
-            };
-            let part = if ring.is_some() || arrow.is_some() {
-                None
-            } else {
-                self.figure_part_at(&cx.world.arena, layer, p, size)
-            };
+            let part = self
+                .sphere_at(&sight, local)
+                .or_else(|| self.figure_part_at(&cx.world.arena, layer, p, size));
             let before = doc::raster(&cx.world.arena, layer)
                 .and_then(|raster| raster.bytes())
                 .map(<[u8]>::to_vec);
@@ -123,50 +74,14 @@ impl SuePaint {
                             .map(|value| value as f32)
                     })
                 });
-            if let (Some((joint, axis, center, way)), Some(before)) = (ring, before.clone()) {
-                self.gesture = Some(Gesture::Pose {
-                    layer,
-                    joint,
-                    start: pos,
-                    base: sight.pose,
-                    before,
-                    how: 3 + axis as u8,
-                    stood,
-                    grip: local,
-                    like: [center[0], center[1], way],
-                });
-                return;
-            }
-            if let (Some((joint, axis, from)), Some(before)) = (arrow, before.clone()) {
-                self.gesture = Some(Gesture::Pose {
-                    layer,
-                    joint,
-                    start: pos,
-                    base: sight.pose,
-                    before,
-                    how: 6 + axis as u8,
-                    stood,
-                    grip: local,
-                    like: from,
-                });
-                return;
-            }
-            if let (Some(joint), Some(before)) = (part, before) {
-                let joints = sight.body.joints();
-                let placed = crate::figure::bones(&sight.pose, &sight.body);
-                // What the drag carries: the end of the limb (the node
-                // the limb is pulled by is set there), else the far end
-                // of the part.
-                let limb = crate::figure::limb_of(&sight.body, joint);
-                let root = joints
+            if let (Some(joint), Some(before)) = (part, before)
+                && let Some(like) = crate::figure::handle_at(&sight.pose, &sight.body, joint)
+            {
+                let root = sight
+                    .body
+                    .joints()
                     .get(joint)
                     .is_some_and(|joint| joint.parent.is_none());
-                let like = match limb {
-                    Some(limb) => placed[*limb.last().unwrap_or(&joint)].0,
-                    // The root is carried by its own place.
-                    None if root => placed[joint].0,
-                    None => placed[joint].1,
-                };
                 self.figure_joint = Some(joint);
                 self.gesture = Some(Gesture::Pose {
                     layer,
@@ -174,17 +89,8 @@ impl SuePaint {
                     start: pos,
                     base: sight.pose,
                     before,
-                    // The root carries the whole figure where it is
-                    // dragged (Ctrl bends and swings it instead).
-                    how: if modifiers.shift {
-                        1
-                    } else if root && modifiers.command {
-                        0
-                    } else if root {
-                        9
-                    } else {
-                        2
-                    },
+                    // The root carries the whole figure.
+                    how: if root { MOVE_ROOT } else { MOVE },
                     stood,
                     grip: local,
                     like,
@@ -220,10 +126,70 @@ impl SuePaint {
         });
     }
 
+    /// The picked joint, when `local` (on the layer) is on its sphere.
+    fn sphere_at(&self, sight: &FigureSight, local: [f32; 2]) -> Option<usize> {
+        let joint = self.figure_joint?;
+        let at = crate::figure::handle_at(&sight.pose, &sight.body, joint)?;
+        let center = sight.lens.project(at)?;
+        let zoom = self.doc().map_or(1.0, |doc| doc.view.zoom).max(0.01);
+        ((local[0] - center[0]).hypot(local[1] - center[1]) <= SPHERE_RADIUS / zoom)
+            .then_some(joint)
+    }
+
+    /// The right button pressed: on the picked joint's sphere it starts
+    /// rolling the sphere. `false` leaves the press to other tools.
+    pub(crate) fn roll_press(
+        &mut self,
+        pos: Pos2,
+        viewport: egui::Rect,
+        size: [u32; 2],
+        cx: &mut AppletContext<'_>,
+    ) -> bool {
+        if self.toolbox.tool() != Tool::Operation {
+            return false;
+        }
+        let Some(layer) = self.layer() else {
+            return false;
+        };
+        let Some(sight) = self.figure_sight(&cx.world.arena, layer) else {
+            return false;
+        };
+        let Some(p) = self
+            .doc()
+            .map(|doc| doc.view.to_picture(viewport, size, pos))
+        else {
+            return false;
+        };
+        let local = [p.x - sight.offset[0], p.y - sight.offset[1]];
+        let Some(joint) = self.sphere_at(&sight, local) else {
+            return false;
+        };
+        let (Some(before), Some(like)) = (
+            doc::raster(&cx.world.arena, layer)
+                .and_then(|raster| raster.bytes())
+                .map(<[u8]>::to_vec),
+            crate::figure::handle_at(&sight.pose, &sight.body, joint),
+        ) else {
+            return false;
+        };
+        let place = sight.body.place.position;
+        self.gesture = Some(Gesture::Pose {
+            layer,
+            joint,
+            start: pos,
+            base: sight.pose,
+            before,
+            how: ROLL,
+            stood: place.map(Some),
+            grip: local,
+            like,
+        });
+        true
+    }
+
     /// A drawing figure posed by a drag to `pos`: its picked part taken
-    /// where the pointer goes (a hand or foot with its limb following,
-    /// pinned hands and feet staying put), twisted, or turned about one
-    /// axis by a ring of the rotation manipulator.
+    /// where the pointer goes (its limb following, pinned hands and feet
+    /// staying put), or rolled like a ball.
     pub(super) fn pose_drag(
         &mut self,
         pos: Pos2,
@@ -273,17 +239,19 @@ impl SuePaint {
             .map(|doc| doc.view.to_picture(viewport, size, pos));
         let local = here.map(|p| [p.x - sight.offset[0], p.y - sight.offset[1]]);
         // A press that has not moved yet moves nothing.
-        if matches!(how, 6..=9) && local.is_some_and(|local| local == grip) {
+        if how == MOVE_ROOT && local.is_some_and(|local| local == grip) {
             return;
         }
         match (how, local) {
-            (1, _) => {
-                pose.0[joint][1] = base.0[joint][1] + dx * 0.6;
-                if keep {
-                    pose = crate::figure::limited(&pose, &body);
-                }
+            (ROLL, _) => {
+                // Against the pointer: right and down spin the near side
+                // left and up.
+                let [right, up] = sight.lens.axes();
+                let axis = [0, 1, 2].map(|k| up[k] * dx + right[k] * dy);
+                let by = -dx.hypot(dy) * ROLL_SPEED;
+                pose = crate::figure::rolled(&base, &body, joint, axis, by, keep);
             }
-            (2, Some(local)) => {
+            (MOVE, Some(local)) => {
                 // Where the carried point is taken: as far across the
                 // layer as the pointer went, as far from the camera as
                 // it was.
@@ -310,10 +278,8 @@ impl SuePaint {
                     None => crate::figure::aimed_at(&base, &body, joint, target, keep),
                 };
             }
-            (6..=9, Some(local)) => {
-                // The whole body: along an arrow's axis as far as the
-                // pointer went along the arrow, or where the pointer
-                // takes the hips, as far from the camera as they were.
+            (MOVE_ROOT, Some(local)) => {
+                // The whole body, as far from the camera as it was.
                 let lens = crate::three::Camera::new(
                     &cx.world
                         .arena
@@ -327,64 +293,23 @@ impl SuePaint {
                 let Some(from) = lens.project(like) else {
                     return;
                 };
-                let by = [local[0] - grip[0], local[1] - grip[1]];
-                let shift = if how == 9 {
-                    let to = lens.unproject([from[0] + by[0], from[1] + by[1]], like);
-                    [0, 1, 2].map(|axis| to[axis] - like[axis])
-                } else {
-                    let axis = usize::from(how - 6);
-                    let mut ahead = like;
-                    ahead[axis] += 1.0;
-                    let Some(to) = lens.project(ahead) else {
-                        return;
-                    };
-                    let along = [to[0] - from[0], to[1] - from[1]];
-                    let long = along[0] * along[0] + along[1] * along[1];
-                    let mut shift = [0.0; 3];
-                    if long > 1e-6 {
-                        shift[axis] = (by[0] * along[0] + by[1] * along[1]) / long;
-                    }
-                    shift
-                };
+                let to = lens.unproject(
+                    [from[0] + local[0] - grip[0], from[1] + local[1] - grip[1]],
+                    like,
+                );
+                let shift = [0, 1, 2].map(|axis| to[axis] - like[axis]);
                 let (moved, position) = crate::figure::moved(&base, &body, shift, &pinned, keep);
                 pose = moved;
                 stands = Some(position);
             }
-            (3..=5, Some(local)) => {
-                let angle = |p: [f32; 2]| (p[1] - like[1]).atan2(p[0] - like[0]).to_degrees();
-                let mut by = angle(local) - angle(grip);
-                if by > 180.0 {
-                    by -= 360.0;
-                } else if by < -180.0 {
-                    by += 360.0;
-                }
-                pose.0[joint] =
-                    crate::figure::turned(base.0[joint], usize::from(how - 3), by * like[2]);
-                if keep {
-                    pose = crate::figure::limited(&pose, &body);
-                }
-            }
-            _ => {
-                // The whole figure (its root): bent and swung.
-                let behind = cx
-                    .world
-                    .arena
-                    .get_by_id(layer)
-                    .ok()
-                    .map(crate::three::View3D::of)
-                    .is_some_and(|view| view.yaw.to_radians().cos() < 0.0);
-                let side = if behind { -1.0 } else { 1.0 };
-                let turn = &mut pose.0[joint];
-                turn[0] = (base.0[joint][0] + dy * 0.5).clamp(-180.0, 180.0);
-                turn[2] = (base.0[joint][2] + dx * 0.5 * side).clamp(-180.0, 180.0);
-            }
+            _ => return,
         }
         // Pinned hands and feet stay where they were (but not the one
         // being dragged).
         let dragged = crate::figure::limb_of(&body, joint).and_then(|limb| limb.last().copied());
         let pins: Vec<usize> = pinned
             .into_iter()
-            .filter(|pin| Some(*pin) != dragged || how != 2)
+            .filter(|pin| Some(*pin) != dragged)
             .collect();
         // (Moving the whole body has held them already.)
         if !pins.is_empty() && stands.is_none() {

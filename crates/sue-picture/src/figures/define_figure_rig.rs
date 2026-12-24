@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use super::skin::{self, Twist};
-use super::{Body, IDENTITY, Joint, Kind, Mat3, Pose, Side, add, apply, euler, mul, transpose};
+use super::{Body, IDENTITY, Joint, Mat3, Pose, add, apply, euler, mul, transpose};
 use crate::three::{Relief, Surface};
 
 /// A helper: skin between two joints that turns part of the way from
@@ -43,8 +43,6 @@ pub struct Shaped {
     pub bind: Vec<(Mat3, [f32; 3])>,
     /// The joints, parents first.
     pub order: Vec<usize>,
-    /// Guide lines: each end a place along an edge between two points.
-    pub guides: Vec<[(u32, u32, f32); 2]>,
     /// Where each point is on the hands' relief (see [`Surface::detail`]).
     pub detail: Vec<[f32; 4]>,
     /// The relief's axes as modeled, and the joint that carries them.
@@ -98,7 +96,6 @@ fn shaped_nothing() -> Shaped {
         tris: Vec::new(),
         joints: Vec::new(),
         bind: Vec::new(),
-        guides: Vec::new(),
         detail: Vec::new(),
         axes: Vec::new(),
         relief: None,
@@ -117,10 +114,7 @@ fn shaped_nothing() -> Shaped {
 
 /// `body` shaped: the imported model it carries, or nothing.
 pub(crate) fn shaped(body: &Body) -> Arc<Shaped> {
-    if body.kind == Kind::Imported {
-        return crate::model3d::rig(body.rig).unwrap_or_else(|| Arc::new(shaped_nothing()));
-    }
-    Arc::new(shaped_nothing())
+    crate::model3d::rig(body.rig).unwrap_or_else(|| Arc::new(shaped_nothing()))
 }
 
 /// Where every joint is and how it is turned for `pose`, in the figure's
@@ -149,12 +143,6 @@ pub(crate) fn posed(pose: &Pose, shaped: &Shaped, body: &Body) -> Vec<([f32; 3],
     solved(pose, shaped, body.place.scale)
 }
 
-/// Whether `body` is drawn mirrored (a right hand is the left hand's
-/// mirror image).
-pub(crate) fn is_mirrored(body: &Body) -> bool {
-    body.kind == Kind::Hand && body.side == Side::Right
-}
-
 /// `body` bent to `pose` and placed, as a surface to draw.
 pub(crate) fn surface(pose: &Pose, body: &Body) -> Surface {
     let shaped = shaped(body);
@@ -170,11 +158,7 @@ pub(crate) fn surface(pose: &Pose, body: &Body) -> Surface {
         })
         .collect();
     let stand = body.place.matrix();
-    let flip = is_mirrored(body);
-    let finish = |mut p: [f32; 3], place: bool| {
-        if flip {
-            p[0] = -p[0];
-        }
+    let finish = |p: [f32; 3], place: bool| {
         let turned = apply(&stand, p);
         if place {
             add(body.place.position, turned)
@@ -186,27 +170,8 @@ pub(crate) fn surface(pose: &Pose, body: &Body) -> Surface {
         .into_iter()
         .map(|p| finish(p, true))
         .collect();
-    let mut indices = shaped.tris.clone();
-    if flip {
-        for t in indices.as_chunks_mut::<3>().0 {
-            t.swap(1, 2);
-        }
-    }
+    let indices = shaped.tris.clone();
     let normals = crate::three::smooth_normals(&positions, &indices);
-    let guides = if body.guides {
-        shaped
-            .guides
-            .iter()
-            .map(|ends| {
-                ends.map(|(a, b, along)| {
-                    let (a, b) = (positions[a as usize], positions[b as usize]);
-                    add(a, scale(sub(b, a), along))
-                })
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     let axes = shaped
         .axes
         .iter()
@@ -216,7 +181,7 @@ pub(crate) fn surface(pose: &Pose, body: &Body) -> Surface {
         positions,
         normals,
         indices,
-        guides,
+        guides: Vec::new(),
         detail: shaped.detail.clone(),
         axes,
         relief: shaped.relief.clone(),

@@ -183,27 +183,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sub_tool_of_another_tool_in_an_entry_is_picked_with_its_entry() {
-        // Fill's entry holds the Figure tool's Lasso fill.
-        let mut toolbox = Toolbox::default();
-        let lasso = toolbox
-            .slots()
-            .iter()
-            .flat_map(|slot| slot.subs())
-            .find(|sub| sub.tool == Tool::Figure && sub.name == "Lasso fill")
-            .cloned();
-        let Some(lasso) = lasso else {
-            return;
-        };
-        let (slot, index) = find(&toolbox, lasso.tool, &lasso.name).unwrap();
-        toolbox.pick(Tool::Pen);
-        pick(&mut toolbox, slot, index);
-        assert_eq!(toolbox.current_slot(), slot);
-        assert_eq!(toolbox.current().name, "Lasso fill");
-        assert_eq!(toolbox.current_entry().kind, Tool::Fill);
-    }
-
-    #[test]
     fn a_key_given_in_the_sparse_setting_is_taken_once() {
         let mut rice = sue_rice::RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
         sue_wm::register_rice(&mut rice).unwrap();

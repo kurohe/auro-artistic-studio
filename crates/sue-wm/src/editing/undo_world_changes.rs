@@ -3,7 +3,7 @@
 //! inverse delta (backbone rule 2).
 
 use sue_core::codec::CodecError;
-use sue_core::{Arena, AssetHandle, ComponentRegistry, ReversibleTransaction, SueFile, TxnError};
+use sue_core::{Arena, ComponentRegistry, ReversibleTransaction, SueFile, TxnError};
 use sue_rice::RiceSchema;
 
 /// Everything the global undo tree can change.
@@ -18,36 +18,16 @@ pub struct World {
 }
 
 impl World {
-    /// Replaces the document with the one in `file`; the rice is untouched.
-    /// Old handles go stale (never reused for the new entities), so the
-    /// caller must start a new undo history.
+    /// Replaces the arena with the one saved in `file`. The rice stays.
     ///
     /// # Errors
-    /// If the file is malformed; the world is unchanged then.
+    /// The arena cannot be read; nothing changes then.
     pub fn load_file(
         &mut self,
         file: &SueFile,
         registry: &ComponentRegistry,
     ) -> Result<(), CodecError> {
-        let mut loaded = file.arena(registry)?;
-        let current: Vec<AssetHandle> = self.arena.iter().map(|(handle, _)| handle).collect();
-        for handle in current {
-            let _ = self.arena.despawn(handle);
-        }
-        let kinds: Vec<String> = loaded.relations().tree_kinds().map(str::to_owned).collect();
-        for kind in kinds {
-            self.arena.add_tree_kind(kind);
-        }
-        let relations: Vec<_> = loaded.relations().iter().collect();
-        let handles: Vec<AssetHandle> = loaded.iter().map(|(handle, _)| handle).collect();
-        for handle in handles {
-            if let Ok(entity) = loaded.despawn(handle) {
-                self.arena.insert(entity);
-            }
-        }
-        for relation in relations {
-            let _ = self.arena.relate(relation);
-        }
+        self.arena = file.arena(registry)?;
         Ok(())
     }
 }

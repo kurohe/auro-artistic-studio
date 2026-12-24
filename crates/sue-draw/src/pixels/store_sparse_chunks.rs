@@ -25,38 +25,12 @@ struct Chunk {
 }
 
 impl Chunk {
+    #[allow(dead_code, reason = "nothing paints on a Plane yet")]
     fn new() -> Self {
         Self {
             levels: std::array::from_fn(|level| vec![CLEAR; (CHUNK >> level) * (CHUNK >> level)]),
         }
     }
-
-    /// Makes the smaller copy pixels over the full-size pixel `[x, y]` again.
-    fn shrink_at(&mut self, mut x: usize, mut y: usize) {
-        for level in 1..LEVELS {
-            let above = CHUNK >> (level - 1);
-            x /= 2;
-            y /= 2;
-            let from = &self.levels[level - 1];
-            let four = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                .map(|(dx, dy)| from[(y * 2 + dy) * above + x * 2 + dx]);
-            self.levels[level][y * (above / 2) + x] = average(four);
-        }
-    }
-}
-
-/// The mean of four pixels, colors weighed by their alpha so clear pixels
-/// lend no color.
-fn average(four: [Rgba; 4]) -> Rgba {
-    let alpha: u32 = four.iter().map(|p| u32::from(p[3])).sum();
-    if alpha == 0 {
-        return CLEAR;
-    }
-    let channel = |c: usize| {
-        let sum: u32 = four.iter().map(|p| u32::from(p[c]) * u32::from(p[3])).sum();
-        ((sum + alpha / 2) / alpha) as u8
-    };
-    [channel(0), channel(1), channel(2), ((alpha + 2) / 4) as u8]
 }
 
 /// The chunk holding the plane's pixel `[x, y]`, and the pixel's place in it.
@@ -93,18 +67,6 @@ impl Plane {
         self.chunks
             .get(&chunk)
             .map_or(CLEAR, |chunk| chunk.levels[0][y * CHUNK + x])
-    }
-
-    /// Writes the pixel at `at`. Writing clear where there is no chunk
-    /// makes none.
-    pub fn set_pixel(&mut self, at: [i64; 2], color: Rgba) {
-        let (key, x, y) = locate(at);
-        if color[3] == 0 && !self.chunks.contains_key(&key) {
-            return;
-        }
-        let chunk = self.chunks.entry(key).or_insert_with(Chunk::new);
-        chunk.levels[0][y * CHUNK + x] = color;
-        chunk.shrink_at(x, y);
     }
 
     /// Chunk `at`'s pixels at `level`, `CHUNK >> level` a side; `None` when

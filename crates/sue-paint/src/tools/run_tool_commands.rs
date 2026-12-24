@@ -187,11 +187,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     })
     .icon("tool-gradient")
     .with(Flags::PALETTE),
-    c("tool.pick.figure", "figure-tool", |paint, _, _| {
-        paint.toolbox.pick(Tool::Figure);
-    })
-    .icon("tool-figure")
-    .with(Flags::PALETTE),
     c("tool.pick.frame", "frame-border-tool", |paint, _, _| {
         paint.toolbox.pick(Tool::Frame);
     })
@@ -386,7 +381,7 @@ mod tests {
             ("tool.eraser", &[Tool::Eraser]),
             ("tool.blend", &[Tool::Blend]),
             ("tool.fill", &[Tool::Fill, Tool::Gradient]),
-            ("tool.figure", &[Tool::Figure, Tool::Frame, Tool::Ruler]),
+            ("tool.figure", &[Tool::Frame, Tool::Ruler]),
             ("tool.text", &[Tool::Text, Tool::Balloon]),
             ("tool.correct_line", &[Tool::CorrectLine]),
         ];
@@ -496,7 +491,6 @@ mod tests {
                 ("tool.pick.decoration", Tool::Decoration),
                 ("tool.pick.fill", Tool::Fill),
                 ("tool.pick.gradient", Tool::Gradient),
-                ("tool.pick.figure", Tool::Figure),
                 ("tool.pick.frame", Tool::Frame),
                 ("tool.pick.ruler", Tool::Ruler),
                 ("tool.pick.text", Tool::Text),

@@ -192,57 +192,6 @@ fn sue_paint_fill_drag_fills_every_area_it_crosses_in_one_undo_step() {
 }
 
 #[test]
-fn sue_paint_fill_edit_fill_and_gradient_write_to_the_mask_being_edited() {
-    // CT-2: while the mask is edited, fills go to the mask: the
-    // transparent color hides, any other color shows.
-    let mut canvas = Canvas::new("paint-fill-mask");
-    let middle = canvas.middle();
-    canvas.ring(middle, 50.0);
-    let layer = *canvas.layers().last().unwrap();
-    let pixels = canvas.bytes(layer);
-    canvas.command("layer.mask.outside");
-    let mask = sue_paint::doc::mask_of(canvas.arena(), layer).expect("a mask");
-    let area = canvas.area();
-    assert_eq!(canvas.painted(mask), area, "the new mask shows everything");
-
-    // The bucket with the transparent color: the whole mask (one area)
-    // hides, the layer's pixels stay as they were.
-    canvas.command("color.transparent");
-    canvas.sub("tool.fill", 1);
-    let depth = canvas.depth();
-    canvas.click(middle + vec2(200.0, 0.0));
-    assert_eq!(canvas.painted(mask), 0, "the bucket hid the layer");
-    assert_eq!(canvas.bytes(layer), pixels, "the layer is untouched");
-    assert_eq!(canvas.depth(), depth + 1);
-    canvas.undo();
-    assert_eq!(canvas.painted(mask), area, "undo shows it again");
-    canvas.command("color.transparent");
-
-    // Edit > Fill with the drawing color shows what was hidden.
-    canvas.command("color.transparent");
-    canvas.click(middle + vec2(200.0, 0.0));
-    assert_eq!(canvas.painted(mask), 0);
-    canvas.command("color.transparent");
-    let depth = canvas.depth();
-    canvas.command("edit.fill");
-    assert_eq!(canvas.depth(), depth + 1);
-    assert_eq!(canvas.painted(mask), area, "Edit, Fill showed it all");
-    assert_eq!(canvas.bytes(layer), pixels);
-
-    // A gradient with the transparent color fades the layer out on the
-    // mask: full cover at one end, none past the other.
-    canvas.command("color.transparent");
-    canvas.sub("tool.pick.gradient", 0);
-    let depth = canvas.depth();
-    canvas.trace(&[middle - vec2(100.0, 0.0), middle, middle + vec2(100.0, 0.0)]);
-    assert_eq!(canvas.depth(), depth + 1, "a gradient is one step");
-    let alphas = canvas.cover(mask);
-    assert!(alphas.contains(&0), "the gradient's start hides");
-    assert!(alphas.contains(&255), "past its end the layer shows");
-    assert_eq!(canvas.bytes(layer), pixels, "the layer is untouched");
-}
-
-#[test]
 fn sue_paint_fill_and_auto_select_see_only_the_cels_of_the_frame_shown() {
     // A25-3, AB-5: an animation's other cels stay out of a fill that
     // refers to every layer, and an animation folder set as the

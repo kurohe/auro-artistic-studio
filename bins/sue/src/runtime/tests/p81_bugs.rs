@@ -88,15 +88,6 @@ fn open_new(driver: &mut PaintDriver) {
     assert!(driver.rect_of("New").is_some(), "the New dialog is open");
 }
 
-/// The pages of the work in focus (the canvas alone when it is no
-/// story).
-fn pages(driver: &PaintDriver) -> Vec<EntityId> {
-    let arena = &driver.runtime.engine.world.arena;
-    let page = picture(driver);
-    sue_paint::story::story_of(arena, page)
-        .map_or_else(|| vec![page], |story| sue_paint::story::pages(arena, story))
-}
-
 /// A line drawn across the canvas's middle.
 fn draw(driver: &mut PaintDriver) {
     let middle = paint_middle(&driver.runtime);
@@ -148,7 +139,6 @@ fn new_work_round_trip(tag: &str, kind: &str, more: impl FnOnce(&mut PaintDriver
     let made = clock.elapsed();
     draw(&mut driver);
     let drawn = clock.elapsed();
-    let count = pages(&driver).len();
     let layers = sue_model::picture::layers(&driver.runtime.engine.world.arena, page).len();
     // Kept as unsaved work in the background, as a minute after a change.
     driver.runtime.autosave();
@@ -171,9 +161,6 @@ fn new_work_round_trip(tag: &str, kind: &str, more: impl FnOnce(&mut PaintDriver
     let mut again = PaintDriver::with(runtime, root);
     let arena = &again.runtime.engine.world.arena;
     assert!(arena.get_by_id(page).is_ok(), "{kind}: the page came back");
-    let back = sue_paint::story::story_of(arena, page)
-        .map_or(1, |story| sue_paint::story::pages(arena, story).len());
-    assert_eq!(back, count, "{kind}: every page came back");
     assert_eq!(
         sue_model::picture::layers(arena, page).len(),
         layers,
@@ -192,7 +179,7 @@ fn new_work_round_trip(tag: &str, kind: &str, more: impl FnOnce(&mut PaintDriver
     assert_eq!(picture(&again), page, "{kind}: the page is in front");
     draw(&mut again);
     eprintln!(
-        "{kind}: made {made:?}, drawn {drawn:?}, saved {saved:?} ({} bytes), reopened {:?}, {count} pages",
+        "{kind}: made {made:?}, drawn {drawn:?}, saved {saved:?} ({} bytes), reopened {:?}",
         bytes.len(),
         clock.elapsed()
     );

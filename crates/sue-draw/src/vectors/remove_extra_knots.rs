@@ -45,8 +45,7 @@ impl FittedLine {
             let ab = pb - pa;
             let l2 = ab.len2();
             let mut worst = (1.0_f32, None);
-            for i in a + 1..b {
-                let k = &self.knots[i];
+            for (i, k) in self.knots.iter().enumerate().take(b).skip(a + 1) {
                 let t = if l2 > 1e-12 { ((k.pos - pa).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
                 let off = (k.pos - (pa + ab * t)).len();
                 let (pos_tol, rad_tol) = tol(k.radius);

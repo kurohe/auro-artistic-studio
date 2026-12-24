@@ -7,7 +7,7 @@
 //! - `keys`: the modifier keys, before any tool sees a press
 //! - `view`: Hand and Zoom, and the scroll and turn drags
 //! - `eyedropper`: the Eyedropper
-//! - `brush`: the strokes of the Pictor, the Eraser and Lasso fill
+//! - `brush`: the strokes of the Pictor and the Eraser
 //! - `blend`: the Blend tool and Copy stamp
 //! - `fill`: Fill and Close and fill (Gradient is a stub)
 //! - `figure`: Figure (lines, shapes, polylines, curves, lasso fill and

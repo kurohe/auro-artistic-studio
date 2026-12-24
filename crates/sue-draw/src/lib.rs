@@ -24,11 +24,11 @@ pub use run_lines_without_end::EndlessLine;
 
 #[path = "vectors/fit_and_fill_outlines.rs"]
 mod fit_and_fill_outlines;
-pub use fit_and_fill_outlines::{fill_outlines, fit_trace};
+pub use fit_and_fill_outlines::{fill_outlines, fit_trace, fit_trace_line};
 
 #[path = "vectors/trace_areas_as_vectors.rs"]
 mod trace_areas_as_vectors;
-pub use trace_areas_as_vectors::vector_area;
+pub use trace_areas_as_vectors::{vector_area, vector_outlines};
 
 #[path = "vectors/remove_extra_knots.rs"]
 mod remove_extra_knots;
@@ -50,7 +50,7 @@ pub use choose_blend_mode::BlendChoice;
 #[path = "brush/list_brush_options.rs"]
 mod list_brush_options;
 pub use list_brush_options::{
-    AUTO_SELECT, BLEND, BrushOption, CLOSE_FILL, ERASER, FILL, LASSO, PICTOR, Section, SectionKind,
+    AUTO_SELECT, BLEND, BrushOption, CLOSE_FILL, ERASER, FILL, PICTOR, Section, SectionKind,
 };
 #[path = "brush/scale_settings_by_brush_size.rs"]
 mod scale_settings_by_brush_size;

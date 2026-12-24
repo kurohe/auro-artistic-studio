@@ -309,7 +309,8 @@ fn source(icon: Icon, style: IconStyle) -> &'static str {
 
 /// The drawing of `icon`, read once and kept.
 pub(super) fn drawing(icon: Icon, style: IconStyle) -> Arc<Drawing> {
-    static READ: Mutex<Option<HashMap<(Icon, IconStyle), Arc<Drawing>>>> = Mutex::new(None);
+    type Drawings = HashMap<(Icon, IconStyle), Arc<Drawing>>;
+    static READ: Mutex<Option<Drawings>> = Mutex::new(None);
     let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(
         read.get_or_insert_with(HashMap::new)

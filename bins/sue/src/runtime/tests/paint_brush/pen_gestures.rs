@@ -180,14 +180,6 @@ impl Paint {
         sue_paint::doc::layers(arena, picture).last().unwrap().id
     }
 
-    /// The top layer's mask: its pixel format and bytes.
-    fn mask(&self) -> Option<(sue_core::PixelFormat, Vec<u8>)> {
-        let arena = &self.runtime.engine.world.arena;
-        let mask = sue_paint::doc::mask_of(arena, self.top())?;
-        let raster = sue_paint::doc::raster(arena, mask)?;
-        Some((raster.format(), raster.bytes()?.to_vec()))
-    }
-
     /// A slow stroke from `from` to `to`, 6 points a frame, lifted where
     /// it last moved: no flick.
     fn slow(&mut self, from: Pos2, to: Pos2, modifiers: egui::Modifiers) {
@@ -210,88 +202,6 @@ impl Paint {
             .map(|(text, _)| text.to_owned())
             .unwrap_or_default()
     }
-}
-
-/// The Eraser on a layer's mask hides the layer where it goes, in the
-/// mask's own gray pixels, and leaves the layer's pixels alone; the Pen
-/// shows it again; each stroke is one undo step.
-#[test]
-fn sue_paint_strokes_on_a_mask_paint_its_gray_pixels() {
-    let mut paint = new_engine("paint-engine-mask");
-    paint.command("select.all");
-    paint.command("edit.fill");
-    paint.command("layer.mask.outside");
-    paint.command("select.none");
-    let layer = paint.layers().last().unwrap().2.clone();
-    let (format, shown) = paint.mask().expect("a mask");
-    assert_eq!(format, sue_core::PixelFormat::Gray8, "a new mask is gray");
-    assert!(shown.iter().all(|&v| v == 255), "it shows the whole layer");
-    paint.command("tool.eraser");
-    let from = paint.middle() - vec2(120.0, 0.0);
-    let to = paint.middle() + vec2(120.0, 0.0);
-    paint.slow(from, to, egui::Modifiers::NONE);
-    let (format, hidden) = paint.mask().unwrap();
-    assert_eq!(format, sue_core::PixelFormat::Gray8);
-    let gone = hidden.iter().filter(|&&v| v < 128).count();
-    assert!(gone > 500, "the eraser hid a line of it: {gone} px");
-    assert_eq!(
-        paint.layers().last().unwrap().2,
-        layer,
-        "the layer's own pixels are untouched"
-    );
-    paint.command("tool.pen");
-    paint.slow(from, to, egui::Modifiers::NONE);
-    let (_, again) = paint.mask().unwrap();
-    let back = again.iter().filter(|&&v| v < 128).count();
-    assert!(back < gone / 4, "the pen shows it again: {back} px hidden");
-    paint.command("edit.undo");
-    assert_eq!(paint.mask().unwrap().1, hidden, "undo takes the pen back");
-    paint.command("edit.undo");
-    assert_eq!(paint.mask().unwrap().1, shown, "and the eraser");
-    paint.command("edit.redo");
-    assert_eq!(paint.mask().unwrap().1, hidden, "redo lays it again");
-}
-
-/// A mask that sits apart from its layer (its own place, or unlinked) is
-/// painted where it sits on the canvas, not where the layer does.
-#[test]
-fn sue_paint_a_mask_apart_from_its_layer_is_painted_where_it_sits() {
-    let mut paint = new_engine("paint-engine-mask-apart");
-    let from = paint.middle() - vec2(120.0, 0.0);
-    let to = paint.middle() + vec2(120.0, 0.0);
-    paint.command("select.all");
-    paint.command("layer.mask.outside");
-    paint.command("select.none");
-    paint.command("tool.eraser");
-    // The first column of the mask an eraser stroke hides.
-    let first = |paint: &mut Paint| {
-        paint.slow(from, to, egui::Modifiers::NONE);
-        let (_, bytes) = paint.mask().unwrap();
-        let width = paint.layers().last().unwrap().1;
-        let first = (0..width)
-            .find(|&x| bytes.iter().skip(x).step_by(width).any(|&v| v < 128))
-            .expect("the eraser hid some of it");
-        paint.command("edit.undo");
-        first
-    };
-    let at_layer = first(&mut paint);
-    // The mask moved 40 pixels right of its layer.
-    let mask = {
-        let arena = &paint.runtime.engine.world.arena;
-        sue_paint::doc::mask_of(arena, paint.top()).unwrap()
-    };
-    let mut edit = sue_paint::doc::Edit::new("Move").then(sue_core::txn::SetProperty::new(
-        mask,
-        sue_model::picture::X,
-        40_i64,
-    ));
-    sue_core::ReversibleTransaction::apply(&mut edit, &mut paint.runtime.engine.world.arena)
-        .unwrap();
-    let apart = first(&mut paint);
-    assert!(
-        apart.abs_diff(at_layer - 40) <= 1,
-        "the stroke landed where the mask sits: column {apart}, with the layer {at_layer}"
-    );
 }
 
 /// A stroke stays inside the selection: it is cut where the selection
@@ -424,54 +334,6 @@ fn sue_paint_a_layer_with_keyframes_on_refuses_strokes() {
 /// each, in points, and how hard it presses) and how long it rests before
 /// it lifts.
 type SheetStroke = (&'static str, Vec<(egui::Vec2, f32)>);
-
-/// The Blend tool on a layer's mask blends the mask: a hard edge the
-/// eraser left goes soft, the layer's own pixels stay, and the drag is
-/// one undo step (the Crash Course softens a mask so).
-#[test]
-fn sue_paint_the_blend_tool_softens_a_mask() {
-    let mut paint = new_engine("paint-engine-blend-mask");
-    paint.command("select.all");
-    paint.command("edit.fill");
-    paint.command("layer.mask.outside");
-    paint.command("select.none");
-    paint.command("tool.eraser");
-    let middle = paint.middle();
-    paint.slow(
-        middle - vec2(150.0, 0.0),
-        middle + vec2(150.0, 0.0),
-        egui::Modifiers::NONE,
-    );
-    let layer = paint.layers().last().unwrap().2.clone();
-    let (_, hard) = paint.mask().unwrap();
-    let soft = |values: &[u8]| values.iter().filter(|&&v| v > 8 && v < 247).count();
-    paint.command("tool.blend");
-    for row in -2..=2 {
-        let y = row as f32 * 6.0;
-        paint.slow(
-            middle - vec2(100.0, 40.0 - y),
-            middle + vec2(100.0, 40.0 + y),
-            egui::Modifiers::NONE,
-        );
-    }
-    let (format, blended) = paint.mask().unwrap();
-    assert_eq!(format, sue_core::PixelFormat::Gray8, "still a gray mask");
-    assert!(
-        soft(&blended) > soft(&hard) + 100,
-        "the edge went soft: {} soft values, {} before",
-        soft(&blended),
-        soft(&hard)
-    );
-    assert_eq!(
-        paint.layers().last().unwrap().2,
-        layer,
-        "the layer is untouched"
-    );
-    for _ in 0..5 {
-        paint.command("edit.undo");
-    }
-    assert_eq!(paint.mask().unwrap().1, hard, "each drag was one undo step");
-}
 
 /// With the layer's transparent pixels locked, a stroke across a line
 /// recolors the line where it crosses (and adds nothing off it).

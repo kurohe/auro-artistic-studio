@@ -116,108 +116,16 @@ pub use studio::{
     hold_export_starts, hold_exports_to, last_stroke, last_view, mirror, probe_canvas,
 };
 
-use sue_core::EntityId;
-use sue_wm::{AppletContext, ArenaEdit};
-
-use crate::brush::Tip;
-use crate::doc::NewPicture;
-
-/// Would paint a stroke through `points`: nothing until painting is
-/// rebuilt on `sue-draw`.
-fn paint_path(
-    _cx: &mut AppletContext<'_>,
-    _layer: EntityId,
-    _tip: Tip,
-    _rgb: [f32; 3],
-    _points: &[[f32; 2]],
-    _label: &str,
-) {
-}
-
-/// Creates a sample illustration of `width` by `height` (a soft colored
-/// layer under an inked one), painted with the real brushes, every step
-/// undoable. Used by the snapshots and the self-check. Returns the picture.
-pub fn sample_picture(cx: &mut AppletContext<'_>, width: u32, height: u32) -> Option<EntityId> {
-    let (edit, picture) = doc::create(&NewPicture {
-        name: "Sample".to_owned(),
-        width,
-        height,
-        ..NewPicture::default()
-    })
-    .ok()?;
-    cx.apply(ArenaEdit(edit)).ok()?;
-    let ink = doc::layers(&cx.world.arena, picture).last()?.id;
-    let (spawn, color_layer) =
-        doc::add_raster_layer(&cx.world.arena, picture, None, "Color".to_owned(), None).ok()?;
-    cx.apply(ArenaEdit(spawn)).ok()?;
-    // Keep the ink on top.
-    if let Some(order) = doc::reorder(&cx.world.arena, picture, color_layer, 1) {
-        cx.apply(ArenaEdit(order)).ok()?;
-    }
-    let (w, h) = (width as f32, height as f32);
-    // The circles the ink draws (center, and radius as a share of the
-    // width), each filled with flat color up to the middle of its ring:
-    // a hard round brush a little over half the circle across, led once
-    // around a path a little under half the circle out, covers it from
-    // the middle to the ink's center line, so the color meets the line
-    // with no pale gap inside it and no halo outside it.
-    let circles = [
-        ([0.34, 0.45], 0.1, [0.95, 0.55, 0.35]),
-        ([0.62, 0.38], 0.08, [0.35, 0.6, 0.95]),
-        ([0.5, 0.66], 0.09, [0.55, 0.85, 0.45]),
-    ];
-    for (center, radius, rgb) in circles {
-        let radius = w * radius;
-        let fill = Tip {
-            size: radius * 1.08,
-            hardness: 1.0,
-            size_by: crate::brush::Dynamics::NONE,
-            opacity_by: crate::brush::Dynamics::NONE,
-            ..Tip::default()
-        };
-        let orbit = radius * 0.46;
-        let points: Vec<[f32; 2]> = (0..=48)
-            .map(|step| {
-                let t = step as f32 / 48.0 * std::f32::consts::TAU;
-                [
-                    w * center[0] + t.cos() * orbit,
-                    h * center[1] + t.sin() * orbit,
-                ]
-            })
-            .collect();
-        paint_path(cx, color_layer, fill, rgb, &points, "Fill");
-    }
-    let pen = Tip {
-        size: (w / 160.0).max(2.0),
-        ..Tip::default()
-    };
-    let wave: Vec<[f32; 2]> = (0..=96)
-        .map(|step| {
-            let t = step as f32 / 96.0;
-            [
-                w * (0.12 + 0.76 * t),
-                h * (0.8 - 0.06 * (t * std::f32::consts::TAU * 2.0).sin()),
-            ]
-        })
-        .collect();
-    paint_path(cx, ink, pen, [0.08, 0.08, 0.1], &wave, "G-pen");
-    for (center, radius) in [
-        ([0.34, 0.45], 0.1),
-        ([0.62, 0.38], 0.08),
-        ([0.5, 0.66], 0.09),
-    ] {
-        let ring: Vec<[f32; 2]> = (0..=72)
-            .map(|step| {
-                let t = step as f32 / 72.0 * std::f32::consts::TAU;
-                [
-                    w * center[0] + t.cos() * w * radius,
-                    h * center[1] + t.sin() * w * radius,
-                ]
-            })
-            .collect();
-        paint_path(cx, ink, pen, [0.08, 0.08, 0.1], &ring, "G-pen");
-    }
-    Some(picture)
+/// Makes the sample illustration the self-check and snapshots open.
+///
+/// PLACEHOLDER: the artwork is not written yet, so nothing is made and
+/// this returns `None`.
+pub fn sample_picture(
+    _cx: &mut sue_wm::AppletContext<'_>,
+    _width: u32,
+    _height: u32,
+) -> Option<sue_core::EntityId> {
+    None
 }
 
 #[cfg(test)]

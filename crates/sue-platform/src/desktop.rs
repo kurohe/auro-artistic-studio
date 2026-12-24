@@ -33,7 +33,7 @@ use winit::window::{Icon, Window, WindowId};
 use crate::gpu::{GpuContext, GpuPreference, WindowSurface};
 use crate::paint::EguiPainter;
 use crate::time::Instant;
-use crate::windows::{WindowSpec, WindowSupport};
+use crate::windows::WindowSpec;
 use crate::{
     FormFactor, HardwareCapabilities, InputEvent, OsFamily, PlatformError, PlatformHost,
     PlatformPaths, SafeAreaInsets, SurfaceDescriptor, SurfaceId, SurfaceInfo,
@@ -235,7 +235,7 @@ pub trait DesktopApp {
 
     /// The windows it wants besides the main one, asked after every event.
     /// A key that leaves the list closes its window; a new key opens one.
-    /// Only hosts with [`WindowSupport::Many`] open them.
+    /// Only hosts with [`crate::windows::WindowSupport::Many`] open them.
     fn windows(&mut self) -> Vec<WindowSpec> {
         Vec::new()
     }
@@ -593,6 +593,17 @@ impl DesktopHost {
         &self.gpu
     }
 
+    /// How many windows this system gives Sue.
+    #[must_use]
+    pub fn window_support(&self) -> crate::WindowSupport {
+        crate::WindowSupport::current()
+    }
+
+    /// The color a frame is cleared to before the interface is drawn.
+    pub fn set_clear_color(&mut self, color: egui::Color32) {
+        self.clear = color;
+    }
+
     /// The egui context of the window.
     #[must_use]
     pub fn egui(&self) -> &egui::Context {
@@ -602,14 +613,6 @@ impl DesktopHost {
     /// Uploads images for the interface (see [`crate::TextureUpload`]).
     pub fn textures(&mut self) -> &mut EguiPainter {
         &mut self.painter
-    }
-
-    /// How many windows this system gives Sue: where it is
-    /// [`WindowSupport::One`], [`DesktopApp::windows`] opens nothing and
-    /// the application draws them inside the main window.
-    #[must_use]
-    pub fn window_support(&self) -> WindowSupport {
-        WindowSupport::current()
     }
 
     /// The size and scale of the window named `key`, while it is open.
@@ -668,11 +671,6 @@ impl DesktopHost {
             .collect();
         screens.sort_by_key(|(main, _)| !*main);
         screens.into_iter().map(|(_, screen)| screen).collect()
-    }
-
-    /// The color behind everything egui draws.
-    pub fn set_clear_color(&mut self, color: egui::Color32) {
-        self.clear = color;
     }
 
     /// Asks the loop to end after this event.

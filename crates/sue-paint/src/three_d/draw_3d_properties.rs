@@ -3,90 +3,8 @@
 use super::*;
 
 impl SuePaint {
-    /// A drawing figure's body shape, as Clip Studio Paint's: its type,
-    /// height and head to body ratio (which may follow the height), the
-    /// body part and the body shape chart, and Initialize.
-    pub(super) fn body_rows(&mut self, ui: &mut Ui, theme: &Theme, body: &mut crate::figure::Body) -> Slid {
-        use crate::figure::{Body, Build, PARTS};
-        let mut slid = Slid::default();
-        ui::section(ui, theme, &tr!("body-shape"), |ui| {
-            let types: Vec<String> = Build::ALL
-                .iter()
-                .map(|build| crate::localize(build.name()))
-                .collect();
-            let chosen = Build::ALL.iter().position(|build| *build == body.build);
-            let picked = ui::segmented("sue-paint-figure-build", &types, chosen)
-                .full_width()
-                .show(ui, theme);
-            let response = ui::tooltip(picked.response, &Tip::new(&tr!("body-type")), theme);
-            drop(response);
-            if let Some(build) = picked.picked.and_then(|at| Build::ALL.get(at)) {
-                body.build = *build;
-                slid.changed = true;
-                slid.released = true;
-            }
-            let mut height = body.height;
-            let moved = slide(
-                ui,
-                theme,
-                "sue-paint-figure-height",
-                &tr!("height-2"),
-                &mut height,
-                Body::HEIGHTS,
-                &tr!("cm"),
-                0,
-            );
-            if moved.changed {
-                *body = body.with_height(height);
-            }
-            slid |= moved;
-            slid |= slide(
-                ui,
-                theme,
-                "sue-paint-figure-heads",
-                &tr!("head-to-body-ratio"),
-                &mut body.heads,
-                Body::RATIOS,
-                "",
-                1,
-            );
-            if check(
-                ui,
-                theme,
-                "sue-paint-figure-follow",
-                &tr!("adjust-head-to-body-ratio-with-height"),
-                &mut body.follow,
-            ) {
-                if body.follow {
-                    body.heads = Body::heads_for(body.height);
-                }
-                slid.changed = true;
-                slid.released = true;
-            }
-            let parts: Vec<String> = PARTS.iter().map(|part| crate::localize(part)).collect();
-            let mut part = self.figure_part.min(PARTS.len() - 1);
-            let response = ui::dropdown("sue-paint-figure-part", &mut part, &parts)
-                .label(&tr!("body-part"))
-                .show(ui, theme);
-            let response = ui::tooltip(response, &Tip::new(&tr!("body-part")), theme);
-            if response.changed() {
-                self.figure_part = part;
-            }
-            slid |= shape_chart(ui, theme, part, &mut body.shape.0[part]);
-            ui.horizontal(|ui| {
-                self.three_command_button(
-                    ui,
-                    theme,
-                    "figure.body.initialize",
-                    &tr!("initialize-body-shape"),
-                );
-            });
-        });
-        slid
-    }
-
     /// A drawing figure's pose, as Clip Studio Paint's: a preset pose,
-    /// Flip pose and Reset pose, the scanners, and the picked joint's turns.
+    /// Reset pose and the picked joint's turns.
     pub(super) fn figure_properties(
         &mut self,
         ui: &mut Ui,
@@ -100,59 +18,7 @@ impl SuePaint {
         let mut next: Option<crate::figure::Pose> = None;
         let mut released = false;
         ui::section(ui, theme, &tr!("pose"), |ui| {
-            let names: Vec<String> = std::iter::once(tr!("choose-a-pose"))
-                .chain(body.presets().iter().map(|name| crate::localize(name)))
-                .collect();
-            let mut chosen = 0;
-            let response = ui::dropdown(("sue-paint-figure-preset", layer), &mut chosen, &names)
-                .label(&tr!("pose"))
-                .show(ui, theme);
-            let response = ui::tooltip(response, &Tip::new(&tr!("pose")), theme);
-            if response.changed()
-                && let Some(index) = chosen.checked_sub(1)
-            {
-                next = Some(body.preset(index));
-                released = true;
-            }
-            ui.horizontal(|ui| {
-                self.command_icon(
-                    ui,
-                    theme,
-                    "figure.flip",
-                    Icon::FlipHorizontal,
-                    &tr!("flip-pose"),
-                );
-                self.command_icon(ui, theme, "figure.reset", Icon::Reset, &tr!("reset-pose"));
-            });
-            // The Hand Scanner: the camera poses its hand, live.
-            if body.kind != crate::figure::Kind::Head {
-                self.three_command_button(
-                    ui,
-                    theme,
-                    "figure.hand_scanner_camera",
-                    &tr!("hand-scanner-camera"),
-                );
-            }
-            // Pose Scanner and Hand Scanner: a photo poses it.
-            match body.kind {
-                crate::figure::Kind::Body => {
-                    self.three_command_button(
-                        ui,
-                        theme,
-                        "figure.pose_scanner",
-                        &tr!("pose-scanner"),
-                    );
-                }
-                crate::figure::Kind::Hand => {
-                    self.three_command_button(
-                        ui,
-                        theme,
-                        "figure.hand_scanner",
-                        &tr!("hand-scanner"),
-                    );
-                }
-                crate::figure::Kind::Head | crate::figure::Kind::Imported => {}
-            }
+            self.command_icon(ui, theme, "figure.reset", Icon::Reset, &tr!("reset-pose"));
             let names: Vec<String> = std::iter::once(tr!("none"))
                 .chain(joints.iter().map(|joint| crate::localize(joint.name)))
                 .collect();

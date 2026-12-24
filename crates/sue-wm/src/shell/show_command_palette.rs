@@ -23,6 +23,20 @@ fn entry(label: &str, hint: String) -> PaletteEntry {
 }
 
 impl Shell {
+    /// `true` while the command palette is up, also as it closes.
+    #[must_use]
+    pub fn palette_open(&self) -> bool {
+        self.palette.is_some()
+    }
+
+    /// Types `text` into the open palette (scripted runs and tests).
+    pub fn palette_query(&mut self, text: &str) {
+        if let Some(palette) = self.palette.as_mut() {
+            palette.set_query(text);
+            self.touch();
+        }
+    }
+
     /// Every palette entry: the Hub, every studio and tool, the pin, Sue's
     /// own actions, new files and the applets' own commands.
     fn palette_entries(&self, io: &ShellIo<'_>) -> Vec<(PaletteEntry, PaletteAction)> {

@@ -42,12 +42,12 @@ pub use kinds::{
 pub use layers::{
     CORRECTION, CORRECTION_FILTER, MASKING, REFERENCE, TEXT, add_layer_pixels, add_layers_pixels,
     add_paper, add_raster_layer, add_raster_layer_at, delete,
-    duplicate, is_masking, is_reference, landed, merge_down, merge_layers, merge_visible,
+    duplicate, is_masking, is_reference, landed, merge_down, merge_into, merge_layers, merge_visible,
     new_correction, transfer_down,
 };
 pub use selecting::{
     ABSORBED, ABSORBED_CLASS, SELECTING, absorb, absorbed_of, confirm_selection, is_selecting,
-    release,
+    release, taken_from,
 };
 pub use masks::{cover, mask_layer_over};
 pub(crate) use order::key_above;

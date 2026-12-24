@@ -390,84 +390,6 @@ fn find_file(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
 }
 
 #[test]
-fn sue_paint_gradient_makes_a_live_layer_of_its_shape_and_edge() {
-    // FG-22, FGV-34: Where to create, the shape, the edge process; the
-    // layer stays a gradient, its end is dragged again and Tool Property
-    // changes it, each one undo step.
-    let mut canvas = Canvas::new("paint-gradient-layer");
-    let middle = canvas.middle();
-    canvas.sub("tool.pick.gradient", 0);
-    canvas.tool_property();
-    canvas.choose("Where to create", "New gradient layer");
-    canvas.choose("Shape", "Ellipse");
-    canvas.choose("Edge process", "Repeat");
-    let before = canvas.layers();
-    let depth = canvas.depth();
-    canvas.drag(middle - vec2(80.0, 0.0), middle + vec2(40.0, 0.0));
-    let layers = canvas.layers();
-    assert_eq!(layers.len(), before.len() + 1, "a new layer");
-    let layer = canvas.top();
-    assert_eq!(canvas.depth(), depth + 1, "one undo step");
-    let made = canvas.entity(layer);
-    assert_eq!(made.class(), sue_paint::doc::GRADIENT_LAYER);
-    let gradient = sue_paint::doc::Gradient::of(&made);
-    assert_eq!(gradient.look.shape, sue_paint::gradient::Shape::Ellipse);
-    assert_eq!(gradient.look.edge, sue_paint::gradient::Edge::Repeat);
-    let [from, to] = gradient.line;
-    assert!(
-        to[0] > from[0] && (to[1] - from[1]).abs() < 1.0,
-        "{from:?} {to:?}"
-    );
-    // Undo takes it away, redo brings the same layer back.
-    canvas.undo();
-    assert_eq!(canvas.layers(), before);
-    canvas.redo();
-    assert_eq!(canvas.top(), layer);
-    assert_eq!(canvas.entity(layer), made);
-
-    // Undo and redo leave another layer current: the gradient layer is
-    // picked again. On it, a press on its end drags that end alone.
-    canvas.command("layer.select_above");
-    let depth = canvas.depth();
-    canvas.drag(middle + vec2(40.0, 0.0), middle + vec2(40.0, 60.0));
-    assert_eq!(canvas.depth(), depth + 1);
-    let moved = sue_paint::doc::Gradient::of(&canvas.entity(layer));
-    assert_eq!(moved.line[0], from, "the start stays");
-    assert!(moved.line[1][1] > to[1] + 10.0, "the end went down");
-    assert_eq!(canvas.layers().len(), before.len() + 1, "no new layer");
-    canvas.undo();
-    assert_eq!(canvas.entity(layer), made, "undo puts the line back");
-
-    // Tool Property edits the layer itself: Circle, one step.
-    let depth = canvas.depth();
-    canvas.choose("Shape", "Circle");
-    canvas.settle(4);
-    assert_eq!(canvas.depth(), depth + 1, "one step for the change");
-    let round = sue_paint::doc::Gradient::of(&canvas.entity(layer));
-    assert_eq!(round.look.shape, sue_paint::gradient::Shape::Circle);
-    canvas.undo();
-    assert_eq!(canvas.entity(layer), made);
-}
-
-#[test]
-fn sue_paint_gradient_keeps_shift_to_its_steps() {
-    // FGV-34: Step of angle, and Shift's 45 degrees.
-    let mut canvas = Canvas::new("paint-gradient-steps");
-    let middle = canvas.middle();
-    canvas.sub("tool.pick.gradient", 0);
-    canvas.tool_property();
-    canvas.choose("Where to create", "New gradient layer");
-    canvas.held = egui::Modifiers::SHIFT;
-    // About 30 degrees down: kept to 45.
-    canvas.drag(middle, middle + vec2(100.0, 58.0));
-    canvas.held = egui::Modifiers::NONE;
-    let gradient = sue_paint::doc::Gradient::of(&canvas.entity(canvas.top()));
-    let [from, to] = gradient.line;
-    let angle = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
-    assert!((angle - 45.0).abs() < 0.5, "Shift keeps it to 45: {angle}");
-}
-
-#[test]
 fn sue_paint_gradient_bar_and_sets_are_files_people_keep() {
     // FGV-34: the editable bar; gradient presets as set files (owner
     // note 12).
@@ -778,32 +700,6 @@ fn sue_paint_selection_keeps_its_aspect_softens_and_turns_after_the_drag() {
         turned > straight * 1.3,
         "turned an eighth: {turned} across against {straight}, {t} to {b}"
     );
-}
-
-#[test]
-fn sue_paint_delete_clears_the_mask_being_edited() {
-    // CT-2: Edit, Delete while the mask is edited.
-    let mut canvas = Canvas::new("paint-delete-mask");
-    let middle = canvas.middle();
-    canvas.ring(middle, 50.0);
-    let layer = canvas.top();
-    let pixels = canvas.bytes(layer);
-    canvas.command("layer.mask.outside");
-    let mask = sue_paint::doc::mask_of(canvas.arena(), layer).expect("a mask");
-    let area = canvas.area();
-    assert_eq!(canvas.painted(mask), area);
-    canvas.command("select.all");
-    let depth = canvas.depth();
-    let shown = canvas.entity(mask);
-    canvas.command("edit.clear");
-    assert_eq!(canvas.depth(), depth + 1, "one step");
-    assert_eq!(canvas.painted(mask), 0, "the mask hides it all");
-    assert_eq!(canvas.bytes(layer), pixels, "the layer is untouched");
-    let hidden = canvas.entity(mask);
-    canvas.undo();
-    assert_eq!(canvas.entity(mask), shown);
-    canvas.redo();
-    assert_eq!(canvas.entity(mask), hidden);
 }
 
 #[test]

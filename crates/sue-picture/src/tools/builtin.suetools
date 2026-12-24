@@ -54,9 +54,6 @@ sub	fill	Paint unpainted area
 tool	Gradient	gradient	G
 group	Gradient
 sub	gradient	Gradient
-tool	Figure	figure	U
-group	Figure
-sub	figure	Lasso fill
 tool	Frame Border	frame_border	U
 group	Frame Border
 sub	frame_border	Frame Border

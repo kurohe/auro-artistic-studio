@@ -89,10 +89,6 @@ edit.transform.scale
 edit.transform.scale_only
 edit.transform.skew
 edit.undo
-figure.flip
-figure.hand_scanner
-figure.pose_scanner
-figure.preset.*
 figure.register_pose
 figure.reset
 file.close
@@ -231,12 +227,9 @@ layer.merge_visible_here
 layer.new
 layer.new.3d
 layer.new.balloon
-layer.new.figure
 layer.new.fill
 layer.new.folder
 layer.new.frame
-layer.new.hand
-layer.new.head
 layer.new.paper
 layer.new.raster_top
 layer.new.text

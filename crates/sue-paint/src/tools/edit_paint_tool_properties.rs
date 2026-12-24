@@ -76,7 +76,6 @@ pub(super) fn pictor_properties(
 ) {
     let sections = match sub.tool {
         Tool::Eraser => sue_draw::ERASER,
-        Tool::Figure => sue_draw::LASSO,
         Tool::Blend => sue_draw::BLEND,
         _ => sue_draw::PICTOR,
     };

@@ -155,6 +155,13 @@ impl HubAct {
     }
 }
 
+impl Shell {
+    /// Takes in finished thumbnails; `true` while any is still being made.
+    pub fn hub_working(&mut self) -> bool {
+        self.hub.thumbs.poll()
+    }
+}
+
 /// The Hub's state between frames.
 pub(super) struct HubState {
     /// The Files place's browser: shelf, search, chips, sort and view.
@@ -450,12 +457,6 @@ impl Shell {
             }
         }
         self.touch();
-    }
-
-    /// `true` while the Hub's thumbnails are still being made (it takes
-    /// in those that are done).
-    pub fn hub_working(&mut self) -> bool {
-        self.hub.thumbs.poll()
     }
 
     /// Opens the Transfers popup over the Hub.

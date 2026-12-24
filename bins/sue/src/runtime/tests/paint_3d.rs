@@ -7,24 +7,7 @@
 use super::*;
 use egui::pos2;
 
-
-
-
-
-/// One frame with `events`, as [`PaintDriver::step`], that also returns
-/// every control the frame named for assistive technology, with where it
-/// is: the drag buttons and the chart have no text of their own.
-pub(super) fn step_named(
-    paint: &mut PaintDriver,
-    events: Vec<egui::Event>,
-) -> Vec<(String, egui::Rect)> {
-    step_told(paint, events)
-        .into_iter()
-        .map(|(label, _, rect)| (label, rect))
-        .collect()
-}
-
-/// [`step_named`] with each control's role.
+/// A frame with `events`; every text drawn, with its control's role.
 pub(super) fn step_told(
     paint: &mut PaintDriver,
     events: Vec<egui::Event>,
@@ -144,70 +127,6 @@ pub(super) fn control(paint: &mut PaintDriver, name: &str) -> egui::Rect {
     panic!("{name:?} never scrolled into view");
 }
 
-/// Scrolls Tool Property from its top to its end; every text it showed
-/// on the way.
-fn every_row(paint: &mut PaintDriver) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    let wheel = |paint: &mut PaintDriver, by: f32| {
-        let (x, top, bottom) = band(paint);
-        paint.step(vec![
-            egui::Event::PointerMoved(pos2(x, (top + bottom) / 2.0)),
-            egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: vec2(0.0, by),
-                modifiers: egui::Modifiers::NONE,
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            },
-        ]);
-        paint.settle(2);
-    };
-    for _ in 0..30 {
-        wheel(paint, 400.0);
-    }
-    for _ in 0..60 {
-        let (_, _, bottom) = band(paint);
-        let top = paint
-            .rect_of("Tool Property")
-            .map_or(0.0, |tab| tab.bottom());
-        seen.extend(
-            paint
-                .texts
-                .iter()
-                .filter(|(_, rect)| rect.center().y >= top && rect.center().y <= bottom)
-                .map(|(text, _)| text.clone()),
-        );
-        wheel(paint, -60.0);
-    }
-    seen.sort();
-    seen.dedup();
-    seen
-}
-
-/// Where `text` is, scrolled into Tool Property's view.
-pub(super) fn text_shown(paint: &mut PaintDriver, text: &str) -> egui::Rect {
-    for _ in 0..80 {
-        let (x, top, bottom) = band(paint);
-        if let Some((_, rect)) = paint.texts.iter().find(|(found, rect)| {
-            found == text && rect.center().y >= top && rect.center().y <= bottom
-        }) {
-            return *rect;
-        }
-        paint.step(vec![
-            egui::Event::PointerMoved(pos2(x, (top + bottom) / 2.0)),
-            egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: vec2(0.0, -40.0),
-                modifiers: egui::Modifiers::NONE,
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            },
-        ]);
-        paint.settle(2);
-    }
-    panic!("{text:?} never scrolled into view");
-}
-
 /// Shows the Tool Property palette (it shares its place with Sub Tool).
 pub(super) fn show_tool_property(paint: &mut PaintDriver) {
     paint.settle(2);
@@ -306,60 +225,6 @@ pub(super) fn one_step(
 }
 
 #[test]
-fn sue_paint_3d_tool_property_has_the_object_camera_light_outline_and_body_rows() {
-    let mut paint = PaintDriver::new("paint-3d-rows");
-    new_3d(&mut paint, "layer.new.figure");
-    let named = step_named(&mut paint, Vec::new());
-    let seen = every_row(&mut paint);
-    let shown: Vec<&str> = seen.iter().map(String::as_str).collect();
-    for text in [
-        "3D object",
-        "Camera",
-        "Light source",
-        "Outline",
-        "Body shape",
-        "Pose",
-        "Male",
-        "Female",
-        "Manga Perspective",
-        "Adjust head to body ratio with height",
-        "Put on the ground",
-        "Initialize",
-        "Register body shape",
-        "More muscle",
-        "Less muscle",
-        "Thin",
-        "Fat",
-    ] {
-        assert!(shown.contains(&text), "{text:?} in {shown:?}");
-    }
-    // The controls without words of their own are named for screen
-    // readers and in their tooltips.
-    for name in [
-        "Move",
-        "Rotate",
-        "Slide",
-        "Orbit",
-        "Pan",
-        "Zoom",
-        "Body shape chart",
-        "Reset angle",
-        "Reset position",
-        "Reset scale",
-        "Object scale",
-        // A figure is drawn shaded when new, so the outline's width
-        // shows once Draw as asks for lines (its own test below).
-        "Body part",
-        "Head to body ratio",
-    ] {
-        assert!(
-            named.iter().any(|(label, _)| label == name),
-            "{name:?} is named"
-        );
-    }
-}
-
-#[test]
 fn sue_paint_3d_camera_buttons_turn_move_and_zoom_as_one_step_each() {
     let mut paint = PaintDriver::new("paint-3d-camera");
     let layer = new_3d(&mut paint, "layer.new.3d");
@@ -446,76 +311,6 @@ fn sue_paint_3d_object_buttons_move_turn_and_slide_it_as_one_step_each() {
                     > 0.2,
                 "{now:?}"
             );
-        },
-    );
-}
-
-#[test]
-fn sue_paint_3d_figure_body_type_chart_and_ratio_shape_it_as_one_step_each() {
-    let mut paint = PaintDriver::new("paint-3d-body");
-    let layer = new_3d(&mut paint, "layer.new.figure");
-    let body = |paint: &PaintDriver| sue_paint::figure::Body::of(model(paint, layer));
-    // A body type.
-    one_step(
-        &mut paint,
-        layer,
-        "body type",
-        |paint| {
-            let at = text_shown(paint, "Female").center();
-            paint.drag(at, at, egui::PointerButton::Primary);
-        },
-        |paint| assert_eq!(body(paint).build, sue_paint::figure::Build::Female),
-    );
-    // The body shape chart: dragged to the fat side, the full body.
-    one_step(
-        &mut paint,
-        layer,
-        "body shape chart",
-        |paint| drag_control(paint, "Body shape chart", vec2(40.0, 0.0)),
-        |paint| assert!(body(paint).shape.0[0][0] > 0.2, "{:?}", body(paint).shape),
-    );
-    // The body part list: Arms picked, the chart shapes the arms alone.
-    click_control(&mut paint, "Body part");
-    paint.click_text("Arms");
-    paint.settle(4);
-    let whole = body(&paint).shape.0[0];
-    one_step(
-        &mut paint,
-        layer,
-        "arms on the chart",
-        |paint| drag_control(paint, "Body shape chart", vec2(0.0, -40.0)),
-        |paint| {
-            let shape = body(paint).shape;
-            assert!(shape.0[3][1] > 0.2, "more muscle on the arms: {shape:?}");
-            assert_eq!(shape.0[0], whole, "the full body stays");
-            assert_eq!(shape.0[4], [0.0, 0.0], "the legs stay");
-        },
-    );
-    // Adjust head to body ratio with height: on, then a shorter figure
-    // has a smaller ratio.
-    click_control(&mut paint, "Adjust head to body ratio with height");
-    assert!(body(&paint).follow);
-    let heads = body(&paint).heads;
-    one_step(
-        &mut paint,
-        layer,
-        "height with the ratio",
-        |paint| {
-            let slider = control(paint, "Height");
-
-            let from = slider.center();
-
-            paint.drag(
-                from,
-                pos2(slider.left() + 2.0, from.y),
-                egui::PointerButton::Primary,
-            );
-        },
-        |paint| {
-            let now = body(paint);
-            assert!(now.height < 150.0, "shorter: {now:?}");
-            assert!(now.heads < heads - 0.5, "the ratio follows: {}", now.heads);
-            assert!((now.heads - sue_paint::figure::Body::heads_for(now.height)).abs() < 1e-3);
         },
     );
 }

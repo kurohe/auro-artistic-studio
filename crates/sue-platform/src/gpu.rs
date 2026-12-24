@@ -192,7 +192,7 @@ impl GpuContext {
         describe(&self.adapter.get_info())
     }
 
-    /// The kind of GPU drawing: `integrated`, `discrete` and so on.
+    /// The adapter's kind, as [`device_kind`] names it.
     #[must_use]
     pub fn adapter_kind(&self) -> &'static str {
         device_kind(self.adapter.get_info().device_type)

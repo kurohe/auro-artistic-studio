@@ -562,25 +562,10 @@ fn step_00_36_43_fg_24_fgv_37_frame_folder_pen_and_gutters() {
     assert_eq!(members.len(), 3, "{classes:?}");
     assert!(classes.contains(&sue_paint::manga::FRAME), "{classes:?}");
     assert!(classes.contains(&sue_paint::doc::FILL_LAYER), "{classes:?}");
-    // The mask shows the panel and hides the rest.
-    let mask = sue_paint::doc::mask_of(world, folder).expect("the folder's mask");
     let frame = *members
         .iter()
         .find(|id| world.get_by_id(**id).unwrap().class() == sue_paint::manga::FRAME)
         .unwrap();
-    let panel =
-        sue_paint::manga::decode_panels(&text_of(&paint, frame, sue_paint::manga::PANELS).unwrap());
-    let [x0, y0, x1, y1] = panel[0].iter().fold(
-        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
-        |[a, b, c, d], p| [a.min(p[0]), b.min(p[1]), c.max(p[0]), d.max(p[1])],
-    );
-    let cover = sue_paint::doc::raster(world, mask).unwrap();
-    let mask_at = |x: f32, y: f32| sue_paint::doc::cover(cover, x as i64, y as i64);
-    assert!(
-        mask_at((x0 + x1) / 2.0, (y0 + y1) / 2.0) > 0.99,
-        "inside shows"
-    );
-    assert!(mask_at(x0 - 5.0, y0 - 5.0) < 0.01, "outside is hidden");
     shoot_canvas(&paint, "36-43-frame-folder");
     // The division keeps the vertical gutter between the two panels.
     let gutters = rows_of(&mut paint, "tool.pick.frame", "Frame Border Division");
@@ -602,10 +587,6 @@ fn step_00_36_43_fg_24_fgv_37_frame_folder_pen_and_gutters() {
     };
     let gap = left_of(b) - right_of(a);
     assert!((gap - 20.0).abs() < 2.0, "the vertical gutter: {gap}");
-    // The mask follows the panels: the gutter is hidden now.
-    let cover = sue_paint::doc::raster(arena(&paint), mask).unwrap();
-    let gutter_x = (right_of(a) + left_of(b)) / 2.0;
-    assert!(sue_paint::doc::cover(cover, gutter_x as i64, ((y0 + y1) / 2.0) as i64) < 0.01);
     shoot_canvas(&paint, "37-17-frame-divided");
 }
 

@@ -23,8 +23,6 @@ use sue_model::BlendMode;
 pub const CLOSE_AND_FILL: u8 = 3;
 /// The Fill tool's Paint unpainted area sub tool's mode.
 pub const PAINT_UNPAINTED: u8 = 4;
-/// The Figure tool's Lasso fill sub tool's mode.
-pub const LASSO_FILL: u8 = 7;
 /// The Figure tool's Polyline sub tool's mode.
 pub const POLYLINE: u8 = 8;
 /// The Figure tool's Curve sub tool's mode: a drag lays the ends, then
@@ -262,12 +260,18 @@ impl Tool {
         }
     }
 
-    /// The old brush families the Pictor replaces: left out of the palette.
+    /// The tools the Pictor replaces, the old brush families and Figure's
+    /// Lasso fill: left out of the palette.
     #[must_use]
     pub const fn retired(self) -> bool {
         matches!(
             self,
-            Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush | Self::Decoration
+            Self::Pen
+                | Self::Pencil
+                | Self::Brush
+                | Self::Airbrush
+                | Self::Decoration
+                | Self::Figure
         )
     }
 
@@ -337,8 +341,7 @@ impl Tool {
             ],
             // The brushes: one plain sub tool per tool for now.
             Self::Pen | Self::Pencil | Self::Brush | Self::Airbrush => brushes(self),
-            // Clip Studio Paint Ver. 4's order (A25V-22); its Lasso fill
-            // is placed by the layout.
+            // Clip Studio Paint Ver. 4's order (A25V-22).
             Self::Fill => vec![
                 {
                     // Draft layers left out, as Clip Studio Paint's Refer
@@ -356,16 +359,8 @@ impl Tool {
                 // Draw round colored areas: the gaps left in them fill.
                 plain("Paint unpainted area", PAINT_UNPAINTED),
             ],
-            // Only Lasso fill: draw round an area and it fills.
-            Self::Figure => vec![SubTool::new(
-                self,
-                "Lasso fill",
-                LASSO_FILL,
-                tip(2.0, |t| {
-                    t.hardness = 1.0;
-                    t.size_by.pressure = true;
-                }),
-            )],
+            // Retired: the Pictor's filled shapes do what Lasso fill did.
+            Self::Figure => Vec::new(),
             // A stub: the button stays, and pressing does nothing.
             Self::Balloon => vec![plain("Balloon", 0)],
             Self::Frame => vec![plain("Frame Border", 0)],
@@ -463,6 +458,19 @@ fn brushes(tool: Tool) -> Vec<SubTool> {
     vec![SubTool::new(tool, key, 0, Tip::default())]
 }
 
+/// The shape a Pictor drag lays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Formation {
+    /// The line follows the pen.
+    #[default]
+    Free,
+    /// A rectangle from where the pen came down to where it is; a square
+    /// while Shift is held.
+    Square,
+    /// The ellipse inside that rectangle; a circle while Shift is held.
+    Circle,
+}
+
 /// A ready-made setting of a tool.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubTool {
@@ -551,6 +559,13 @@ pub struct SubTool {
     /// Holding the pen still at a stroke's end makes it a clean shape
     /// (Smart Shape).
     pub smart_shape: bool,
+    /// The shape a Pictor drag lays (Formation).
+    pub formation: Formation,
+    /// A Pictor formation is filled, not only outlined (Filled).
+    pub filled: bool,
+    /// A selection being drawn is traced with a dotted line (Dotted
+    /// outline).
+    pub dotted_outline: bool,
     /// The Figure tool's Polygon: how many corners, 3 to 32.
     pub corners: u32,
     /// The Figure tool's rectangles and polygons: how round their
@@ -739,6 +754,9 @@ impl SubTool {
             leading: 0.0,
             justify: 0,
             smart_shape: true,
+            formation: Formation::Free,
+            filled: false,
+            dotted_outline: true,
             corners: 5,
             roundness: 0.0,
             objects: PICKS_VECTOR | PICKS_RASTER | PICKS_COMIC | PICKS_3D | PICKS_CAMERA,
@@ -1224,12 +1242,6 @@ impl Toolbox {
         };
         slot.subs[index] = SubTool { name, ..original };
         true
-    }
-
-    /// Every sub tool of every tool, to change their settings (the
-    /// defaults a person saved, put back when Sue Paint starts).
-    pub fn every_sub_mut(&mut self) -> impl Iterator<Item = &mut SubTool> {
-        self.slots.iter_mut().flat_map(|slot| slot.subs.iter_mut())
     }
 
     /// The picked sub tool of the current tool.

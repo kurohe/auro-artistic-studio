@@ -604,7 +604,7 @@ fn tour_with(
         gpus: gpu.available().to_vec(),
     };
     // It remembers work in the throwaway profile, for the Hub's lists.
-    let mut runtime = Runtime::new(Engine::boot_with(&host, boot)?)?.remembering(true);
+    let runtime = Runtime::new(Engine::boot_with(&host, boot)?)?.remembering(true);
     let start = Instant::now();
     let camera = Camera2 {
         ctx: egui::Context::default(),

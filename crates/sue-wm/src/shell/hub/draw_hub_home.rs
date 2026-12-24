@@ -10,6 +10,7 @@ use super::super::{Shell, ShellIo, templates};
 
 impl Shell {
     /// Home, in `pane`: the dock board, whatever the window's size.
+    #[expect(clippy::too_many_arguments, reason = "passes one frame on to the Hub board")]
     pub(super) fn home_ui(
         &mut self,
         ui: &mut Ui,

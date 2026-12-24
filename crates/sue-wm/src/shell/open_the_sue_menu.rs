@@ -29,6 +29,17 @@ fn submenu_title(name: &str) -> String {
     }
 }
 
+/// The items of the submenu at `path` (`items` itself for no path).
+fn items_at<'a>(mut items: &'a [MenuItem], path: &[&str]) -> Option<&'a [MenuItem]> {
+    for name in path {
+        items = items.iter().find_map(|item| match item {
+            MenuItem::Sub { label, items } if label == *name => Some(items.as_slice()),
+            _ => None,
+        })?;
+    }
+    Some(items)
+}
+
 /// Where to write to the people who make Sue.
 const CONTACT_URL: &str = "https://github.com/MagiGun/sue/issues/new/choose";
 
@@ -319,22 +330,17 @@ impl Shell {
         self.touch();
     }
 
-    /// The items of the Sue menu (with `path` naming the submenus to go
-    /// through), as labels (scripted runs).
+    /// `true` while the Sue menu is open.
+    #[must_use]
+    pub fn sue_menu_open(&self) -> bool {
+        self.sue_menu.is_open()
+    }
+
+    /// The labels in the Sue menu's submenu at `path`, as last built.
     #[must_use]
     pub fn sue_menu_labels(&self, path: &[&str]) -> Vec<String> {
-        let mut items = &self.sue_items;
-        for step in path {
-            let found = items.iter().find_map(|item| match item {
-                MenuItem::Sub { label, items } if label == step => Some(items),
-                _ => None,
-            });
-            match found {
-                Some(next) => items = next,
-                None => return Vec::new(),
-            }
-        }
-        items
+        items_at(&self.sue_items, path)
+            .unwrap_or_default()
             .iter()
             .filter_map(|item| match item {
                 MenuItem::Action { label, .. } | MenuItem::Sub { label, .. } => Some(label.clone()),
@@ -343,34 +349,24 @@ impl Shell {
             .collect()
     }
 
-    /// Picks the Sue menu's item at `path` (its submenus, then its label),
-    /// as a click would (scripted runs). Returns `false` if there is none.
+    /// Builds the Sue menu and runs the item at `path`. Returns `false`
+    /// if there is none.
     pub fn sue_menu_pick(&mut self, path: &[&str], io: &mut ShellIo<'_>, now: Instant) -> bool {
-        let Some((last, submenus)) = path.split_last() else {
+        let Some((last, into)) = path.split_last() else {
             return false;
         };
-        let mut items = &self.sue_items;
-        for step in submenus {
-            let found = items.iter().find_map(|item| match item {
-                MenuItem::Sub { label, items } if label == step => Some(items),
+        self.build_sue_menu(io);
+        let command = items_at(&self.sue_items, into).and_then(|items| {
+            items.iter().find_map(|item| match item {
+                MenuItem::Action { label, command, .. } if label == *last => Some(command.clone()),
                 _ => None,
-            });
-            match found {
-                Some(next) => items = next,
-                None => return false,
-            }
-        }
-        let command = items.iter().find_map(|item| match item {
-            MenuItem::Action { label, command, .. } if label == last => Some(command.clone()),
-            _ => None,
+            })
         });
-        match command {
-            Some(command) => {
-                self.run_sue_item(&command, io, now);
-                true
-            }
-            None => false,
-        }
+        let Some(command) = command else {
+            return false;
+        };
+        self.run_sue_item(&command, io, now);
+        true
     }
 
     pub(super) fn run_sue_item(&mut self, command: &str, io: &mut ShellIo<'_>, now: Instant) {

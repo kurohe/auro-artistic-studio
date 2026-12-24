@@ -110,7 +110,6 @@ impl SuePaint {
         self.begin_draft(&cx.world.arena, layer);
         let model = crate::three::model_of(&cx.world.arena, layer);
         let place = self.pending_place.take().filter(|(id, _)| *id == layer);
-        let shape = self.pending_shape.take().filter(|(id, _)| *id == layer);
         let look = self.pending_look.take().filter(|(id, _)| *id == layer);
         if let Some(model) = model
             && let Ok(entity) = cx.world.arena.get_by_id_mut(model)
@@ -118,11 +117,6 @@ impl SuePaint {
             let properties = entity.properties_mut();
             if let Some((_, place)) = place {
                 for (key, value) in place.values() {
-                    properties.set(key, value);
-                }
-            }
-            if let Some((_, body)) = shape {
-                for (key, value) in body_values(&body) {
                     properties.set(key, value);
                 }
             }
@@ -381,11 +375,8 @@ impl SuePaint {
         else {
             return;
         };
-        let shaped = model_changed.iter().any(|(key, _)| BODY_KEYS.contains(key));
         let looks = model_changed.iter().any(|(key, _)| LOOK_KEYS.contains(key));
-        let label = if shaped {
-            tr!("body-shape")
-        } else if looks {
+        let label = if looks {
             tr!("model-look")
         } else if model_changed.is_empty() {
             tr!("move-camera")
@@ -488,32 +479,6 @@ impl SuePaint {
         });
     }
 
-    /// Shapes the drawing figure of the current layer as `next` says,
-    /// given its body now, as one step named `label`.
-    pub(crate) fn shape_figure(
-        &mut self,
-        cx: &mut AppletContext<'_>,
-        label: &str,
-        next: impl FnOnce(crate::figure::Body) -> Option<crate::figure::Body>,
-    ) {
-        let Some(layer) = self.layer() else {
-            return;
-        };
-        let Some(model) = crate::figure::of_layer(&cx.world.arena, layer)
-            .and_then(|model| cx.world.arena.get_by_id(model).ok())
-        else {
-            cx.notify(tr!("pick-a-drawing-figure-layer"));
-            return;
-        };
-        let now = crate::figure::Body::of(model);
-        let Some(next) = next(now).filter(|next| *next != now) else {
-            return;
-        };
-        if let Some(edit) = crate::figure::set_body(&cx.world.arena, layer, &next, label) {
-            Self::apply(cx, edit);
-        }
-    }
-
 }
 
 /// A 3D layer and its model as they were before a drag changed them in
@@ -583,27 +548,11 @@ const LOOK_KEYS: [&str; 3] = [
     crate::figure::LIMITS,
 ];
 
-/// The properties of a figure's body shape.
-const BODY_KEYS: [&str; 10] = [
-    crate::figure::GROUND,
-    crate::figure::HEIGHT,
-    crate::figure::HEADS,
-    crate::figure::BUILD,
-    crate::figure::SHAPE,
-    crate::figure::FOLLOW,
-    crate::figure::PARTS_TEXT,
-    crate::figure::SIDE,
-    crate::figure::GUIDES,
-    crate::figure::ANATOMY,
-];
-
-/// The properties of a 3D layer's model a drag may change: its placement
-/// and a figure's body shape.
-const MODEL_KEYS: [&str; 20] = [
+/// The properties of a 3D layer's model a drag may change.
+const MODEL_KEYS: [&str; 10] = [
     crate::model3d::COLORS,
     crate::model3d::MORPHS,
     crate::figure::LIMITS,
-    crate::figure::GROUND,
     crate::three::OBJECT_X,
     crate::three::OBJECT_Y,
     crate::three::OBJECT_Z,
@@ -611,15 +560,6 @@ const MODEL_KEYS: [&str; 20] = [
     crate::three::OBJECT_PITCH,
     crate::three::OBJECT_ROLL,
     crate::three::OBJECT_SCALE,
-    crate::figure::HEIGHT,
-    crate::figure::HEADS,
-    crate::figure::BUILD,
-    crate::figure::SHAPE,
-    crate::figure::FOLLOW,
-    crate::figure::PARTS_TEXT,
-    crate::figure::SIDE,
-    crate::figure::GUIDES,
-    crate::figure::ANATOMY,
 ];
 
 /// The properties of a 3D layer's view.
@@ -629,22 +569,6 @@ fn view_keys() -> Vec<&'static str> {
         .into_iter()
         .map(|(key, _)| key)
         .collect()
-}
-
-/// A body shape as the properties of its model.
-fn body_values(body: &crate::figure::Body) -> [(&'static str, Value); 10] {
-    [
-        (crate::figure::GROUND, Value::from(body.ground)),
-        (crate::figure::HEIGHT, Value::from(f64::from(body.height))),
-        (crate::figure::HEADS, Value::from(f64::from(body.heads))),
-        (crate::figure::BUILD, Value::from(body.build.key())),
-        (crate::figure::SHAPE, Value::from(body.shape.to_text())),
-        (crate::figure::FOLLOW, Value::from(body.follow)),
-        (crate::figure::PARTS_TEXT, Value::from(body.parts_text())),
-        (crate::figure::SIDE, Value::from(body.side.key())),
-        (crate::figure::GUIDES, Value::from(body.guides)),
-        (crate::figure::ANATOMY, Value::from(body.anatomy)),
-    ]
 }
 
 /// The values of `keys` on entity `id` now.

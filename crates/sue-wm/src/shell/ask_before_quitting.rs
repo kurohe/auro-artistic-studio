@@ -8,6 +8,15 @@ use crate::ui::{Answer, Dialog, Tone, confirm};
 use crate::{ShellRequest, Theme};
 
 impl Shell {
+    /// Starts the questions before quitting; does nothing while they run.
+    pub fn begin_quit(&mut self) {
+        if self.quitting.is_none() {
+            self.dismiss_overlays();
+            self.quitting = Some(Vec::new());
+            self.quit_stops_work = false;
+        }
+    }
+
     /// Quitting asks, for each piece of work not saved, whether to save
     /// it, with Save, Do Not Save and Cancel. When none is left, asks the
     /// runtime to quit with `app.quit.checked`.

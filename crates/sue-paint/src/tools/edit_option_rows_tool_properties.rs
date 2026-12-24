@@ -7,7 +7,7 @@ use sue_wm::ui::Density;
 use super::fill::CLOSE_TARGETS;
 use super::{Category, Rows, field_room};
 use crate::studio::TextureBox;
-use crate::tools::SubTool;
+use crate::tools::{Formation, SubTool};
 
 /// Draws `sections`, each a check box that shows or hides its options.
 pub(super) fn sections(
@@ -188,6 +188,49 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
             }
         }
         BrushOption::Refer => super::fill::refer_rows(ui, rows, sub),
+        BrushOption::Formation => {
+            const KINDS: [Formation; 3] = [Formation::Free, Formation::Square, Formation::Circle];
+            let names = [
+                tr!("freehand"),
+                tr!("square-formation"),
+                tr!("circle-formation"),
+            ];
+            let mut chosen = KINDS
+                .iter()
+                .position(|kind| *kind == sub.formation)
+                .unwrap_or(0);
+            if rows.choice(
+                ui,
+                "formation",
+                Category::BrushSize,
+                &tr!("formation"),
+                &mut chosen,
+                &names,
+            ) {
+                sub.formation = KINDS[chosen];
+            }
+        }
+        // No engine lists it: the row is here for one that would.
+        BrushOption::DottedOutline => {
+            rows.check(
+                ui,
+                "dotted-outline",
+                Category::BrushSize,
+                &tr!("dotted-outline"),
+                None,
+                &mut sub.dotted_outline,
+            );
+        }
+        BrushOption::Filled => {
+            rows.check(
+                ui,
+                "formation-filled",
+                Category::BrushSize,
+                &tr!("filled"),
+                None,
+                &mut sub.filled,
+            );
+        }
     }
 }
 

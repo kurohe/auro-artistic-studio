@@ -99,8 +99,6 @@ pub const COLOR_KEYS: [&str; 13] = [
 ];
 
 impl Theme {
-    /// The color named by `key` (one of [`COLOR_KEYS`]).
-
     /// Reads the theme from `rice`, falling back to the shipped defaults for
     /// anything missing.
     #[must_use]

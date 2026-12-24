@@ -17,7 +17,7 @@ use sue_model::BlendMode;
 use sue_wm::AppletContext;
 
 use crate::studio::{Gesture, SuePaint, TextureTile};
-use crate::tools::{SubTool, Tool};
+use crate::tools::{Formation, SubTool, Tool};
 
 /// Sorts the runs by row and joins those that overlap, so that no pixel
 /// is painted twice by a see-through stroke.
@@ -62,6 +62,61 @@ fn inside_spans(line: &FittedLine, clip: IRect, width: u32, height: u32) -> Vec<
         }
     }
     spans
+}
+
+/// The runs inside `line` closed from its end to its start, within `clip`,
+/// by the even-odd rule at pixel centers, as [`inside_spans`] writes them.
+/// It costs by the outline's size, not the layer's, so the preview can ask
+/// every frame.
+fn ring_spans(line: &FittedLine, clip: IRect) -> Vec<Span> {
+    let pieces = line.polyline(0.25);
+    let ring: Vec<Vec2> = pieces
+        .first()
+        .map(|piece| piece.0)
+        .into_iter()
+        .chain(pieces.iter().map(|piece| piece.2))
+        .collect();
+    let mut crossings: Vec<Vec<f32>> = vec![Vec::new(); (clip.y1 - clip.y0).max(0) as usize];
+    for (index, a) in ring.iter().enumerate() {
+        let b = ring[(index + 1) % ring.len()];
+        let row = |y: f32| ((y - 0.5).ceil() as i32).clamp(clip.y0, clip.y1.max(clip.y0));
+        for y in row(a.y.min(b.y))..row(a.y.max(b.y)) {
+            let t = (y as f32 + 0.5 - a.y) / (b.y - a.y);
+            crossings[(y - clip.y0) as usize].push(a.x + (b.x - a.x) * t);
+        }
+    }
+    let mut spans = Vec::new();
+    for (y, row) in (clip.y0..).zip(&mut crossings) {
+        row.sort_by(f32::total_cmp);
+        for pair in row.chunks_exact(2) {
+            let x0 = ((pair[0] - 0.5).ceil() as i32).max(clip.x0);
+            let x1 = ((pair[1] - 0.5).floor() as i32 + 1).min(clip.x1);
+            if x0 < x1 {
+                spans.push(Span { y, x0, x1 });
+            }
+        }
+    }
+    spans
+}
+
+/// Adds each of `spans`, a layer's runs, to `mesh` as a flat rectangle.
+fn span_quads(
+    mesh: &mut Mesh,
+    spans: &[Span],
+    [ox, oy]: [f32; 2],
+    color: Color32,
+    screen: &impl Fn([f32; 2]) -> Pos2,
+) {
+    for span in spans {
+        let (x0, x1) = (span.x0 as f32 + ox, span.x1 as f32 + ox);
+        let (y0, y1) = (span.y as f32 + oy, span.y as f32 + 1.0 + oy);
+        let base = mesh.vertices.len() as u32;
+        for corner in [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] {
+            mesh.colored_vertex(screen(corner), color);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
 }
 
 /// `color` at `opacity` laid over one straight-alpha RGBA pixel.
@@ -187,7 +242,7 @@ fn erase_soft(pixels: &mut [u8], width: u32, cover: &Coverage, opacity: f32) {
 
 /// The Pictor's engine on an area rather than a line: `mask` (one byte a
 /// picture pixel of `size`) is its cover over a layer of `layer` pixels at
-/// `offset`. `color` none erases. The paint bucket and Lasso fill are
+/// `offset`. `color` none erases. The paint bucket and Close and fill are
 /// wrappers round this.
 #[allow(clippy::too_many_arguments, reason = "a fill names its whole setting")]
 pub(super) fn lay_area_cover(
@@ -337,8 +392,8 @@ fn lay_texture(
 /// A Pictor stroke under way.
 #[derive(Debug)]
 pub(crate) struct DrawStroke {
-    /// Lasso fill: the line is closed and its inside filled with it.
-    lasso: bool,
+    /// The stroke draws a selection: shown faded and without color.
+    sketch: bool,
     /// Where the layer sits in the picture.
     offset: [i64; 2],
     fitter: Fitter,
@@ -378,6 +433,49 @@ pub(crate) struct DrawStroke {
     /// The picture in the Texture box when the pen came down, laid on top
     /// of the stroke when it lifts.
     texture: Option<Arc<TextureTile>>,
+    /// The shape the drag lays instead of following the pen.
+    formation: Formation,
+    /// The inside of the line, closed, is filled too.
+    filled: bool,
+    /// Where the pen came down, and the formation's outline from there
+    /// (layer pixels).
+    start: Option<Vec2>,
+    outline: FittedLine,
+}
+
+/// The outline of `formation` dragged from `from` to `to`, `radius` thick:
+/// a rectangle or ellipse as wide and high as the drag. `uniform` makes
+/// it a square or circle, its side the longer of the two.
+fn formation_outline(
+    formation: Formation,
+    from: Vec2,
+    to: Vec2,
+    radius: f32,
+    uniform: bool,
+) -> FittedLine {
+    let (mut dx, mut dy) = (to.x - from.x, to.y - from.y);
+    if uniform {
+        let side = dx.abs().max(dy.abs());
+        (dx, dy) = (side.copysign(dx), side.copysign(dy));
+    }
+    if dx.abs().max(dy.abs()) < 0.5 {
+        return FittedLine::polygon([from], radius);
+    }
+    let (x0, x1) = (from.x.min(from.x + dx), from.x.max(from.x + dx));
+    let (y0, y1) = (from.y.min(from.y + dy), from.y.max(from.y + dy));
+    if formation == Formation::Circle {
+        let (rx, ry) = (0.5 * (x1 - x0), 0.5 * (y1 - y0));
+        let center = Vec2::new(x0 + rx, y0 + ry);
+        // Sides about 3 pixels long.
+        let sides = ((std::f32::consts::PI * (rx + ry) / 3.0).ceil() as u32).clamp(32, 720);
+        let points = (0..=sides).map(|k| {
+            let angle = (k % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+            Vec2::new(center.x + rx * angle.cos(), center.y + ry * angle.sin())
+        });
+        return FittedLine::polygon(points, radius);
+    }
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)];
+    FittedLine::polygon(corners.map(|(x, y)| Vec2::new(x, y)), radius)
 }
 
 impl DrawStroke {
@@ -412,13 +510,20 @@ impl DrawStroke {
         }
     }
 
-    /// The pointer or pen moved to `at` (picture pixels).
-    fn move_to(&mut self, at: Pos2, pressure: f32, time: f64) {
+    /// The pointer or pen moved to `at` (picture pixels); `uniform`
+    /// (Shift held) keeps a formation's sides equal.
+    fn move_to(&mut self, at: Pos2, pressure: f32, time: f64, uniform: bool) {
         let local = Vec2::new(
             at.x - self.offset[0] as f32,
             at.y - self.offset[1] as f32,
         );
-        self.take(local, pressure, time);
+        if self.formation != Formation::Free {
+            let from = *self.start.get_or_insert(local);
+            self.outline =
+                formation_outline(self.formation, from, local, 0.5 * self.size, uniform);
+        } else {
+            self.take(local, pressure, time);
+        }
         self.stale = true;
     }
 
@@ -490,6 +595,9 @@ impl DrawStroke {
 
     /// The fitted line, simplified as far as Stabilization says.
     fn steadied(&self) -> FittedLine {
+        if self.formation != Formation::Free {
+            return self.outline.clone();
+        }
         simplify_line(self.fitter.line(), dynamic_amount(self.size) * self.steady)
     }
 
@@ -537,39 +645,35 @@ impl DrawStroke {
     /// texture, so the cost follows the knots, not the brush size. `screen`
     /// takes a picture point to the screen.
     pub(crate) fn paint_preview(&self, painter: &Painter, screen: &impl Fn([f32; 2]) -> Pos2) {
-        let [r, g, b] = self.color;
+        // A selection being drawn: gray, half as solid, as its layer shows.
+        let [r, g, b] = if self.sketch && self.effect == Effect::Paint { [128; 3] } else { self.color };
         let shown = if matches!(self.effect, Effect::Blur | Effect::Liquify(_)) { self.opacity * 0.35 } else { self.opacity };
+        let shown = if self.sketch { shown * 0.5 } else { shown };
         let alpha = (shown * 255.0).round() as u8;
         let color = Color32::from_rgba_unmultiplied(r, g, b, alpha);
         let (ox, oy) = (self.offset[0] as f32, self.offset[1] as f32);
-        // Lasso fill shows the edge that will close it.
-        if self.lasso
-            && let (Some(first), Some(last)) = (self.line.knots().first(), self.line.knots().last())
-        {
-            let place = |p: Vec2| screen([p.x + ox, p.y + oy]);
-            let (a, b) = (last.pos, first.pos);
-            let closing = [(a, last.radius.max(0.5), b, first.radius.max(0.5))];
-            painter.add(Shape::mesh(vector_mesh(&closing, color, &place)));
-        }
+        let inside = if self.filled {
+            ring_spans(&self.line, self.clip)
+        } else {
+            Vec::new()
+        };
         let mut mesh = Mesh::default();
         // Small brushes: the true pixel filter, flat rectangles over the
-        // very pixels lifting will write.
+        // very pixels lifting will write. The inside is joined with the
+        // line's runs, so no pixel is shown twice as solid.
         if previews_as_pixels(self.size, self.opacity) {
-            let spans = self.rows.values().flatten().chain(&self.dot);
-            for span in joined(spans.copied().collect()) {
-                let (x0, x1) = (span.x0 as f32 + ox, span.x1 as f32 + ox);
-                let (y0, y1) = (span.y as f32 + oy, span.y as f32 + 1.0 + oy);
-                let base = mesh.vertices.len() as u32;
-                for corner in [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] {
-                    mesh.colored_vertex(screen(corner), color);
-                }
-                mesh.add_triangle(base, base + 1, base + 2);
-                mesh.add_triangle(base, base + 2, base + 3);
-            }
+            let spans = self.rows.values().flatten().chain(&self.dot).chain(&inside);
+            let spans = joined(spans.copied().collect());
+            span_quads(&mut mesh, &spans, [ox, oy], color, screen);
             if !mesh.is_empty() {
                 painter.add(Shape::mesh(mesh));
             }
             return;
+        }
+        // A filled shape shows its inside under the outline.
+        span_quads(&mut mesh, &inside, [ox, oy], color, screen);
+        if !mesh.is_empty() {
+            painter.add(Shape::mesh(mesh));
         }
         // Big brushes: the vector as it is, no filter.
         let place = |p: Vec2| screen([p.x + ox, p.y + oy]);
@@ -671,6 +775,52 @@ pub(super) fn vector_line(painter: &Painter, points: &[Pos2], stroke: egui::Stro
     }
 }
 
+/// The closed line through `points` (screen) as a dotted line, drawn by
+/// the Pictor's vector side: white dashes `dash` long on black, placed by
+/// the length along the line. Dashes off `view` are left out.
+pub(super) fn dotted_line(painter: &Painter, points: &[Pos2], view: Rect, dash: f32, width: f32) {
+    if points.len() < 2 || dash <= 0.0 || !view.intersects(Rect::from_points(points)) {
+        return;
+    }
+    vector_line(painter, points, egui::Stroke::new(width, Color32::BLACK));
+    let white = egui::Stroke::new(width, Color32::WHITE);
+    let mut run = Vec::new();
+    // How far into the dash and gap the line is.
+    let mut phase = 0.0_f32;
+    for pair in points.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        let length = from.distance(to);
+        let mut done = 0.0;
+        while done < length {
+            let lit = phase < dash;
+            let left = if lit { dash - phase } else { 2.0 * dash - phase };
+            let step = left.min(length - done);
+            if lit {
+                if run.is_empty() {
+                    run.push(from + (to - from) * (done / length));
+                }
+                run.push(from + (to - from) * ((done + step) / length));
+            }
+            done += step;
+            phase += step;
+            if step >= left {
+                if lit {
+                    if view.intersects(Rect::from_points(&run)) {
+                        vector_line(painter, &run, white);
+                    }
+                    run.clear();
+                    phase = dash;
+                } else {
+                    phase = 0.0;
+                }
+            }
+        }
+    }
+    if view.intersects(Rect::from_points(&run)) {
+        vector_line(painter, &run, white);
+    }
+}
+
 /// How far the lasso's line may stray from where the pen went (picture
 /// pixels).
 const LASSO_TOL: f32 = 0.5;
@@ -722,9 +872,11 @@ impl SuePaint {
     ) -> Option<DrawStroke> {
         let doc = self.docs.get(self.active)?;
         let size_across = size_across(sub.tip.size, sub.tip.screen_size, doc.view.zoom);
+        // Only the Pictor lists Formation.
+        let formation = if sub.tool == Tool::Pictor { sub.formation } else { Formation::Free };
         let steady = sub.stabilization.min(100) as f32 / 100.0;
         Some(DrawStroke {
-            lasso: sub.tool == Tool::Figure,
+            sketch: self.selection_session.is_some() && self.selection_session == self.layer(),
             offset,
             // Fitted as finely as the brush can show and no finer (see
             // `live_settings`), so a big brush has few knobs and a cheap
@@ -749,7 +901,7 @@ impl SuePaint {
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
             // No pressure reported: a mouse.
-            simulated: (sub.tip.smooth && self.pressure.is_none())
+            simulated: (formation == Formation::Free && sub.tip.smooth && self.pressure.is_none())
                 .then(|| Box::new(PenSim::new(size_across.max(0.5)))),
             last: None,
             clip: IRect::new(
@@ -764,6 +916,13 @@ impl SuePaint {
             steady,
             stale: false,
             texture: if effect == Effect::Paint { self.texture_box.tile() } else { None },
+            formation,
+            // Only the Pictor lists Filled.
+            filled: sub.tool == Tool::Pictor
+                && sub.filled
+                && !matches!(effect, Effect::Liquify(_)),
+            start: None,
+            outline: FittedLine::new(Mode::Smooth, 0.25),
         })
     }
 
@@ -776,10 +935,11 @@ impl SuePaint {
         let p = view.to_picture(viewport, size, pos);
         let pressure = self.pressure.unwrap_or(1.0);
         let time = self.clock.0;
+        let uniform = self.modifiers.shift;
         let Some(Gesture::Draw(stroke)) = self.gesture.as_mut() else {
             return;
         };
-        stroke.move_to(p, pressure, time);
+        stroke.move_to(p, pressure, time, uniform);
     }
 
     /// The Pictor lifted: the runs the preview showed are written to the
@@ -794,24 +954,24 @@ impl SuePaint {
         // within the stroke.
         let line = stroke.steadied().with_mode(Mode::Pixel);
         let mut spans = line.pixel_spans(stroke.clip);
-        let (lasso, clip, offset) = (stroke.lasso, stroke.clip, stroke.offset);
-        // Lasso fill stays within the selection.
-        let selection = lasso
+        let (clip, offset) = (stroke.clip, stroke.offset);
+        // A freehand fill stays within the selection.
+        let selection = (stroke.filled && stroke.formation == Formation::Free)
             .then(|| self.docs.get(self.active).and_then(|doc| doc.selection.clone()))
             .flatten();
         let (color, opacity) = (stroke.color, stroke.opacity);
         let (blur, blend) = (stroke.blur, stroke.blend);
         let (texture, scale) = (stroke.texture.take(), stroke.size);
         let effect = stroke.effect;
+        let filled = stroke.filled;
         let label = match effect {
-            Effect::Paint if lasso => tr!("figure"),
             Effect::Paint => tr!("tool-pictor"),
             Effect::Erase => tr!("eraser"),
             Effect::Blur | Effect::Liquify(_) => tr!("blend"),
         };
         let reach = (scale * BLUR_PER_SIZE).round().max(1.0) as usize;
         self.rewrite(cx, &label, |pixels, width, height| {
-            if lasso {
+            if filled {
                 spans.extend(inside_spans(&line, clip, width, height));
                 spans = joined(spans);
             }

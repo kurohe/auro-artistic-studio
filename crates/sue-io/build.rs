@@ -41,7 +41,8 @@ fn main() {
          /// projects. Content sniffing picks the handler first, the extension second.\n\
          #[must_use]\n\
          pub fn formats(registry: ComponentRegistry) -> FormatRegistry {\n\
-         let mut all: Vec<(u8, fn(&mut FormatRegistry, &mut Option<ComponentRegistry>))> = vec![\n",
+         type Register = fn(&mut FormatRegistry, &mut Option<ComponentRegistry>);\n\
+         let mut all: Vec<(u8, Register)> = vec![\n",
     );
     for (name, _) in &found {
         code.push_str(&format!("({name}::ORDER, {name}::register),\n"));

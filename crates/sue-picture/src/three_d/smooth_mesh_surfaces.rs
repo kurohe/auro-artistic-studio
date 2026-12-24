@@ -1,8 +1,6 @@
-//! Smooth surfaces for the 3D renderer: a mesh with a normal at every
-//! point, drawn with soft light, soft edges, guide lines lying on it, fine
-//! relief (the veins and tendons of a hand) and a shadow on the floor.
-//! Drawing figures and imported models are drawn this way; Sue Paint's
-//! plain shapes keep the flat renderer in the parent module.
+//! Surfaces for the 3D renderer, drawn faceted: every triangle is one
+//! color, set by how much it faces the light, with hard edges. Drawing
+//! figures and imported models are drawn this way.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -298,46 +296,8 @@ fn box_blur(values: &[f32], width: usize) -> Vec<f32> {
     out
 }
 
-/// A triangle as it lies on the finer picture: its corners there (and
-/// their depths), its twice signed area, and the rows and columns it
-/// may cover.
-#[derive(Clone, Copy)]
-struct Placed {
-    corners: [[f32; 3]; 3],
-    area: f32,
-    rows: [usize; 2],
-    columns: [usize; 2],
-}
-
-/// One band of the canvas's rows of [`Buffers`], for one worker to fill.
-struct Rows<'a> {
-    first: usize,
-    depth: &'a mut [f32],
-    normal: &'a mut [[f32; 3]],
-    light: &'a mut [f32],
-    fog: &'a mut [f32],
-    cover: &'a mut [f32],
-    color: &'a mut [[f32; 3]],
-    guide: &'a mut [f32],
-}
-
-/// One sample of the finer picture the surface is drawn into before it
-/// is brought down to the canvas.
-#[derive(Clone, Copy)]
-struct Sample {
-    depth: f32,
-    normal: [f32; 3],
-    light: f32,
-    fog: f32,
-    color: [f32; 3],
-}
-
 /// `surface` as `view` sees it on a `size` canvas, framed by `frame`:
-/// every pixel's depth, normal and light, how much of the pixel the
-/// surface covers (so its edge is soft), its guide lines and its shadow
-/// on the floor. `view.fast` draws without the finer picture, for while
-/// something is dragged.
-#[allow(clippy::needless_range_loop)]
+/// one tone for each triangle, from how much it faces the light.
 #[must_use]
 pub fn render_surface(
     surface: &Surface,
@@ -352,364 +312,109 @@ pub fn render_surface(
         normal: vec![[0.0; 3]; w * h],
         light: vec![0.0; w * h],
         fog: vec![0.0; w * h],
-        cover: vec![0.0; w * h],
+        cover: Vec::new(),
         guide: Vec::new(),
         floor: Vec::new(),
         color: Vec::new(),
         region: [0; 4],
     };
-    if surface.positions.is_empty() || w == 0 || h == 0 {
+    let points = surface.positions.len();
+    if points == 0 || w == 0 || h == 0 {
         return buffers;
     }
-    let lens = Camera::new(view, size, frame);
-    let light = light_of(view);
-    let seen: Vec<([f32; 3], [f32; 3])> = surface.positions.iter().map(|p| lens.see(*p)).collect();
-    let screen: Vec<[f32; 3]> = seen
-        .iter()
-        .map(|(_, c)| {
-            if c[2] > 0.05 {
-                lens.screen(*c)
-            } else {
-                [f32::NAN; 3]
-            }
-        })
-        .collect();
-    // The part of the canvas the surface can show on.
-    let (mut x0, mut y0, mut x1, mut y1) = (w as f32, h as f32, 0.0_f32, 0.0_f32);
-    for s in &screen {
-        if s[0].is_finite() {
-            x0 = x0.min(s[0]);
-            y0 = y0.min(s[1]);
-            x1 = x1.max(s[0]);
-            y1 = y1.max(s[1]);
-        }
-    }
-    let x0 = (x0.floor().max(0.0) as usize).min(w);
-    let y0 = (y0.floor().max(0.0) as usize).min(h);
-    let x1 = ((x1.ceil() + 1.0).max(0.0) as usize).min(w);
-    let y1 = ((y1.ceil() + 1.0).max(0.0) as usize).min(h);
-    if x1 <= x0 || y1 <= y0 {
-        return buffers;
-    }
-    if surface.colors.len() == surface.positions.len()
-        || (surface.uvs.len() == surface.positions.len() && !surface.textures.is_empty())
-    {
+    let tinted = surface.colors.len() == points;
+    let pictured = surface.uvs.len() == points && !surface.textures.is_empty();
+    if tinted || pictured {
         buffers.color = vec![[1.0; 3]; w * h];
     }
-    let fine = if view.fast { 1 } else { 2 };
-    let (tw, th) = ((x1 - x0) * fine, (y1 - y0) * fine);
-    // Its own colors, when it has any: a color at each point, pictures
-    // laid over its triangles, or both.
-    let tinted = surface.colors.len() == surface.positions.len();
-    let pictured = surface.uvs.len() == surface.positions.len() && !surface.textures.is_empty();
-    let colored = tinted || pictured;
+    let lens = Camera::new(view, size, frame);
+    let sun = light_of(view);
+    let seen: Vec<([f32; 3], [f32; 3])> = surface.positions.iter().map(|p| lens.see(*p)).collect();
     let (low, high) = seen
         .iter()
         .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), (p, _)| {
             (low.min(p[1]), high.max(p[1]))
         });
     let fog_top = low + (high - low) * view.fog_height;
-    let fog_at = |y: f32| {
-        if view.fog <= 0.0 || fog_top <= low {
-            return 0.0;
+    let mut region = [w, h, 0, 0];
+    for (face, t) in surface.indices.as_chunks::<3>().0.iter().enumerate() {
+        let ids = t.map(|i| i as usize);
+        if ids.iter().any(|&i| seen[i].1[2] <= 0.05) {
+            continue;
         }
-        (view.fog * ((fog_top - y) / (fog_top - low)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
-    };
-    let worlds: Vec<[f32; 3]> = seen.iter().map(|(p, _)| *p).collect();
-    let shadow = view
-        .floor
-        .then(|| ShadowMap::from_points(&worlds, &surface.indices, light));
-    let f = fine as f32;
-    let to_tile = |s: [f32; 3]| [(s[0] - x0 as f32) * f, (s[1] - y0 as f32) * f, s[2]];
-    let relief = surface
-        .relief
-        .as_deref()
-        .filter(|_| !surface.detail.is_empty());
-    // Where each triangle lies on the finer picture.
-    let triangles = surface.indices.as_chunks::<3>().0;
-    let placed: Vec<Option<Placed>> = triangles
-        .iter()
-        .map(|t| {
-            let [ia, ib, ic] = t.map(|i| i as usize);
-            if !(screen[ia][0].is_finite()
-                && screen[ib][0].is_finite()
-                && screen[ic][0].is_finite())
-            {
-                return None;
-            }
-            let [pa, pb, pc] = [ia, ib, ic].map(|i| to_tile(screen[i]));
-            let area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
-            if area.abs() < 1e-6 {
-                return None;
-            }
-            let bx0 = pa[0].min(pb[0]).min(pc[0]).floor().max(0.0) as usize;
-            let bx1 = (pa[0].max(pb[0]).max(pc[0]).ceil().max(0.0) as usize).min(tw);
-            let by0 = pa[1].min(pb[1]).min(pc[1]).floor().max(0.0) as usize;
-            let by1 = (pa[1].max(pb[1]).max(pc[1]).ceil().max(0.0) as usize).min(th);
-            (bx0 < bx1 && by0 < by1).then_some(Placed {
-                corners: [pa, pb, pc],
-                area,
-                rows: [by0, by1],
-                columns: [bx0, bx1],
-            })
-        })
-        .collect();
-    // Where sample `(x, y)` lies in triangle `on`: its three screen
-    // weights, or `None` outside it.
-    let weights = |on: &Placed, x: usize, y: usize| {
-        let [pa, pb, pc] = on.corners;
-        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        let wa = ((pb[0] - px) * (pc[1] - py) - (pb[1] - py) * (pc[0] - px)) / on.area;
-        let wb = ((pc[0] - px) * (pa[1] - py) - (pc[1] - py) * (pa[0] - px)) / on.area;
-        let wc = 1.0 - wa - wb;
-        (wa >= 0.0 && wb >= 0.0 && wc >= 0.0).then_some([wa, wb, wc])
-    };
-    // Guide lines on the finer picture, each from end to end with its
-    // depth at both.
-    let half = 0.55 * f;
-    let segments: Vec<([f32; 3], [f32; 3])> = surface
-        .guides
-        .iter()
-        .filter_map(|[a, b]| {
-            let (ca, cb) = (lens.see(*a).1, lens.see(*b).1);
-            (ca[2] > 0.05 && cb[2] > 0.05)
-                .then(|| (to_tile(lens.screen(ca)), to_tile(lens.screen(cb))))
-        })
-        .collect();
-    let guided = !surface.guides.is_empty();
-    if guided {
-        buffers.guide = vec![0.0; w * h];
-    }
-    // Band by band of the canvas's rows on the shared workers, each band
-    // its own rows of the finer picture: first which triangle is
-    // nearest at each sample (every triangle in order, as one pass
-    // would), then that one sample shaded once, the guide lines laid on
-    // it, and each canvas pixel the mean of its samples.
-    let share = 1.0 / (fine * fine) as f32;
-    let (from, to) = (y0 * w, y1 * w);
-    let mut rows: Vec<Mutex<Rows<'_>>> = Vec::new();
-    {
-        let per = (y1 - y0)
-            .div_ceil(crate::composite::workers().max(1) * 8)
-            .max(2)
-            * w;
-        let mut colors = buffers.color.get_mut(from..to).map(|c| c.chunks_mut(per));
-        let mut guides = buffers.guide.get_mut(from..to).map(|g| g.chunks_mut(per));
-        for (index, ((((depth, normal), light), fog), cover)) in buffers.depth[from..to]
-            .chunks_mut(per)
-            .zip(buffers.normal[from..to].chunks_mut(per))
-            .zip(buffers.light[from..to].chunks_mut(per))
-            .zip(buffers.fog[from..to].chunks_mut(per))
-            .zip(buffers.cover[from..to].chunks_mut(per))
-            .enumerate()
+        let [a, b, c] = ids.map(|i| seen[i].0);
+        let [pa, pb, pc] = ids.map(|i| lens.screen(seen[i].1));
+        let area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+        if area.abs() < 1e-6 {
+            continue;
+        }
+        let x0 = pa[0].min(pb[0]).min(pc[0]).floor().max(0.0) as usize;
+        let x1 = (pa[0].max(pb[0]).max(pc[0]).ceil().max(0.0) as usize).min(w);
+        let y0 = pa[1].min(pb[1]).min(pc[1]).floor().max(0.0) as usize;
+        let y1 = (pa[1].max(pb[1]).max(pc[1]).ceil().max(0.0) as usize).min(h);
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        // The whole face: one normal, one light, one color.
+        let mut normal = normalized(cross(sub(b, a), sub(c, a)));
+        if dot(normal, sub(lens.eye, a)) < 0.0 {
+            normal = normal.map(|value| -value);
+        }
+        let light = (view.ambient
+            + (1.0 - view.ambient) * view.intensity * dot(normal, sun).max(0.0))
+        .clamp(0.0, 1.0);
+        let mut color = [1.0; 3];
+        if tinted {
+            color = [0, 1, 2].map(|k| ids.iter().map(|&i| surface.colors[i][k]).sum::<f32>() / 3.0);
+        }
+        if pictured
+            && let Some(texture) = surface
+                .skins
+                .get(face)
+                .or(surface.skins.is_empty().then_some(&0))
+                .and_then(|skin| surface.textures.get(*skin as usize))
         {
-            rows.push(Mutex::new(Rows {
-                first: y0 + index * (per / w),
-                depth,
-                normal,
-                light,
-                fog,
-                cover,
-                color: colors.as_mut().and_then(Iterator::next).unwrap_or_default(),
-                guide: guides.as_mut().and_then(Iterator::next).unwrap_or_default(),
-            }));
+            let [u, v] = [0, 1].map(|k| ids.iter().map(|&i| surface.uvs[i][k]).sum::<f32>() / 3.0);
+            let texel = texture.at(u, v);
+            color = [0, 1, 2].map(|k| color[k] * texel[k]);
+        }
+        let middle = (a[1] + b[1] + c[1]) / 3.0;
+        let fog = if view.fog <= 0.0 || fog_top <= low {
+            0.0
+        } else {
+            (view.fog * ((fog_top - middle) / (fog_top - low)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
+        };
+        region = [region[0].min(x0), region[1].min(y0), region[2].max(x1), region[3].max(y1)];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let wa = ((pb[0] - px) * (pc[1] - py) - (pb[1] - py) * (pc[0] - px)) / area;
+                let wb = ((pc[0] - px) * (pa[1] - py) - (pc[1] - py) * (pa[0] - px)) / area;
+                let wc = 1.0 - wa - wb;
+                if wa < 0.0 || wb < 0.0 || wc < 0.0 {
+                    continue;
+                }
+                let depth = 1.0 / (wa / pa[2] + wb / pb[2] + wc / pc[2]);
+                let at = y * w + x;
+                if depth < buffers.depth[at] {
+                    buffers.depth[at] = depth;
+                    buffers.normal[at] = normal;
+                    buffers.light[at] = light;
+                    buffers.fog[at] = fog;
+                    if let Some(out) = buffers.color.get_mut(at) {
+                        *out = color;
+                    }
+                }
+            }
         }
     }
-    let _ = crate::composite::each_index(rows.len(), |index| {
-        let mut out = rows[index].lock().unwrap_or_else(PoisonError::into_inner);
-        let out = &mut *out;
-        let count = out.depth.len() / w;
-        // This band's rows of the finer picture.
-        let top = (out.first - y0) * fine;
-        let last = top + count * fine;
-        let empty = Sample {
-            depth: f32::INFINITY,
-            normal: [0.0; 3],
-            light: 0.0,
-            fog: 0.0,
-            color: [1.0; 3],
-        };
-        let mut samples = vec![empty; count * fine * tw];
-        let mut nearest = vec![u32::MAX; samples.len()];
-        for (face, on) in placed.iter().enumerate() {
-            let Some(on) = on else { continue };
-            if on.rows[1] <= top || on.rows[0] >= last {
-                continue;
-            }
-            let [pa, pb, pc] = on.corners;
-            for y in on.rows[0].max(top)..on.rows[1].min(last) {
-                for x in on.columns[0]..on.columns[1] {
-                    let Some([wa, wb, wc]) = weights(on, x, y) else {
-                        continue;
-                    };
-                    let (ka, kb, kc) = (wa / pa[2], wb / pb[2], wc / pc[2]);
-                    let depth = 1.0 / (ka + kb + kc);
-                    let at = (y - top) * tw + x;
-                    if depth >= samples[at].depth {
-                        continue;
-                    }
-                    samples[at].depth = depth;
-                    nearest[at] = face as u32;
-                }
-            }
-        }
-        for (at, face) in nearest.iter().enumerate() {
-            let face = *face as usize;
-            let Some(Some(on)) = placed.get(face) else {
-                continue;
-            };
-            let (x, y) = (at % tw, top + at / tw);
-            let Some([wa, wb, wc]) = weights(on, x, y) else {
-                continue;
-            };
-            let [pa, pb, pc] = on.corners;
-            let [ia, ib, ic] = triangles[face].map(|i| i as usize);
-            let (ka, kb, kc) = (wa / pa[2], wb / pb[2], wc / pc[2]);
-            let depth = 1.0 / (ka + kb + kc);
-            let (ka, kb, kc) = (ka * depth, kb * depth, kc * depth);
-            let mix = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
-                [0, 1, 2].map(|axis| ka * a[axis] + kb * b[axis] + kc * c[axis])
-            };
-            let world = mix(worlds[ia], worlds[ib], worlds[ic]);
-            let [na, nb, nc] = [ia, ib, ic].map(|i| surface.normals[i]);
-            let mut normal = normalized(mix(na, nb, nc));
-            if let Some(relief) = relief {
-                let [da, db, dc] = [ia, ib, ic].map(|i| surface.detail[i]);
-                let amount = ka * da[2] + kb * db[2] + kc * dc[2];
-                if amount > 0.01
-                    && let Some([across, up]) = surface.axes.get(da[3] as usize)
-                {
-                    let u = ka * da[0] + kb * db[0] + kc * dc[0];
-                    let v = ka * da[1] + kb * db[1] + kc * dc[1];
-                    let [su, sv] = relief.slope(u, v);
-                    normal =
-                        normalized([0, 1, 2].map(|axis| {
-                            normal[axis] - amount * (su * across[axis] + sv * up[axis])
-                        }));
-                }
-            }
-            // Toward the camera, whichever way the face winds.
-            let toward = normalized(sub(lens.eye, world));
-            if dot(normal, toward) < 0.0 {
-                normal = normal.map(|value| -value);
-            }
-            // Fake shading: one tone per face, from the way it faces.
-            let [a, b, c] = [ia, ib, ic].map(|i| worlds[i]);
-            let mut flat = normalized(cross(sub(b, a), sub(c, a)));
-            if dot(flat, toward) < 0.0 {
-                flat = flat.map(|value| -value);
-            }
-            let lit = view.ambient
-                + (1.0 - view.ambient) * view.intensity * dot(flat, light).max(0.0);
-            let mut color = if tinted {
-                mix(surface.colors[ia], surface.colors[ib], surface.colors[ic])
-            } else {
-                [1.0; 3]
-            };
-            if pictured
-                && let Some(texture) = surface
-                    .skins
-                    .get(face)
-                    .or(surface.skins.is_empty().then_some(&0))
-                    .and_then(|skin| surface.textures.get(*skin as usize))
-            {
-                let [ua, ub, uc] = [ia, ib, ic].map(|i| surface.uvs[i]);
-                let u = ka * ua[0] + kb * ub[0] + kc * uc[0];
-                let v = ka * ua[1] + kb * ub[1] + kc * uc[1];
-                let seen = texture.at(u, v);
-                color = [0, 1, 2].map(|k| color[k] * seen[k]);
-            }
-            samples[at] = Sample {
-                depth,
-                normal,
-                light: lit.clamp(0.0, 1.0),
-                fog: fog_at(world[1]),
-                color,
-            };
-        }
-        // Guide lines, lying on the surface: drawn where nothing nearer
-        // hides them.
-        let mut guide = vec![0.0_f32; if guided { samples.len() } else { 0 }];
-        for (sa, sb) in &segments {
-            let (sa, sb) = (*sa, *sb);
-            let gx0 = (sa[0].min(sb[0]) - half - 1.0).floor().max(0.0) as usize;
-            let gx1 = ((sa[0].max(sb[0]) + half + 2.0).max(0.0) as usize).min(tw);
-            let gy0 = (sa[1].min(sb[1]) - half - 1.0).floor().max(0.0) as usize;
-            let gy1 = ((sa[1].max(sb[1]) + half + 2.0).max(0.0) as usize).min(th);
-            let (gy0, gy1) = (gy0.max(top), gy1.min(last));
-            if gy0 >= gy1 {
-                continue;
-            }
-            let (dx, dy) = (sb[0] - sa[0], sb[1] - sa[1]);
-            let length = (dx * dx + dy * dy).max(1e-6);
-            for y in gy0..gy1 {
-                for x in gx0..gx1 {
-                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let along = (((px - sa[0]) * dx + (py - sa[1]) * dy) / length).clamp(0.0, 1.0);
-                    let (qx, qy) = (sa[0] + dx * along, sa[1] + dy * along);
-                    let distance = ((px - qx).powi(2) + (py - qy).powi(2)).sqrt();
-                    let ink = (half + 0.5 - distance).clamp(0.0, 1.0);
-                    if ink <= 0.0 {
-                        continue;
-                    }
-                    let depth = 1.0 / ((1.0 - along) / sa[2] + along / sb[2]);
-                    let at = (y - top) * tw + x;
-                    if depth <= samples[at].depth * 1.012 + 0.004 && samples[at].depth.is_finite() {
-                        guide[at] = guide[at].max(ink);
-                    }
-                }
-            }
-        }
-        // Down to the canvas: each pixel the mean of its samples.
-        for row in 0..count {
-            for x in x0..x1 {
-                let (mut depth, mut normal, mut lit, mut fog, mut hits, mut line) =
-                    (f32::INFINITY, [0.0_f32; 3], 0.0, 0.0, 0.0_f32, 0.0);
-                let mut color = [0.0_f32; 3];
-                for sy in 0..fine {
-                    for sx in 0..fine {
-                        let at = (row * fine + sy) * tw + (x - x0) * fine + sx;
-                        let sample = &samples[at];
-                        if sample.depth.is_finite() {
-                            depth = depth.min(sample.depth);
-                            for axis in 0..3 {
-                                normal[axis] += sample.normal[axis];
-                            }
-                            lit += sample.light;
-                            fog += sample.fog;
-                            for k in 0..3 {
-                                color[k] += sample.color[k];
-                            }
-                            hits += 1.0;
-                        }
-                        if guided {
-                            line += guide[at];
-                        }
-                    }
-                }
-                if hits > 0.0 {
-                    let to = row * w + x;
-                    out.depth[to] = depth;
-                    out.normal[to] = normalized(normal);
-                    out.light[to] = lit / hits;
-                    out.fog[to] = fog / hits;
-                    out.cover[to] = hits * share;
-                    if colored {
-                        out.color[to] = color.map(|value| value / hits);
-                    }
-                    if guided {
-                        out.guide[to] = line * share;
-                    }
-                }
-            }
-        }
-    });
-    drop(rows);
-    buffers.region = [x0, y0, x1, y1].map(|value| value as u32);
-    if view.floor
-        && let Some(shadow) = &shadow
-    {
-        buffers.floor = floor_shadow(&lens, shadow, low, [w, h], &buffers);
+    if region[2] > region[0] {
+        buffers.region = region.map(|value| value as u32);
+    }
+    if view.floor {
+        let worlds: Vec<[f32; 3]> = seen.iter().map(|(p, _)| *p).collect();
+        let shadow = ShadowMap::from_points(&worlds, &surface.indices, sun);
+        buffers.floor = floor_shadow(&lens, &shadow, low, [w, h], &buffers);
         buffers.region = [0, 0, size[0], size[1]];
     }
     buffers

@@ -59,6 +59,18 @@ pub fn absorbed_of(arena: &Arena, layer: EntityId) -> Vec<EntityId> {
     arena.relations().targets(layer, ABSORBED)
 }
 
+/// The layers selection layer `layer` took pixels from.
+#[must_use]
+pub fn taken_from(arena: &Arena, layer: EntityId) -> Vec<EntityId> {
+    absorbed_of(arena, layer)
+        .into_iter()
+        .filter_map(|piece| arena.get_by_id(piece).ok())
+        .filter_map(|piece| piece.property(FROM).and_then(Value::as_entity))
+        // The piece holding its own shape is not one taken.
+        .filter(|from| *from != layer)
+        .collect()
+}
+
 /// The raster layers below `layer` in its folder (nested folders' layers
 /// included), nearest first.
 fn below_in_folder(arena: &Arena, layer: EntityId) -> Vec<Source> {
@@ -216,7 +228,12 @@ fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Res
     // The pieces laid one over another, farthest first.
     let mut content = vec![0u8; (sw * sh * 4) as usize];
     for gave in taken.iter().rev() {
-        for (dst, src) in content.chunks_exact_mut(4).zip(gave.chunks_exact(4)) {
+        for (dst, src) in content
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(gave.as_chunks::<4>().0)
+        {
             over(dst, src);
         }
     }
@@ -269,12 +286,12 @@ pub fn confirm_selection(
             .filter(|id| *id == layer || picked.contains(id))
             .filter(|id| folder_of(arena, *id) == parent)
             .collect();
-        if ids.len() > 1 {
-            if let Some((group, folder)) = folder_insert(arena, picture, &ids) {
-                edit = edit
-                    .then(group)
-                    .then(SetProperty::new(folder, HIDDEN_GROUP, true));
-            }
+        if ids.len() > 1
+            && let Some((group, folder)) = folder_insert(arena, picture, &ids)
+        {
+            edit = edit
+                .then(group)
+                .then(SetProperty::new(folder, HIDDEN_GROUP, true));
         }
     }
     Ok(edit.then(taking))
@@ -346,7 +363,12 @@ fn give_back(
         piece.to_vec()
     } else {
         let mut after = before.clone();
-        for (now, back) in after.chunks_exact_mut(4).zip(piece.chunks_exact(4)) {
+        for (now, back) in after
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(piece.as_chunks::<4>().0)
+        {
             if back[3] == 0 {
                 continue;
             }

@@ -177,13 +177,6 @@ impl JobPool {
         }
     }
 
-    /// A pool that leaves one core for the interface.
-    #[must_use]
-    pub fn for_this_machine() -> Self {
-        let cores = std::thread::available_parallelism().map_or(2, usize::from);
-        Self::new(cores.saturating_sub(1).clamp(1, 8))
-    }
-
     /// Number of workers.
     #[must_use]
     pub fn threads(&self) -> usize {

@@ -54,7 +54,7 @@ pub fn filters(
         });
         area.add_space(8.0);
     }
-    let labels: Vec<String> = cx.work.labels().iter().cloned().collect();
+    let labels: Vec<String> = cx.work.labels().to_vec();
     area.horizontal_wrapped(|ui| {
         name(ui, tr!("start-type"));
         for kind in Type::ALL {

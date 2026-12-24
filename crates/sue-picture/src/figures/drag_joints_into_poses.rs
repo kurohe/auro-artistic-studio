@@ -9,7 +9,7 @@
 
 use super::rig;
 use super::{
-    Body, IDENTITY, Mat3, Pose, apply, between, degrees, euler, mul, transpose, unit,
+    Body, IDENTITY, Mat3, Pose, apply, between, degrees, mul, transpose, unit,
 };
 
 /// How far each of a joint's three turns may go, in degrees: least and
@@ -63,26 +63,12 @@ pub fn limited(pose: &Pose, body: &Body) -> Pose {
 fn own_space(body: &Body, p: [f32; 3]) -> [f32; 3] {
     let stand = body.place.matrix();
     let rel = [0, 1, 2].map(|axis| p[axis] - body.place.position[axis]);
-    let mut local = apply(&transpose(&stand), rel);
-    if rig::is_mirrored(body) {
-        local[0] = -local[0];
-    }
-    local
+    apply(&transpose(&stand), rel)
 }
 
 /// A turn of the world as the figure's own space has it.
 fn own_turn(body: &Body, world: &Mat3) -> Mat3 {
-    let mut own = mul(&transpose(&body.place.matrix()), world);
-    if rig::is_mirrored(body) {
-        for (row, line) in own.iter_mut().enumerate() {
-            for (column, value) in line.iter_mut().enumerate() {
-                if (row == 0) != (column == 0) {
-                    *value = -*value;
-                }
-            }
-        }
-    }
-    own
+    mul(&transpose(&body.place.matrix()), world)
 }
 
 fn minus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -338,13 +324,46 @@ pub fn moved(
     (out, position)
 }
 
-/// A joint's turn with `by` degrees more about its own axis `axis` (0
-/// x, 1 y, 2 z): what a ring of the rotation manipulator does.
+/// `pose` with joint `joint` rolled by `by` degrees about the world axis
+/// `axis`: the joint copies the turn given to its drag sphere.
 #[must_use]
-pub fn turned(turn: [f32; 3], axis: usize, by: f32) -> [f32; 3] {
-    let mut step = [0.0; 3];
-    step[axis.min(2)] = by;
-    degrees(&mul(&euler(turn), &euler(step)))
+pub fn rolled(
+    pose: &Pose,
+    body: &Body,
+    joint: usize,
+    axis: [f32; 3],
+    by: f32,
+    keep: bool,
+) -> Pose {
+    let shaped = rig::shaped(body);
+    let mut out = pose.clone();
+    let placed = super::solve(pose, body);
+    let (Some(axis), Some(table), Some(&(_, frame))) =
+        (unit(axis), shaped.joints.get(joint), placed.get(joint))
+    else {
+        return out;
+    };
+    let (sin, cos) = by.to_radians().sin_cos();
+    let [x, y, z] = axis;
+    let t = 1.0 - cos;
+    let spin = [
+        [t * x * x + cos, t * x * y - sin * z, t * x * z + sin * y],
+        [t * x * y + sin * z, t * y * y + cos, t * y * z - sin * x],
+        [t * x * z - sin * y, t * y * z + sin * x, t * z * z + cos],
+    ];
+    let own = rig::posed(pose, &shaped, body);
+    let parent = table.parent.map_or(IDENTITY, |parent| own[parent].1);
+    if out.0.len() <= joint {
+        out.0.resize(joint + 1, [0.0; 3]);
+    }
+    out.0[joint] = degrees(&mul(
+        &transpose(&parent),
+        &own_turn(body, &mul(&spin, &frame)),
+    ));
+    if keep {
+        out.0[joint] = clamped(out.0[joint], &limits(body, joint));
+    }
+    out
 }
 
 /// `pose` (made on a figure with the joints `from`) as it lies on a

@@ -1,7 +1,9 @@
 //! What is drawn over the picture: selections, shape previews, the
 //! brush outline, grids and rulers.
 
-use super::draw::vector_line;
+use std::hash::{Hash, Hasher};
+
+use super::draw::{dotted_line, vector_line};
 use sue_wm::ui::DotPaint;
 use egui::{Color32, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2};
 
@@ -18,10 +20,6 @@ const TITLE_SAFE: f32 = 0.8;
 
 /// A pinned joint's square, in small rings across.
 const PIN_SIDE: f32 = 2.6;
-/// How far back an arrow head of the translate manipulator reaches and
-/// how wide half of it is, in small rings.
-const ARROW_BACK: f32 = 0.6;
-const ARROW_HALF: f32 = 0.8;
 
 impl SuePaint {
     pub(super) fn overlays(
@@ -176,6 +174,46 @@ impl SuePaint {
                 );
                 y += tall;
                 screen_number += 1;
+            }
+        }
+        // A selection being drawn: a dotted line round every pixel painted
+        // on its layer at all.
+        if let Some(layer) = self.selection_session
+            && self.toolbox.current().dotted_outline
+            && sue_model::picture::picture_of(&cx.world.arena, layer) == Some(doc.picture)
+            && let Ok(entity) = cx.world.arena.get_by_id(layer)
+            && let Some(raster) = doc::raster(&cx.world.arena, layer)
+        {
+            let style = sue_model::picture::LayerStyle::of(entity);
+            if style.visible {
+                let mut hasher = std::hash::DefaultHasher::new();
+                (layer.to_u128(), style.offset).hash(&mut hasher);
+                (raster.width(), raster.height()).hash(&mut hasher);
+                raster.tile_revisions().hash(&mut hasher);
+                let stamp = hasher.finish();
+                if self.sketch_edges.as_ref().is_none_or(|(seen, _)| *seen != stamp) {
+                    let painted: Vec<bool> = raster.bytes().map_or_else(Vec::new, |bytes| {
+                        bytes.chunks_exact(4).map(|pixel| pixel[3] > 0).collect()
+                    });
+                    let lines = sue_draw::vector_outlines(&painted, raster.width(), raster.height());
+                    self.sketch_edges = Some((stamp, lines));
+                }
+                if let Some((_, lines)) = &self.sketch_edges {
+                    let [dx, dy] = style.offset.map(|value| value as f32);
+                    let place = |p: sue_draw::Vec2| screen([p.x + dx, p.y + dy]);
+                    // Half a point from the curve at any zoom.
+                    let tol = (0.5 / view.zoom.max(1e-3)).clamp(0.05, 1.0);
+                    for line in lines {
+                        let pieces = line.polyline(tol);
+                        let points: Vec<Pos2> = pieces
+                            .first()
+                            .map(|piece| place(piece.0))
+                            .into_iter()
+                            .chain(pieces.iter().map(|piece| place(piece.2)))
+                            .collect();
+                        dotted_line(&painter, &points, viewport, 4.0, marks::hair(theme));
+                    }
+                }
             }
         }
         // The selection.
@@ -389,23 +427,8 @@ impl SuePaint {
             let chosen = self.figure_joint;
             let joints = body.joints();
             let pins = crate::figure::pins_of(model);
-            // A body's fingers show their bones only while one of that
-            // hand's is picked, so the hand is not a knot of dots.
-            let hand_of = |joint: usize| -> Option<usize> {
-                (body.kind == crate::figure::Kind::Body && (21..51).contains(&joint))
-                    .then(|| (joint - 21) / 15)
-            };
-            let open_hand = chosen.and_then(|joint| {
-                hand_of(joint).or(match joint {
-                    7 => Some(0),
-                    10 => Some(1),
-                    _ => None,
-                })
-            });
             for (joint, (start, end)) in crate::figure::bones(&pose, &body).iter().enumerate() {
-                if joints.get(joint).is_some_and(|joint| joint.name.is_empty())
-                    || hand_of(joint).is_some_and(|hand| open_hand != Some(hand))
-                {
+                if joints.get(joint).is_some_and(|joint| joint.name.is_empty()) {
                     continue;
                 }
                 let (Some(a), Some(b)) = (place(*start), place(*end)) else {
@@ -447,52 +470,23 @@ impl SuePaint {
                         Color32::from_rgb(80, 160, 255)
                     });
             }
-            // The rotation manipulator: a ring for each of the picked
-            // joint's own axes, to turn it about that axis alone.
-            if let Some(rings) = chosen.and_then(|joint| crate::figure::rings(&pose, &body, joint))
+            // The picked joint's drag sphere.
+            if let Some(center) = chosen
+                .and_then(|joint| crate::figure::handle_at(&pose, &body, joint))
+                .and_then(place)
             {
-                for (ring, color) in rings.iter().zip([
-                    Color32::from_rgb(235, 80, 80),
-                    Color32::from_rgb(80, 190, 90),
-                    Color32::from_rgb(80, 130, 245),
-                ]) {
-                    let points: Vec<egui::Pos2> =
-                        ring.iter().filter_map(|point| place(*point)).collect();
-                    painter.add(egui::Shape::line(
-                        points,
-                        Stroke::new(marks::heavy(theme), color),
-                    ));
-                }
-            }
-            // The translate manipulator at the root: an arrow along
-            // each of the world's axes, to move the whole body.
-            if let Some(arrows) =
-                chosen.and_then(|joint| crate::figure::arrows(&pose, &body, joint))
-            {
-                for ([from, to], color) in arrows.iter().zip([
-                    Color32::from_rgb(235, 80, 80),
-                    Color32::from_rgb(80, 190, 90),
-                    Color32::from_rgb(80, 130, 245),
-                ]) {
-                    let (Some(a), Some(b)) = (place(*from), place(*to)) else {
-                        continue;
-                    };
-                    let stroke = Stroke::new(marks::heavy(theme), color);
-                    painter.line_segment([a, b], stroke);
-                    // The arrow's head.
-                    let along = (b - a).normalized();
-                    let across = egui::Vec2::new(-along.y, along.x);
-                    let head = marks::ring_small(theme);
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![
-                            b + along * head,
-                            b - along * head * ARROW_BACK + across * head * ARROW_HALF,
-                            b - along * head * ARROW_BACK - across * head * ARROW_HALF,
-                        ],
-                        color,
-                        Stroke::NONE,
-                    ));
-                }
+                let radius = crate::figure::SPHERE_RADIUS;
+                painter.circle_filled(center, radius, Color32::from_rgba_unmultiplied(255, 170, 40, 170));
+                painter.circle_stroke(
+                    center,
+                    radius,
+                    Stroke::new(marks::hair(theme), Color32::from_black_alpha(200)),
+                );
+                painter.circle_filled(
+                    center - egui::Vec2::splat(radius * 0.35),
+                    radius * 0.25,
+                    Color32::from_white_alpha(200),
+                );
             }
         }
         if response.hovered()

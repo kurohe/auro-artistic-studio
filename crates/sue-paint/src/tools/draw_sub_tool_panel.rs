@@ -172,7 +172,7 @@ impl SuePaint {
             .map(|sub| crate::localize(&sub.name))
             .collect();
         // Sample strokes when the entry is a painting tool's, whichever
-        // sub tool is picked (Fill's Lasso fill is a Figure sub tool).
+        // sub tool is picked.
         let paints = entry.kind.paints();
         let line = density.row();
         let mut rows: Vec<(usize, Rect)> = Vec::new();

@@ -388,9 +388,11 @@ impl SuePaint {
             .search
             .clone()
             .filter(SearchLayer::is_active);
+        let unlisted = self.unlisted_layer();
         let shown: Vec<EntityId> = stack
             .iter()
             .filter(|info| !doc::is_hidden_group(arena, info.id))
+            .filter(|info| unlisted != Some(info.id))
             .filter(|info| match &search {
                 Some(search) => search.matches(arena, info.id),
                 None => doc::folders_around(arena, info.id)

@@ -127,8 +127,7 @@ impl Shell {
         self.toasts.len()
     }
 
-    /// Takes every notice away at once, without a word (scripted runs:
-    /// a tour that shows notices puts the window back as it found it).
+    /// Takes every notice off the stack at once.
     pub fn clear_notices(&mut self) {
         self.toasts.clear();
         self.revealed.clear();
@@ -136,8 +135,7 @@ impl Shell {
         self.touch();
     }
 
-    /// Where the button that unfolds the notices ("2 more") or folds them
-    /// again was drawn last, while there is one.
+    /// Where the button that folds or unfolds the notices was drawn.
     #[must_use]
     pub fn notices_fold_rect(&self) -> Option<Rect> {
         self.toasts.fold_rect()

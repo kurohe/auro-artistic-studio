@@ -20,6 +20,13 @@ pub enum BrushOption {
     AreaScaling,
     /// Refer multiple with what it shows while on.
     Refer,
+    /// The shape a drag lays: freehand, square or circle.
+    Formation,
+    /// Whether the shape, the freehand one too, is filled or only outlined.
+    Filled,
+    /// A dotted line round every pixel painted at all, as a selection
+    /// shows. No brush engine lists it; drawing a selection uses it.
+    DottedOutline,
 }
 
 /// A heading of the checklist.
@@ -56,24 +63,17 @@ pub const PICTOR: &[Section] = &[
     },
     Section {
         kind: SectionKind::Shape,
-        options: &[BrushOption::Texture, BrushOption::BlurEdge],
+        options: &[
+            BrushOption::Formation,
+            BrushOption::Filled,
+            BrushOption::Texture,
+            BrushOption::BlurEdge,
+        ],
     },
 ];
 
 /// The Eraser's checklist: the Pictor's without Texture and Blending mode.
 pub const ERASER: &[Section] = &[
-    Section {
-        kind: SectionKind::Basic,
-        options: STROKE,
-    },
-    Section {
-        kind: SectionKind::Shape,
-        options: &[BrushOption::BlurEdge],
-    },
-];
-
-/// Lasso fill's checklist: the Pictor's stroke, closed and filled.
-pub const LASSO: &[Section] = &[
     Section {
         kind: SectionKind::Basic,
         options: STROKE,

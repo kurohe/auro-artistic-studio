@@ -24,30 +24,6 @@ fn the_wheel_over_the_blend_list_steps_the_mode_and_shows_it() {
 }
 
 #[test]
-fn the_mask_link_unlinks_and_links_back_as_steps() {
-    let mut driver = PaintDriver::new("paint-layer-mask-link");
-    let layer = *driver.stack().last().unwrap();
-    driver.command("layer.mask.outside");
-    driver.settle(3);
-    let linked = |driver: &PaintDriver| {
-        sue_paint::doc::mask_linked(&driver.runtime.engine.world.arena, layer)
-    };
-    assert!(linked(&driver));
-    undo_pair(&mut driver, |driver| {
-        driver.click_control("Unlink Mask from Layer");
-    });
-    assert!(!linked(&driver));
-    let at = sue_paint::doc::mask_offset(&driver.runtime.engine.world.arena, layer);
-    driver.click_control("Link Mask to Layer");
-    assert!(linked(&driver));
-    assert_eq!(
-        sue_paint::doc::mask_offset(&driver.runtime.engine.world.arena, layer),
-        at,
-        "the mask stays where it is on the canvas"
-    );
-}
-
-#[test]
 fn boxes_and_shift_pick_several_and_lock_hide_and_delete_take_them_all() {
     let mut driver = PaintDriver::new("paint-layer-pick");
     driver.command("layer.new");

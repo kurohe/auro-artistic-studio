@@ -328,15 +328,15 @@ impl SettingsPage {
         }
     }
 
+    /// Every item of every group, top to bottom: what the page shows.
+    pub fn claims(&self) -> impl Iterator<Item = &SettingsItem> {
+        self.groups.iter().flat_map(|group| group.items.iter())
+    }
+
     /// `true` if `id` opens this page.
     #[must_use]
     pub fn answers(&self, id: &str) -> bool {
         self.id == id || self.aliases.iter().any(|alias| alias == id)
-    }
-
-    /// Every rice path or section this page shows.
-    pub fn claims(&self) -> impl Iterator<Item = &SettingsItem> {
-        self.groups.iter().flat_map(|group| &group.items)
     }
 }
 

@@ -139,11 +139,6 @@ impl Entity {
         self.id
     }
 
-    /// Gives a detached entity a new id (copies, see `Bundle::renew_ids`).
-    pub(crate) fn set_id(&mut self, id: EntityId) {
-        self.id = id;
-    }
-
     /// Human-readable name, e.g. a file name.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -179,11 +174,6 @@ impl Entity {
     /// asset (where it came from, how it was decoded); it is not edit state.
     pub fn set_meta(&mut self, key: impl Into<String>, value: impl Into<String>) -> Option<String> {
         self.metadata.insert(key.into(), value.into())
-    }
-
-    /// Removes a metadata value.
-    pub fn remove_meta(&mut self, key: &str) -> Option<String> {
-        self.metadata.remove(key)
     }
 
     /// All metadata, ordered by key.

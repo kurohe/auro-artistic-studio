@@ -42,12 +42,6 @@ impl OsFamily {
         }
     }
 
-    /// `true` for Android and iOS.
-    #[must_use]
-    pub const fn is_mobile(self) -> bool {
-        matches!(self, Self::Android | Self::Ios)
-    }
-
     /// Display name.
     #[must_use]
     pub const fn name(self) -> &'static str {

@@ -15,8 +15,6 @@ use egui::pos2;
 
 // Helpers, as the tutorial tests have them.
 
-
-
 fn layers(paint: &PaintDriver) -> Vec<sue_paint::doc::LayerInfo> {
     sue_paint::doc::layers(&paint.runtime.engine.world.arena, picture(paint))
 }
@@ -379,90 +377,6 @@ fn step_00_11_44_fg_38_new_layer_file_object() {
     pen_stroke(&mut paint, 0.0);
     assert!(ink(&paint, layer.id) >= before);
     assert_ne!(pixels(&paint, layer.id), second, "the pen drew on it");
-}
-
-/// 00:11:50, FGV-6: Layer Settings, Display palette colors in parent
-/// folder (the folder's row shows the colors of what it holds) and on
-/// canvas (each layer's drawing shows in its palette color, the picture
-/// itself unchanged).
-#[test]
-fn step_00_11_50_fgv_6_palette_colors_in_parent_folder_and_on_canvas() {
-    let mut paint = PaintDriver::new("p6-palette-colors");
-    let layer_menu = menu_commands("Layer");
-    for command in ["layer.palette_in_folder", "layer.palette_on_canvas"] {
-        assert!(layer_menu.contains(&command.to_owned()), "{command}");
-    }
-    let layer = new_layer(&mut paint);
-    let layer_name = layers(&paint).last().unwrap().name.clone();
-    paint.command("layer.folder_insert");
-    paint.settle(4);
-    assert!(
-        sue_paint::doc::folders_around(&paint.runtime.engine.world.arena, layer).len() == 1,
-        "the new layer is in the folder"
-    );
-    paint.click_text(&layer_name);
-    pen_stroke(&mut paint, 0.0);
-    paint.command("layer.palette_color.red");
-    paint.settle(4);
-    let chip = format!("{} inside", label_of("layer.palette_color.red"));
-    assert!(!names(&mut paint).contains(&chip), "off at first");
-    // In the parent folder: a setting, so the document stays as it is.
-    let document = arena_bytes(&paint);
-    paint.command("layer.palette_in_folder");
-    paint.settle(4);
-    assert!(rice_bool(&paint, "sue_paint.palette_in_folder"));
-    let seen = names(&mut paint);
-    assert!(seen.contains(&chip), "{chip:?} in {seen:?}");
-    assert!(arena_bytes(&paint) == document);
-    // On the canvas: Obtain Display Color picks what the canvas shows.
-    let picked_ink = |paint: &mut PaintDriver| {
-        dismiss(paint);
-        paint.command("tool.eyedropper");
-        paint.settle(2);
-        paint.click_text("Obtain Display Color");
-        let at = middle(paint);
-        click_at(paint, at);
-        let probe = new_layer(paint);
-        pen_stroke(paint, 0.0);
-        let found = pixels(paint, probe)
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .max_by_key(|pixel| pixel[3])
-            .copied()
-            .filter(|pixel| pixel[3] > 0)
-            .unwrap_or_else(|| {
-                panic!(
-                    "the probe stroke inks: {} {:?}",
-                    said(paint),
-                    layers(paint)
-                        .iter()
-                        .map(|info| (info.name.clone(), ink(paint, info.id)))
-                        .collect::<Vec<_>>()
-                )
-            });
-        undo(paint);
-        undo(paint);
-        found
-    };
-    let neutral =
-        |pixel: [u8; 4]| pixel[0].abs_diff(pixel[1]) < 16 && pixel[1].abs_diff(pixel[2]) < 16;
-    let plain = picked_ink(&mut paint);
-    assert!(neutral(plain), "gray as drawn: {plain:?}");
-    paint.command("layer.palette_on_canvas");
-    paint.settle(6);
-    assert!(rice_bool(&paint, "sue_paint.palette_on_canvas"));
-    let shown = picked_ink(&mut paint);
-    assert!(
-        shown[0] > shown[1].saturating_add(60) && shown[0] > shown[2].saturating_add(60),
-        "the canvas shows it red: {shown:?}"
-    );
-    assert!(arena_bytes(&paint) == document, "the picture is unchanged");
-    // Off again, the canvas shows the ink as drawn.
-    paint.command("layer.palette_on_canvas");
-    paint.settle(6);
-    let again = picked_ink(&mut paint);
-    assert!(neutral(again), "{again:?}");
 }
 
 // B. Auto Action.

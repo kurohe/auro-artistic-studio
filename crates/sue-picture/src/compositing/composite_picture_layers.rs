@@ -173,6 +173,9 @@ pub struct Compositor {
     /// Each layer's palette color shows on the canvas (see
     /// [`Self::set_palette_colors`]).
     palette_colors: bool,
+    /// The layer a selection is being drawn on (see
+    /// [`Self::set_selection_sketch`]).
+    sketch: Option<EntityId>,
     /// There was no memory for the screen image, and nobody was told yet.
     starved: bool,
     /// What each tile showed when the screen image was last known to
@@ -240,6 +243,7 @@ impl Compositor {
             occupancy: std::collections::HashMap::new(),
             live: None,
             palette_colors: false,
+            sketch: None,
             starved: false,
             looks: None,
             calm: 0,
@@ -257,6 +261,17 @@ impl Compositor {
     /// since the last call: true once, for a word to the person.
     pub fn take_starved(&mut self) -> bool {
         std::mem::take(&mut self.starved)
+    }
+
+    /// Shows `layer`, one a selection is being drawn on, half as solid and
+    /// in plain gray (`None`: no layer so). Only the screen image changes,
+    /// never the layer; composited on the next [`Self::sync`].
+    pub fn set_selection_sketch(&mut self, layer: Option<EntityId>) {
+        if self.sketch != layer {
+            self.sketch = layer;
+            self.view_changed = true;
+            self.focus = None;
+        }
     }
 
     /// Shows `live` (a stroke not yet in its layer's pixels) over its

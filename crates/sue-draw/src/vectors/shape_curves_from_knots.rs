@@ -80,6 +80,17 @@ impl FittedLine {
         line.knots.extend(points.into_iter().map(|pos| Knot::new(pos, 0.5)));
         line
     }
+    /// Straight sides from each of `points` to the next, `radius` thick,
+    /// with sharp corners. Repeat the first point to close the shape.
+    pub fn polygon(points: impl IntoIterator<Item = Vec2>, radius: f32) -> Self {
+        let mut line = Self::new(Mode::Smooth, 0.25);
+        line.knots.extend(points.into_iter().map(|pos| Knot {
+            pos,
+            radius,
+            turn: Some(Vec2::ZERO),
+        }));
+        line
+    }
     pub fn knots(&self) -> &[Knot] {
         &self.knots
     }

@@ -25,7 +25,7 @@ pub use sue_pkg::{
 };
 
 /// The manifests of the packages Sue names itself.
-pub const BUILT_IN: [&str; 1] = [include_str!("../packages/hand-tracking.suepkg")];
+pub const BUILT_IN: [&str; 0] = [];
 
 /// The folder, inside the package home, that keeps the manifests people
 /// added from files.

@@ -31,6 +31,29 @@ use crate::Theme;
 use crate::icons::Icon;
 use crate::ui::{Density, Tab, TabStrip};
 
+/// Where [`DockLayout::splitters`] keeps the bottom row's place.
+fn bottom_row_id() -> Id {
+    Id::unique("sue-dock-bottom-row")
+}
+
+/// A place kept in the last frame (or this one).
+fn fresh_place(ctx: &egui::Context, id: Id) -> Option<Rect> {
+    let (pass, rect) = ctx.data(|data| data.get_temp::<(u64, Rect)>(id))?;
+    (ctx.cumulative_pass_nr().saturating_sub(pass) <= 1).then_some(rect)
+}
+
+/// The bottom row (the Timeline's) as the last frame laid it.
+#[must_use]
+pub fn bottom_row(ctx: &egui::Context) -> Option<Rect> {
+    fresh_place(ctx, bottom_row_id())
+}
+
+/// Where the last frame drew the tab of the palette named `name`.
+#[must_use]
+pub fn tab_place_named(ctx: &egui::Context, name: &str) -> Option<Rect> {
+    fresh_place(ctx, lay_out_tab_groups::tab_name_id(name))
+}
+
 /// The width of the icon strip.
 pub const STRIP: f32 = 34.0;
 

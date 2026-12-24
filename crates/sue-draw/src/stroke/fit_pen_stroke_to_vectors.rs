@@ -99,18 +99,18 @@ impl Fitter {
         }
         let dist = l2.sqrt();
         let u = v * (1.0 / dist);
-        if let Some(c) = self.cone {
-            if c.lo.cross(u) < -EPS || u.cross(c.hi) < -EPS {
-                return false;
-            }
+        if let Some(c) = self.cone
+            && (c.lo.cross(u) < -EPS || u.cross(c.hi) < -EPS)
+        {
+            return false;
         }
         let slope = (d.radius - a.radius) / dist;
         let lo_s = (d.radius - self.s.rad_tol - a.radius) / dist;
         let hi_s = (d.radius + self.s.rad_tol - a.radius) / dist;
-        if let Some((smin, smax)) = self.slope {
-            if slope < smin || slope > smax {
-                return false;
-            }
+        if let Some((smin, smax)) = self.slope
+            && (slope < smin || slope > smax)
+        {
+            return false;
         }
         // The half-angle `asin(s)` is used through its sine `s` and cosine.
         let s = tol / dist;

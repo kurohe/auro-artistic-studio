@@ -107,7 +107,6 @@ web-time = "1"
 # DOCX, EPUB, ODT and PDF files, and regular expressions in find.
 miniz_oxide = "0.8"
 ttf-parser = "0.25"
-regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 
 # Export: more picture formats in and out, and FLAC out.
 flacenc = { version = "0.5", default-features = false }

@@ -1,7 +1,5 @@
-//! The 3D drawing figure's commands, run from its tool property: a
-//! preset pose, Flip pose, Reset pose, the two scanners that pose a figure
-//! or a hand from a photo; the 3D object's Put on the ground, its resets
-//! and preset angles; and the body shape's Initialize.
+//! The 3D drawing figure's commands: Reset pose, Reset part, Pin joint,
+//! and the 3D object's Put on the ground, resets and preset angles.
 //!
 //! Every entry has its own `run` and `state`, its label key in
 //! `paint.ftl`, its icon from `sue_wm::icons` and its flags. None ships
@@ -15,39 +13,24 @@ use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 
 use crate::studio::SuePaint;
 
-/// The group's commands that Auto Actions may record: all of them. A pose, Flip and Reset pose the
-/// figure the same way every time they are replayed, and a scanner asks
-/// again for its photo. A test holds it to the flags of the table, which Auto
-/// Actions read.
+/// The group's commands that Auto Actions may record: all of them. A test
+/// holds it to the flags of the table, which Auto Actions read.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) const RECORDABLE: [&str; 15] = [
-    "figure.pose_scanner",
-    "figure.hand_scanner",
-    "figure.hand_scanner_camera",
-    "figure.flip",
+pub(super) const RECORDABLE: [&str; 8] = [
     "figure.reset",
     "figure.reset_part",
     "figure.pin",
-    "figure.preset.",
     "figure.object.ground",
     "figure.object.reset_position",
     "figure.object.reset_angle",
     "figure.object.reset_scale",
     "figure.object.angle.",
-    "figure.body.initialize",
-    "figure.slider.",
 ];
 
 /// The group's commands that leave the canvas (quit, print or open a
-/// system dialog): none. The scanners ask for a photo through Sue's own
-/// file picker, as Open does.
+/// system dialog): none.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) const LEAVES_CANVAS: [&str; 0] = [];
-
-/// Flip pose: the figure mirrored left to right.
-fn flip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.pose_figure(cx, |now, _| Some(now.flipped()));
-}
 
 /// Reset pose: the figure back to its kind's first preset.
 fn reset(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -77,47 +60,6 @@ fn reset_part(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// of the body is posed, or freed again.
 fn pin(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.toggle_pin(cx);
-}
-
-/// `figure.slider.<key>=<value>`: one slider of the body shape set (a
-/// key of [`crate::figure::SLIDERS`], its value as the slider keeps it),
-/// so an Auto Action or a script shapes a figure too.
-fn slider(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some((key, value)) = call
-        .arg
-        .split_once('=')
-        .and_then(|(key, value)| Some((key, value.trim().parse::<f32>().ok()?)))
-    else {
-        return;
-    };
-    paint.shape_figure(cx, &tr!("body-shape"), |now| {
-        Some(now.with_slider(key.trim(), value))
-    });
-}
-
-/// `figure.slider.<key>=<value>` works while the current layer holds
-/// one of Sue's own figures and `key` names a slider.
-fn on_slider(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
-    super::when(
-        current_body(paint, facts.arena)
-            .is_some_and(|body| body.kind != crate::figure::Kind::Imported)
-            && call.arg.split_once('=').is_some_and(|(key, value)| {
-                value.trim().parse::<f32>().is_ok()
-                    && crate::figure::SLIDERS
-                        .iter()
-                        .any(|slider| slider.key == key.trim())
-            }),
-    )
-}
-
-/// `figure.preset.<n>`: the figure in its kind's preset pose `n`.
-fn preset(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let index = call.arg.parse::<usize>().ok();
-    paint.pose_figure(cx, |_, body| {
-        index
-            .filter(|index| *index < body.presets().len())
-            .map(|index| body.preset(index))
-    });
 }
 
 /// Put on the ground: the current 3D layer's object lowered or lifted so
@@ -169,13 +111,6 @@ fn angle(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
     });
 }
 
-/// Initialize: the figure's body shape back as Sue Paint makes it.
-fn initialize_body(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.shape_figure(cx, &tr!("initialize-body-shape"), |now| {
-        Some(now.initialized())
-    });
-}
-
 /// Works while the current layer is a 3D layer with an object.
 fn on_object(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     super::when(paint.object_3d(facts.arena).is_some())
@@ -202,24 +137,6 @@ fn current_body(paint: &SuePaint, arena: &Arena) -> Option<crate::figure::Body> 
 /// Works while the current layer holds a drawing figure, hand or head.
 fn on_figure(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     super::when(current_body(paint, facts.arena).is_some())
-}
-
-/// Works while the current layer holds a whole drawing figure.
-fn on_body(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    super::when(
-        current_body(paint, facts.arena).is_some_and(|body| body.kind == crate::figure::Kind::Body),
-    )
-}
-
-/// `figure.preset.<n>` works while the current layer's figure, hand or
-/// head has a preset `n`.
-fn on_preset(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
-    let index = call.arg.parse::<usize>().ok();
-    super::when(
-        current_body(paint, facts.arena)
-            .zip(index)
-            .is_some_and(|(body, index)| index < body.presets().len()),
-    )
 }
 
 impl SuePaint {
@@ -268,14 +185,6 @@ const fn c(
 }
 
 pub(super) const COMMANDS: &[Command<SuePaint>] = &[
-    c(
-        "figure.flip",
-        "flip-pose",
-        Icon::FlipHorizontal,
-        flip,
-        on_figure,
-    )
-    .with(Flags::HIDDEN),
     c("figure.reset", "reset-pose", Icon::Reset, reset, on_figure).with(Flags::HIDDEN),
     c(
         "figure.reset_part",
@@ -285,15 +194,7 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         on_figure,
     )
     .with(Flags::HIDDEN),
-    c("figure.pin", "pin-joint", Icon::Reset, pin, on_body).with(Flags::HIDDEN),
-    c(
-        "figure.preset.",
-        "poses",
-        Icon::MaterialPose,
-        preset,
-        on_preset,
-    )
-    .with(Flags::FAMILY.with(Flags::HIDDEN)),
+    c("figure.pin", "pin-joint", Icon::Reset, pin, on_figure).with(Flags::HIDDEN),
     c(
         "figure.object.ground",
         "put-on-ground",
@@ -328,21 +229,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         Icon::RotateRight,
         angle,
         on_angle,
-    )
-    .with(Flags::FAMILY.with(Flags::HIDDEN)),
-    c(
-        "figure.body.initialize",
-        "initialize-body-shape",
-        Icon::Reset,
-        initialize_body,
-        on_body,
-    ),
-    c(
-        "figure.slider.",
-        "body-shape",
-        Icon::MaterialPose,
-        slider,
-        on_slider,
     )
     .with(Flags::FAMILY.with(Flags::HIDDEN)),
 ];
@@ -399,13 +285,6 @@ mod tests {
             .filter(|command| command.is_family())
             .map(|command| command.name)
             .collect();
-        assert_eq!(
-            family,
-            [
-                "figure.preset.",
-                "figure.object.angle.",
-                "figure.slider."
-            ]
-        );
+        assert_eq!(family, ["figure.object.angle."]);
     }
 }

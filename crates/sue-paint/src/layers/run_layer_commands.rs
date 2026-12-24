@@ -515,32 +515,6 @@ fn new_3d(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
     }
 }
 
-/// Clip Studio Paint's 3D drawing figure, standing, to pose.
-fn new_figure(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let name = tr!("drawing-figure");
-    paint.add_3d_layer(cx, &name, crate::figure::new_model(&name));
-}
-
-/// Clip Studio Paint 5.0's 3D hand, to pose.
-fn new_hand(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let name = tr!("n-3d-hand");
-    paint.add_3d_layer(
-        cx,
-        &name,
-        crate::figure::new_of(&name, crate::figure::Kind::Hand),
-    );
-}
-
-/// Clip Studio Paint 5.1's 3D head, to pose.
-fn new_head(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let name = tr!("n-3d-head");
-    paint.add_3d_layer(
-        cx,
-        &name,
-        crate::figure::new_of(&name, crate::figure::Kind::Head),
-    );
-}
-
 fn rasterize(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) else {
         return;
@@ -606,9 +580,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         .icon("layer-paper")
         .state(new_paper_state),
     c("layer.new.3d", "n-3d-layer", new_3d).icon("cube"),
-    c("layer.new.figure", "n-3d-drawing-figure", new_figure).icon("material-pose"),
-    c("layer.new.hand", "n-3d-hand", new_hand).icon("material-pose"),
-    c("layer.new.head", "n-3d-head", new_head).icon("material-pose"),
     c("layer.new.frame", "frame-border-folder-ellipsis", new_frame).icon("tool-frame"),
     c(
         "layer.correction.brightness",

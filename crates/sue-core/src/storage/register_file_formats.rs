@@ -5,11 +5,10 @@
 //! it in a slideshow or feed it to a node graph, it is the same entity.
 //!
 //! Bundles are also the clipboard and the "insert from another document"
-//! unit: [`Bundle::copy_from`] lifts entities out of an arena,
-//! [`Bundle::renew_ids`] gives the copies fresh ids (rewriting the links
-//! between them), and [`InsertBundle`] puts them in as one undo step.
+//! unit: [`Bundle::copy_from`] lifts entities out of an arena and
+//! [`InsertBundle`] puts them in as one undo step.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::codec::{CodecError, Reader, Writer};
@@ -97,46 +96,6 @@ impl Bundle {
             entities: chosen,
             relations,
         })
-    }
-
-    /// Gives every entity a fresh id and rewrites every link that points
-    /// inside the bundle (relations, properties, components). Links to
-    /// entities outside the bundle are kept. Returns old id to new id.
-    pub fn renew_ids(&mut self) -> BTreeMap<EntityId, EntityId> {
-        let map: BTreeMap<EntityId, EntityId> = self
-            .entities
-            .iter()
-            .map(|entity| (entity.id(), EntityId::new()))
-            .collect();
-        let mut remap = |id: EntityId| map.get(&id).copied().unwrap_or(id);
-        for entity in &mut self.entities {
-            let new = remap(entity.id());
-            entity.set_id(new);
-            entity.remap_entities(&mut remap);
-        }
-        for relation in &mut self.relations {
-            relation.from = remap(relation.from);
-            relation.to = remap(relation.to);
-            relation
-                .properties
-                .values_mut()
-                .for_each(|value| value.remap_entities(&mut remap));
-        }
-        map
-    }
-
-    /// Gives fresh ids only if some id is already used in `arena` (the same
-    /// file imported twice, a paste into its own document). Returns `true`
-    /// if it did.
-    pub fn renew_ids_if_taken(&mut self, arena: &Arena) -> bool {
-        let taken = self
-            .entities
-            .iter()
-            .any(|entity| arena.handle_of(entity.id()).is_some());
-        if taken {
-            self.renew_ids();
-        }
-        taken
     }
 
     /// Writes the bundle (the clipboard format).

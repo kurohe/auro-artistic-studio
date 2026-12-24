@@ -229,8 +229,13 @@ pub struct SuePaint {
     /// The Selection tool's layer while a selection is being drawn with the
     /// Figure and brush tools, until Confirm selection.
     pub(crate) selection_session: Option<EntityId>,
+    /// The outlines round what is painted on that layer, as vector lines
+    /// (layer pixels), and the stamp of the pixels they were traced from.
+    pub(crate) sketch_edges: Option<(u64, Vec<sue_draw::FittedLine>)>,
     /// Confirm selection was pressed; the next frame does it.
     pub(crate) selection_confirm: bool,
+    /// The confirmed selection in the transform box.
+    pub(crate) selection_lift: Option<selection_mode::SelectionLift>,
     /// The color sets.
     pub(crate) color_sets: crate::colorsets::ColorSets,
     /// The color set's settings menu is open.
@@ -405,12 +410,9 @@ pub struct SuePaint {
     /// The object placement and the body shape Tool Property asked for
     /// this frame, shown at once and kept when let go.
     pub(crate) pending_place: Option<(EntityId, crate::three::Placement)>,
-    pub(crate) pending_shape: Option<(EntityId, crate::figure::Body)>,
     /// How Tool Property asked an imported model to look this frame:
     /// properties of its model (its colors, morph targets and limits).
     pub(crate) pending_look: Option<(EntityId, Vec<(&'static str, sue_core::Value)>)>,
-    /// The body part the body shape chart shapes (0 the full body).
-    pub(crate) figure_part: usize,
     /// A camera being set up and not keyed yet: its folder, the frame and
     /// where it stands.
     pub(crate) camera_pending: Option<(EntityId, u32, crate::camera::Camera)>,
@@ -430,9 +432,6 @@ pub struct SuePaint {
     /// Material palettes keep besides the fields above (their options,
     /// kept pictures, sets and filters).
     pub(crate) extras: crate::extras::Extras,
-    /// Photos being read by the Pose and Hand Scanners.
-    /// The Hand Scanner while its dialog is open: its camera, tracker
-    /// and the pose to go back to.
     /// The kinds of material, registered at start.
     pub(crate) material_kinds: crate::materials::MaterialKinds,
     /// The Hub's Materials place (drawn by `hub_ui`), and the old cache
@@ -704,9 +703,7 @@ impl Default for SuePaint {
             pose_release: false,
             three_draft: None,
             pending_place: None,
-            pending_shape: None,
             pending_look: None,
-            figure_part: 0,
             view3d_release: false,
             material_kind: 0,
             material_pick: None,
@@ -772,7 +769,9 @@ impl Default for SuePaint {
             dock: crate::dock::Dock::default(),
             sub_view: crate::subview::SubView::default(),
             selection_session: None,
+            sketch_edges: None,
             selection_confirm: false,
+            selection_lift: None,
             color_sets: crate::colorsets::ColorSets::default(),
             set_menu: false,
             color_ui: crate::colorsets::ColorUi::default(),

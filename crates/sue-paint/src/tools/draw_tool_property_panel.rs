@@ -735,7 +735,7 @@ impl SuePaint {
                 // The Pictor and the Eraser list their own checklist: they are
                 // fitted and written as plain pixels, so most brush rows do
                 // nothing.
-                if matches!(tool, Tool::Pictor | Tool::Eraser | Tool::Figure) {
+                if matches!(tool, Tool::Pictor | Tool::Eraser) {
                     paint::pictor_properties(
                         ui,
                         rows,
@@ -814,7 +814,6 @@ impl SuePaint {
         }
         // The Object tool on a vector layer: the picked lines' settings.
         ui.spacing_mut().item_spacing.y = theme.space(Space::S3);
-        self.confirm_selection_row(ui, theme);
         self.engine_row(ui, theme);
         let sub = self.toolbox.current();
         let hidden = sub.hidden.clone();
@@ -825,22 +824,6 @@ impl SuePaint {
 }
 
 impl SuePaint {
-    /// While a selection is being drawn (the Selection tool), the one
-    /// button this adds to the Figure and brush tools' settings.
-    fn confirm_selection_row(&mut self, ui: &mut Ui, theme: &Theme) {
-        if self.selection_session.is_none() {
-            return;
-        }
-        if sue_wm::ui::button("sue-paint-confirm-selection", &tr!("confirm-selection"))
-            .primary()
-            .full_width()
-            .show(ui, theme)
-            .clicked()
-        {
-            self.selection_confirm = true;
-        }
-    }
-
     /// The Brush Engine box: the Pictor's engines are its sub tools.
     fn engine_row(&mut self, ui: &mut Ui, theme: &Theme) {
         let slot = self.toolbox.current_entry();

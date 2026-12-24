@@ -483,6 +483,7 @@ impl Stream {
     }
 
     /// Takes the samples waiting, oldest first.
+    #[cfg(test)]
     pub(crate) fn take(&mut self) -> Vec<PenSample> {
         self.queue.drain(..).collect()
     }
@@ -513,14 +514,6 @@ fn read<R>(with: impl FnOnce(&mut Stream) -> R) -> R {
         Some(stream) => with(stream),
         None => real(with),
     })
-}
-
-/// The samples since the last frame, oldest first, from every device;
-/// whoever takes them has them (the rest of the frame finds none). What
-/// nobody takes goes when the frame has run.
-#[must_use]
-pub fn take_pen_samples() -> Vec<PenSample> {
-    read(Stream::take)
 }
 
 /// The pen's pressure, 0 to 1, while it touches, and the pressure it had

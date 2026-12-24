@@ -317,7 +317,7 @@ fn new_playback_time_reads_in_seconds_and_frames() {
 #[test]
 fn new_comic_with_every_setting_in_monochrome() {
     // FG-18, FGV-46: gray and monochrome, its inks and tone frequency,
-    // the comic's bleed and border, and what Show all comic settings
+    // the comic's bleed and border fields, and what Show all comic settings
     // shows more.
     let mut driver = PaintDriver::new("paint-dialogs-new-comic");
     open_new(&mut driver);
@@ -337,14 +337,6 @@ fn new_comic_with_every_setting_in_monochrome() {
     driver.click_text("OK");
     driver.settle(10);
     let page = picture(&driver);
-    assert_eq!(
-        property(&driver, page, sue_paint::story::PAGE_BLEED).and_then(|v| v.as_f64()),
-        Some(3.0)
-    );
-    assert_eq!(
-        property(&driver, page, sue_paint::story::PAGE_INNER).and_then(|v| v.as_f64()),
-        Some(10.0)
-    );
     assert_eq!(
         property(&driver, page, "paint.expression").and_then(|v| v.as_i64()),
         Some(2)

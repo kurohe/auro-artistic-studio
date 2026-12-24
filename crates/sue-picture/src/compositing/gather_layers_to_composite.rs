@@ -725,6 +725,16 @@ impl Compositor {
     pub(super) fn attach(&mut self, arena: &Arena, layers: &mut [Layer<'_>], find: bool) {
         let mut all = Vec::new();
         every_layer(layers, &mut all);
+        if let Some(sketch) = self.sketch {
+            for layer in &mut all {
+                if layer.id == Some(sketch) {
+                    layer.style.opacity *= 0.5;
+                    layer.tint = Some(([0.5; 3], 1.0));
+                    // No layer color a folder hands down.
+                    layer.effects = crate::effects::Effects::default();
+                }
+            }
+        }
         if let Some(live) = &self.live {
             for layer in &mut all {
                 if layer.id == Some(live.layer()) {

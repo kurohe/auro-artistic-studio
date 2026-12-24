@@ -19,6 +19,7 @@ impl SuePaint {
         let metrics = Metrics::of(theme);
         let mut list_ui = child(ui, area, &format!("layer-list-{salt}"));
         let menu = self.layer_row_menu();
+        let unlisted = self.unlisted_layer();
         let search = self
             .layer_palette
             .search
@@ -71,7 +72,8 @@ impl SuePaint {
                     let around = doc::folders_around(arena, info.id);
                     // A folder Confirm selection made: not listed, its
                     // layers show in its place.
-                    if doc::is_hidden_group(arena, info.id) {
+                    // Nor is the selection layer being drawn or moved.
+                    if doc::is_hidden_group(arena, info.id) || unlisted == Some(info.id) {
                         continue;
                     }
                     // Searching shows every match, wherever it is; else

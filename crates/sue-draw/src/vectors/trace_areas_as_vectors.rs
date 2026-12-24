@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::{Vec2, fill_outlines, fit_trace};
+use crate::{FittedLine, Vec2, fill_outlines, fit_trace, fit_trace_line};
 
 /// How far the vector edge may stray from the pixels' edge: enough to run
 /// straight through a staircase.
@@ -16,14 +16,33 @@ pub fn vector_area(region: &[bool], width: u32, height: u32) -> Vec<bool> {
     if region.len() != w * h {
         return vec![false; region.len()];
     }
-    let rings: Vec<Vec<Vec2>> = outlines(region, w, h)
-        .into_iter()
-        .map(|ring| {
-            let corners: Vec<Vec2> = ring.into_iter().map(|(x, y)| Vec2::new(x as f32, y as f32)).collect();
-            fit_trace(&corners, EDGE_TOL)
-        })
+    let rings: Vec<Vec<Vec2>> = corner_rings(region, w, h)
+        .iter()
+        .map(|corners| fit_trace(corners, EDGE_TOL))
         .collect();
     fill_outlines(&rings, w, h)
+}
+
+/// The edge of `region` as closed vector lines, one for each outline and
+/// hole, fitted as [`vector_area`] fits them. Empty if `region` is not
+/// `width` by `height`.
+pub fn vector_outlines(region: &[bool], width: u32, height: u32) -> Vec<FittedLine> {
+    let (w, h) = (width as usize, height as usize);
+    if region.len() != w * h {
+        return Vec::new();
+    }
+    corner_rings(region, w, h)
+        .iter()
+        .map(|corners| fit_trace_line(corners, EDGE_TOL))
+        .collect()
+}
+
+/// [`outlines`] as points.
+fn corner_rings(region: &[bool], w: usize, h: usize) -> Vec<Vec<Vec2>> {
+    outlines(region, w, h)
+        .into_iter()
+        .map(|ring| ring.into_iter().map(|(x, y)| Vec2::new(x as f32, y as f32)).collect())
+        .collect()
 }
 
 /// The closed outlines of `region` along the pixels' sides, each a ring of

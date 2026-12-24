@@ -186,7 +186,9 @@ impl Omni {
             return Vec::new();
         }
         self.lines
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|edges| Self {
                 lines: edges.to_vec(),
                 ..self.clone()
@@ -644,7 +646,7 @@ impl Omni {
             }
         }
         let shape_ok = match out.horizon {
-            _ if out.quad => out.horizon.is_none() && !out.free && !out.lines.is_empty() && out.lines.len() % 4 == 0,
+            _ if out.quad => out.horizon.is_none() && !out.free && !out.lines.is_empty() && out.lines.len().is_multiple_of(4),
             Some(_) => out.lines.len() >= 2 && !out.free,
             None if out.free => !out.lines.is_empty(),
             None => out.lines.len() == 1,

@@ -104,21 +104,11 @@ pub struct CodecInfo {
     pub library: &'static str,
 }
 
-/// Every codec built into Sue, for the Packages page.
+/// Every codec compiled into this build.
+///
+/// PLACEHOLDER: the list is not written yet, so Settings shows an empty
+/// codec table.
 #[must_use]
 pub fn builtin_codecs() -> Vec<CodecInfo> {
-    let codec = |format, abilities, library| CodecInfo {
-        format,
-        abilities,
-        library,
-    };
-    vec![
-        codec("JPEG XL", "decode, JPEG reconstruction", "jxl-oxide 0.12"),
-        codec("JPEG XL", "lossless encode", "zune-jpegxl 0.5"),
-        codec("PNG", "decode, encode", "zune-png 0.5"),
-        codec("JPEG", "decode", "zune-jpeg 0.5"),
-        codec("MP3, FLAC, WAV, Ogg Vorbis, AAC", "decode", "symphonia 0.5"),
-        codec("WAV", "16-bit PCM encode", "built in"),
-        codec("Anything else", "hex and byte map", "built in"),
-    ]
+    Vec::new()
 }

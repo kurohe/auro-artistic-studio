@@ -242,7 +242,8 @@ pub fn families() -> Vec<String> {
     names
 }
 
-/// Every installed family, by name, scanning first if need be.
+/// Every installed family, by name, without the two bundled ones. Waits
+/// for the scan of the font folders if it has not finished.
 #[must_use]
 pub fn installed_families() -> Vec<String> {
     library().scan_now();
@@ -259,15 +260,6 @@ pub fn find(name: &str) -> Option<FontFamilyInfo> {
         .iter()
         .find(|family| family.name.eq_ignore_ascii_case(name))
         .cloned()
-}
-
-/// The first of `names` that is installed, else [`SANS`].
-#[must_use]
-pub fn first_installed(names: &[&str]) -> String {
-    names
-        .iter()
-        .find_map(|name| find(name).map(|family| family.name))
-        .unwrap_or_else(|| SANS.to_owned())
 }
 
 /// The egui family to draw `name` with, `bold` and `italic`. The first time

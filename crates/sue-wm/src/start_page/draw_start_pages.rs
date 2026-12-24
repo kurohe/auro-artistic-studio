@@ -865,44 +865,6 @@ pub fn tile(
     response
 }
 
-/// An outlined button with a label (and an icon before it, if any),
-/// sized to its text.
-pub fn outline_button(ui: &mut Ui, picture: Option<Icon>, label: &str, theme: &Theme) -> Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), theme.font(theme.ui_size), theme.text);
-    let lead = if picture.is_some() { 28.0 } else { 0.0 };
-    let size = vec2(galley.size().x + 28.0 + lead, 36.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let painter = ui.painter();
-    if response.hovered() {
-        painter.rect_filled(rect, theme.radius(Radius::Md), theme.hover);
-    }
-    painter.rect_stroke(
-        rect,
-        theme.radius(Radius::Md),
-        Stroke::new(1.5, theme.text),
-        StrokeKind::Inside,
-    );
-    if let Some(picture) = picture {
-        square_icon(
-            painter,
-            Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(16.0)),
-            picture,
-            theme.text,
-        );
-    }
-    painter.galley(
-        pos2(
-            rect.left() + 14.0 + lead,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        theme.text,
-    );
-    response
-}
-
 /// A gap between groups in a popup.
 pub fn gap(ui: &mut Ui) {
     ui.add_space(18.0);

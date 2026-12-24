@@ -698,13 +698,6 @@ pub fn translate(namespace: &str, text: &str) -> String {
     database.format(&tag, namespace, &key, &[])
 }
 
-/// `true` if `text` is the English of a message of `namespace`, so
-/// [`translate`] finds it.
-#[must_use]
-pub fn has_english(namespace: &str, text: &str) -> bool {
-    read().english_key(namespace, text).is_some()
-}
-
 /// `true` if English has message `key` in `namespace`.
 #[must_use]
 pub fn has(namespace: &str, key: &str) -> bool {
@@ -763,13 +756,18 @@ pub fn set_language(setting: &str) {
     }
 }
 
-/// Tells the database the system's languages, most preferred first (from
-/// `sue_platform::system_languages`). The first Sue has becomes what
-/// [`SYSTEM`] means; with none, English.
-pub fn set_system<S: AsRef<str>>(tags: &[S]) {
+/// Tells the database the system's languages, most preferred first; the
+/// global language becomes the closest one Sue has. Call it before
+/// [`set_language`] applies the person's setting.
+pub fn set_system(tags: &[String]) {
     let mut database = write();
-    database.system_tags = tags.iter().map(|tag| tag.as_ref().to_owned()).collect();
+    database.system_tags = tags.to_vec();
     database.pick_system();
+    let system = database.system.clone();
+    if database.global != system {
+        database.global = system;
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// The language [`SYSTEM`] stands for.

@@ -9,7 +9,7 @@
 
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use sue_platform::time::Instant;
-use sue_platform::{FormFactor, WindowSpec, WindowSupport};
+use sue_platform::FormFactor;
 
 use super::{Shell, ShellIo, split};
 use crate::ui::{Answer, Density, Dialog, Space};
@@ -119,6 +119,32 @@ impl Shell {
     }
 }
 
+// ----- Windows of their own ----------------------------------------------
+//
+// This shell keeps every view in the main window (see the module docs),
+// so it asks the host for no windows.
+
+impl Shell {
+    /// What the system allows; unused, as no view leaves the main window.
+    pub fn set_window_support(&mut self, _support: sue_platform::WindowSupport) {}
+
+    /// The windows wanted besides the main one: none.
+    #[must_use]
+    pub fn os_windows(&self) -> Vec<sue_platform::WindowSpec> {
+        Vec::new()
+    }
+
+    /// Draws the window of the view `key`; there are no such windows.
+    pub fn view_window_ui(
+        &mut self,
+        _key: &str,
+        _ui: &mut Ui,
+        _io: &mut ShellIo<'_>,
+        _now: Instant,
+    ) {
+    }
+}
+
 // ----- Views ------------------------------------------------------------------
 
 /// How many views the Hub holds at once, one dock panel each.
@@ -158,21 +184,6 @@ pub fn view_key(applet: &AppletId, view: &str) -> String {
 }
 
 impl Shell {
-    /// Kept so the host still builds: views are tiles of the strip now, so
-    /// the system's window count changes nothing. Delete with its caller.
-    pub fn set_window_support(&mut self, _support: WindowSupport) {}
-
-    /// Kept so the host still builds: the views never have windows of
-    /// their own, so there are none to open. Delete with its caller.
-    #[must_use]
-    pub fn os_windows(&self) -> Vec<WindowSpec> {
-        Vec::new()
-    }
-
-    /// Kept so the host still builds; it is never asked for a window.
-    /// Delete with its caller.
-    pub fn view_window_ui(&mut self, _key: &str, _root: &mut Ui, _io: &mut ShellIo<'_>, _now: Instant) {}
-
     /// Opens view `view` of `applet` in the first free place of the Hub's
     /// Home, which comes up to show it, or, when it is open, takes the title.
     pub fn open_view(&mut self, applet: AppletId, view: &str, title: &str) {

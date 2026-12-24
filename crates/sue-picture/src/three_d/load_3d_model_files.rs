@@ -4,7 +4,7 @@
 //! The file is kept whole inside the model entity as the shared
 //! [`Encoded`] bytes (never copied to hand around), so a picture saved
 //! with an imported model opens anywhere. A glTF model with a skeleton
-//! becomes a figure of [`Kind::Imported`]: its bones are joints, posed
+//! becomes a figure of drawing figure: its bones are joints, posed
 //! like a drawing figure's, each turn measured from the stance the file
 //! was modeled in. A model without one is a plain model, drawn smooth.
 //!
@@ -26,7 +26,7 @@ use sue_core::{Entity, Value};
 use sue_model::{Encoded, Geometry, PrimKind};
 
 use crate::figure::rig::Shaped;
-use crate::figure::{self, Joint, Kind};
+use crate::figure::{self, Joint};
 use crate::three::{Placement, Surface, Texture};
 
 /// A plain imported model is drawn smooth, folds kept (`Bool`).
@@ -946,7 +946,6 @@ fn rigged(parsed: &Parsed, look: &Look) -> Option<Shaped> {
             .collect(),
         joints,
         order,
-        guides: Vec::new(),
         detail: Vec::new(),
         axes: Vec::new(),
         relief: None,
@@ -1159,7 +1158,6 @@ pub fn import(
         let count = parsed.bones.len();
         return Ok(Entity::empty(name, figure::CLASS)
             .with_ext(Encoded::new("glb", kept))
-            .with_property(figure::KIND, Value::from(Kind::Imported.key()))
             .with_property(
                 figure::POSE,
                 Value::from(figure::Pose(vec![[0.0; 3]; count]).to_text()),
@@ -1186,13 +1184,6 @@ fn plain_model(name: &str, parsed: &Parsed, kept: Vec<u8>) -> Entity {
         .with_property(SMOOTH, Value::from(true))
 }
 
-/// An OBJ file and the material file it names (fetched by `beside`) as
-/// a glTF: its points, their places on the pictures, a primitive for
-/// each material with its diffuse color and picture. `None` when it
-/// names no material file, that file is not there, or it holds no
-/// faces.
-
-
 /// `true` if `entity` is a model that came from a file.
 #[must_use]
 pub fn is_imported(entity: &Entity) -> bool {
@@ -1206,285 +1197,4 @@ pub fn is_imported(entity: &Entity) -> bool {
 pub fn file_of(entity: &Entity) -> Option<(&[u8], &str)> {
     let file = entity.ext::<Encoded>()?;
     Some((&file.bytes, file.format.as_str()))
-}
-
-/// A model made in code, for trying the importer where no file is at
-/// hand (Sue's own tests and its tour of pictures).
-pub mod sample {
-    /// `bytes` as base64 text.
-    fn base64(bytes: &[u8]) -> String {
-        const TABLE: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut text = String::new();
-        for chunk in bytes.chunks(3) {
-            let word = u32::from(chunk[0]) << 16
-                | u32::from(*chunk.get(1).unwrap_or(&0)) << 8
-                | u32::from(*chunk.get(2).unwrap_or(&0));
-            for k in 0..4 {
-                if k <= chunk.len() {
-                    text.push(TABLE[(word >> (18 - 6 * k) & 63) as usize] as char);
-                } else {
-                    text.push('=');
-                }
-            }
-        }
-        text
-    }
-
-    /// A small picture as a PNG file: two by two pixels, red and green
-    /// above, blue and white below.
-    #[must_use]
-    pub fn four_colors_png() -> Vec<u8> {
-        let pixels = vec![
-            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
-        ];
-        sue_core::RasterTile2D::from_bytes(2, 2, sue_core::PixelFormat::Rgba8, pixels)
-            .ok()
-            .and_then(|tile| sue_io::encode_png(&tile).ok())
-            .unwrap_or_default()
-    }
-
-    /// A painted square as `.gltf` text with everything inside: a
-    /// material with a base color factor and a picture
-    /// ([`four_colors_png`]), a color at each point, and a morph target
-    /// named `Taller` that lifts its top edge by one. `skinned` hangs
-    /// it on a bone named `Bone`, so it imports as a figure.
-    #[must_use]
-    pub fn painted_gltf(skinned: bool) -> Vec<u8> {
-        let points: [[f32; 3]; 4] = [
-            [-0.5, 0.0, 0.0],
-            [0.5, 0.0, 0.0],
-            [0.5, 1.0, 0.0],
-            [-0.5, 1.0, 0.0],
-        ];
-        let places: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
-        let lifts: [[f32; 3]; 4] = [[0.0; 3], [0.0; 3], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
-        let mut bin: Vec<u8> = Vec::new();
-        let mut views = Vec::new();
-        let mut view = |bin: &mut Vec<u8>, data: Vec<u8>| {
-            views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": bin.len(), "byteLength": data.len()
-            }));
-            bin.extend(data);
-            while !bin.len().is_multiple_of(4) {
-                bin.push(0);
-            }
-        };
-        let floats =
-            |values: &[f32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
-        view(&mut bin, floats(points.as_flattened()));
-        view(&mut bin, floats(places.as_flattened()));
-        // Every point half as bright as the material alone.
-        view(&mut bin, floats(&[0.5; 12]));
-        view(&mut bin, floats(lifts.as_flattened()));
-        view(&mut bin, vec![0, 0, 1, 0, 2, 0, 0, 0, 2, 0, 3, 0]);
-        view(&mut bin, vec![0; 16]);
-        view(&mut bin, floats(&[1.0, 0.0, 0.0, 0.0].repeat(4)));
-        let mut attributes = serde_json::json!({
-            "POSITION": 0, "TEXCOORD_0": 1, "COLOR_0": 2
-        });
-        let mut nodes = serde_json::json!([{ "name": "Square", "mesh": 0 }]);
-        let mut json = serde_json::json!({
-            "asset": { "version": "2.0" },
-            "scene": 0,
-            "scenes": [{ "nodes": [0] }],
-            "materials": [{ "pbrMetallicRoughness": {
-                "baseColorFactor": [1.0, 0.2, 0.2, 1.0],
-                "baseColorTexture": { "index": 0 }
-            } }],
-            "textures": [{ "source": 0 }],
-            "images": [{
-                "uri": format!("data:image/png;base64,{}", base64(&four_colors_png()))
-            }],
-            "accessors": [
-                { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3" },
-                { "bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2" },
-                { "bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC3" },
-                { "bufferView": 3, "componentType": 5126, "count": 4, "type": "VEC3" },
-                { "bufferView": 4, "componentType": 5123, "count": 6, "type": "SCALAR" },
-                { "bufferView": 5, "componentType": 5121, "count": 4, "type": "VEC4" },
-                { "bufferView": 6, "componentType": 5126, "count": 4, "type": "VEC4" }
-            ]
-        });
-        if skinned {
-            attributes["JOINTS_0"] = 5.into();
-            attributes["WEIGHTS_0"] = 6.into();
-            nodes = serde_json::json!([
-                { "name": "Square", "mesh": 0, "skin": 0 },
-                { "name": "Bone" }
-            ]);
-            json["skins"] = serde_json::json!([{ "joints": [1] }]);
-            json["scenes"] = serde_json::json!([{ "nodes": [0, 1] }]);
-        }
-        json["nodes"] = nodes;
-        json["meshes"] = serde_json::json!([{
-            "primitives": [{
-                "attributes": attributes,
-                "indices": 4,
-                "material": 0,
-                "targets": [{ "POSITION": 3 }]
-            }],
-            "extras": { "targetNames": ["Taller"] }
-        }]);
-        json["bufferViews"] = views.into();
-        json["buffers"] = serde_json::json!([{
-            "byteLength": bin.len(),
-            "uri": format!("data:application/octet-stream;base64,{}", base64(&bin))
-        }]);
-        serde_json::to_vec(&json).unwrap_or_default()
-    }
-
-    /// A model of `bones` bones side by side, one point hanging on the
-    /// last of them, as `.gltf` text: for trying models with many
-    /// bones.
-    #[must_use]
-    pub fn many_bones_gltf(bones: usize) -> Vec<u8> {
-        let last = (bones.max(1) - 1).min(usize::from(u16::MAX)) as u16;
-        let mut bin: Vec<u8> = Vec::new();
-        for p in [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
-            for value in p {
-                bin.extend(value.to_le_bytes());
-            }
-        }
-        for _ in 0..3 {
-            for joint in [last, 0, 0, 0] {
-                bin.extend(joint.to_le_bytes());
-            }
-        }
-        for _ in 0..3 {
-            for weight in [1.0_f32, 0.0, 0.0, 0.0] {
-                bin.extend(weight.to_le_bytes());
-            }
-        }
-        let mut nodes = vec![serde_json::json!({ "name": "Mesh", "mesh": 0, "skin": 0 })];
-        for bone in 0..bones {
-            nodes.push(serde_json::json!({ "name": format!("Bone {}", bone + 1) }));
-        }
-        let joints: Vec<usize> = (1..=bones).collect();
-        serde_json::to_vec(&serde_json::json!({
-            "asset": { "version": "2.0" },
-            "scene": 0,
-            "scenes": [{ "nodes": [0] }],
-            "nodes": nodes,
-            "skins": [{ "joints": joints }],
-            "meshes": [{ "primitives": [{
-                "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 }
-            }] }],
-            "buffers": [{
-                "byteLength": bin.len(),
-                "uri": format!("data:application/octet-stream;base64,{}", base64(&bin))
-            }],
-            "bufferViews": [
-                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
-                { "buffer": 0, "byteOffset": 36, "byteLength": 24 },
-                { "buffer": 0, "byteOffset": 60, "byteLength": 48 }
-            ],
-            "accessors": [
-                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
-                { "bufferView": 1, "componentType": 5123, "count": 3, "type": "VEC4" },
-                { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4" }
-            ]
-        }))
-        .unwrap_or_default()
-    }
-
-    /// A painted pyramid as an OBJ file, the material file it names
-    /// (`pyramid.mtl`: a red material and one with the picture
-    /// `colors.png`), for trying OBJ files with materials.
-    /// A small skinned model as `.gltf` text with its buffer inside: a
-    /// square post of two boxes, the upper one carried by a second bone
-    /// (`Arm`) hanging from the first (`Root`).
-    #[must_use]
-    pub fn post_gltf() -> Vec<u8> {
-        let mut points: Vec<[f32; 3]> = Vec::new();
-        let mut joints: Vec<[u8; 4]> = Vec::new();
-        let mut weights: Vec<[f32; 4]> = Vec::new();
-        for level in 0..3 {
-            for (x, z) in [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)] {
-                points.push([x, level as f32 * 0.5, z]);
-                joints.push([0, 1, 0, 0]);
-                weights.push(match level {
-                    0 => [1.0, 0.0, 0.0, 0.0],
-                    1 => [0.5, 0.5, 0.0, 0.0],
-                    _ => [0.0, 1.0, 0.0, 0.0],
-                });
-            }
-        }
-        let mut indices: Vec<u16> = Vec::new();
-        for level in 0..2_u16 {
-            for side in 0..4_u16 {
-                let (a, b) = (level * 4 + side, level * 4 + (side + 1) % 4);
-                indices.extend([a, b, b + 4, a, b + 4, a + 4]);
-            }
-        }
-        let mut bin: Vec<u8> = Vec::new();
-        for p in &points {
-            for value in p {
-                bin.extend(value.to_le_bytes());
-            }
-        }
-        let joints_at = bin.len();
-        for j in &joints {
-            bin.extend(j);
-        }
-        let weights_at = bin.len();
-        for w in &weights {
-            for value in w {
-                bin.extend(value.to_le_bytes());
-            }
-        }
-        let indices_at = bin.len();
-        for index in &indices {
-            bin.extend(index.to_le_bytes());
-        }
-        // How each bone was placed when the mesh was bound: the root
-        // where it is, the arm half a meter up.
-        let binds_at = bin.len();
-        for lift in [0.0_f32, -0.5] {
-            for (at, value) in [
-                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, lift, 0.0, 1.0,
-            ]
-            .iter()
-            .enumerate()
-            {
-                let _ = at;
-                bin.extend(f32::to_le_bytes(*value));
-            }
-        }
-        let text = base64(&bin);
-        serde_json::to_vec(&serde_json::json!({
-            "asset": { "version": "2.0" },
-            "scene": 0,
-            "scenes": [{ "nodes": [0, 1] }],
-            "nodes": [
-                { "name": "Post", "mesh": 0, "skin": 0 },
-                { "name": "Root", "children": [2] },
-                { "name": "Arm", "translation": [0.0, 0.5, 0.0] }
-            ],
-            "skins": [{ "joints": [1, 2], "inverseBindMatrices": 4 }],
-            "meshes": [{ "primitives": [{
-                "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 },
-                "indices": 3
-            }] }],
-            "buffers": [{
-                "byteLength": bin.len(),
-                "uri": format!("data:application/octet-stream;base64,{text}")
-            }],
-            "bufferViews": [
-                { "buffer": 0, "byteOffset": 0, "byteLength": joints_at },
-                { "buffer": 0, "byteOffset": joints_at, "byteLength": weights_at - joints_at },
-                { "buffer": 0, "byteOffset": weights_at, "byteLength": indices_at - weights_at },
-                { "buffer": 0, "byteOffset": indices_at, "byteLength": binds_at - indices_at },
-                { "buffer": 0, "byteOffset": binds_at, "byteLength": bin.len() - binds_at }
-            ],
-            "accessors": [
-                { "bufferView": 0, "componentType": 5126, "count": 12, "type": "VEC3" },
-                { "bufferView": 1, "componentType": 5121, "count": 12, "type": "VEC4" },
-                { "bufferView": 2, "componentType": 5126, "count": 12, "type": "VEC4" },
-                { "bufferView": 3, "componentType": 5123, "count": indices.len(), "type": "SCALAR" },
-                { "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" }
-            ]
-        }))
-        .unwrap()
-    }
 }

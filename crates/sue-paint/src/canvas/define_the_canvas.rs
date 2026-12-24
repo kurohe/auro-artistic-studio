@@ -124,6 +124,7 @@ impl SuePaint {
         self.draw_picture(ui, viewport, size, cx, theme);
         self.tone_overlay(ui, viewport, size, cx);
         self.overlays(ui, viewport, size, &response, cx, theme);
+        self.selection_popover(ui, viewport, size, cx, theme);
         // Change Canvas Size's box, while the dialog is open.
         self.canvas_size_marks(ui, viewport, size, theme);
         self.comic_overlay(ui, viewport, size, cx, theme);
