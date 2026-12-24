@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Builds Sue for the browser into dist/web: index.html, sue.js (the
 # glue wasm-bindgen writes), sue_bg.wasm and the icon. Every path in it
-# is relative, so the folder works from any address, such as
-# https://magigun.github.io/sue/try/, and from any static host: it needs
+# is relative, so the folder works from any address and from any static host: it needs
 # no server of its own and no special headers (Sue uses no wasm threads).
 #
 #   packaging/web/build.sh

@@ -1,4 +1,4 @@
-//! Sue's own updates, from the GitHub releases of MagiGun/sue: asking for
+//! Sue's own updates, from the GitHub releases of kurohe/auro-artistic-studio: asking for
 //! the latest release, telling whether it is newer than this build, choosing
 //! the file made for this system and how it was installed, downloading it
 //! in the background (checked against the release's `SHA256SUMS.txt`) and
@@ -17,10 +17,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Where the latest release is described (GitHub's REST API).
-pub const LATEST_RELEASE_API: &str = "https://api.github.com/repos/MagiGun/sue/releases/latest";
+pub const LATEST_RELEASE_API: &str = "https://api.github.com/repos/kurohe/auro-artistic-studio/releases/latest";
 
 /// The latest release's page, for people.
-pub const LATEST_RELEASE_PAGE: &str = "https://github.com/MagiGun/sue/releases/latest";
+pub const LATEST_RELEASE_PAGE: &str = "https://github.com/kurohe/auro-artistic-studio/releases/latest";
 
 /// The file in every release listing each file's SHA-256.
 pub const SUMS: &str = "SHA256SUMS.txt";
@@ -1111,12 +1111,12 @@ mod tests {
             .iter()
             .map(|name| {
                 format!(
-                    r#"{{"name":"{name}","size":7,"browser_download_url":"https://github.com/MagiGun/sue/releases/download/v0.0.4/{name}"}}"#
+                    r#"{{"name":"{name}","size":7,"browser_download_url":"https://github.com/kurohe/auro-artistic-studio/releases/download/v0.0.4/{name}"}}"#
                 )
             })
             .collect();
         let json = format!(
-            r#"{{"tag_name":"v0.0.4","name":"Sue 0.0.4","body":"Notes","html_url":"https://github.com/MagiGun/sue/releases/tag/v0.0.4","assets":[{}]}}"#,
+            r#"{{"tag_name":"v0.0.4","name":"Sue 0.0.4","body":"Notes","html_url":"https://github.com/kurohe/auro-artistic-studio/releases/tag/v0.0.4","assets":[{}]}}"#,
             assets.join(",")
         );
         Release::parse(&json).expect("a release")

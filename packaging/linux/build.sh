@@ -40,16 +40,16 @@ binary="${CARGO_TARGET_DIR:-$root/target}/${SUE_TARGET:+$SUE_TARGET/}release/sue
 stage() {
   local prefix="$1"
   install -Dm755 "$binary" "$prefix/usr/bin/sue"
-  install -Dm644 packaging/linux/io.github.MagiGun.Sue.desktop "$prefix/usr/share/applications/io.github.MagiGun.Sue.desktop"
-  install -Dm644 assets/icons/sue_icon_512.png "$prefix/usr/share/icons/hicolor/512x512/apps/io.github.MagiGun.Sue.png"
-  install -Dm644 assets/icons/sue_icon.svg "$prefix/usr/share/icons/hicolor/scalable/apps/io.github.MagiGun.Sue.svg"
+  install -Dm644 packaging/linux/io.github.kurohe.AuroArtisticStudio.desktop "$prefix/usr/share/applications/io.github.kurohe.AuroArtisticStudio.desktop"
+  install -Dm644 assets/icons/sue_icon_512.png "$prefix/usr/share/icons/hicolor/512x512/apps/io.github.kurohe.AuroArtisticStudio.png"
+  install -Dm644 assets/icons/sue_icon.svg "$prefix/usr/share/icons/hicolor/scalable/apps/io.github.kurohe.AuroArtisticStudio.svg"
   # The AppStream metadata software centers and AppImage tools read: the
   # same file the Flatpak ships, with this version and today's date.
   mkdir -p "$prefix/usr/share/metainfo"
   sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" \
-    packaging/flatpak/io.github.MagiGun.Sue.metainfo.xml \
-    > "$prefix/usr/share/metainfo/io.github.MagiGun.Sue.metainfo.xml"
-  chmod 644 "$prefix/usr/share/metainfo/io.github.MagiGun.Sue.metainfo.xml"
+    packaging/flatpak/io.github.kurohe.AuroArtisticStudio.metainfo.xml \
+    > "$prefix/usr/share/metainfo/io.github.kurohe.AuroArtisticStudio.metainfo.xml"
+  chmod 644 "$prefix/usr/share/metainfo/io.github.kurohe.AuroArtisticStudio.metainfo.xml"
   install -Dm644 README.md "$prefix/usr/share/doc/sue/README.md"
   install -Dm644 LICENSE "$prefix/usr/share/doc/sue/LICENSE"
   install -Dm644 LICENSE "$prefix/usr/share/doc/sue/copyright"
@@ -68,7 +68,7 @@ cat > "$deb/DEBIAN/control" <<CONTROL
 Package: sue
 Version: $version
 Architecture: $deb_arch
-Maintainer: MagiGun (https://github.com/MagiGun/sue)
+Maintainer: kurohe (https://github.com/kurohe/auro-artistic-studio)
 Section: graphics
 Priority: optional
 Depends: libc6, libasound2 | libasound2t64, libxkbcommon0, libwayland-client0
@@ -91,7 +91,7 @@ Version: $version
 Release: 1
 Summary: Sue, the Singular Unified Engine
 License: LicenseRef-Sayn
-URL: https://github.com/MagiGun/sue
+URL: https://github.com/kurohe/auro-artistic-studio
 Requires: alsa-lib, libxkbcommon, libwayland-client
 Recommends: vulkan-loader, mesa-libEGL, xdg-desktop-portal
 
@@ -104,10 +104,10 @@ cp -a $rpm/root/. %{buildroot}/
 
 %files
 /usr/bin/sue
-/usr/share/applications/io.github.MagiGun.Sue.desktop
-/usr/share/icons/hicolor/512x512/apps/io.github.MagiGun.Sue.png
-/usr/share/icons/hicolor/scalable/apps/io.github.MagiGun.Sue.svg
-/usr/share/metainfo/io.github.MagiGun.Sue.metainfo.xml
+/usr/share/applications/io.github.kurohe.AuroArtisticStudio.desktop
+/usr/share/icons/hicolor/512x512/apps/io.github.kurohe.AuroArtisticStudio.png
+/usr/share/icons/hicolor/scalable/apps/io.github.kurohe.AuroArtisticStudio.svg
+/usr/share/metainfo/io.github.kurohe.AuroArtisticStudio.metainfo.xml
 /usr/share/doc/sue/README.md
 %license /usr/share/doc/sue/LICENSE
 /usr/share/doc/sue/copyright
@@ -127,11 +127,11 @@ fi
 appdir="$work/Sue.AppDir"
 stage "$appdir"
 ln -sf usr/bin/sue "$appdir/AppRun"
-cp packaging/linux/io.github.MagiGun.Sue.desktop "$appdir/io.github.MagiGun.Sue.desktop"
-cp assets/icons/sue_icon_512.png "$appdir/io.github.MagiGun.Sue.png"
+cp packaging/linux/io.github.kurohe.AuroArtisticStudio.desktop "$appdir/io.github.kurohe.AuroArtisticStudio.desktop"
+cp assets/icons/sue_icon_512.png "$appdir/io.github.kurohe.AuroArtisticStudio.png"
 # appimagetool looks for the metadata under its older name.
-mv "$appdir/usr/share/metainfo/io.github.MagiGun.Sue.metainfo.xml" \
-  "$appdir/usr/share/metainfo/io.github.MagiGun.Sue.appdata.xml"
+mv "$appdir/usr/share/metainfo/io.github.kurohe.AuroArtisticStudio.metainfo.xml" \
+  "$appdir/usr/share/metainfo/io.github.kurohe.AuroArtisticStudio.appdata.xml"
 tools="$root/target/tools"
 mkdir -p "$tools"
 appimagetool="$tools/appimagetool-$arch.AppImage"
@@ -144,7 +144,7 @@ fi
 (
   cd "$out"
   APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$appimagetool" \
-    -u "gh-releases-zsync|MagiGun|sue|latest|Sue-*-linux-$arch.AppImage.zsync" \
+    -u "gh-releases-zsync|kurohe|auro-artistic-studio|latest|Sue-*-linux-$arch.AppImage.zsync" \
     "$appdir" "Sue-$version-linux-$arch.AppImage"
 )
 

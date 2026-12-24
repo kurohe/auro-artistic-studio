@@ -1,9 +1,9 @@
-# Writes Sue's winget manifests (MagiGun.Sue) for a published release, from
+# Writes Sue's winget manifests (kurohe.AuroArtisticStudio) for a published release, from
 # its .msi files: the version, the store-page text and the installers, one
 # per architecture with its link, checksum and product code. The winget
 # workflow sends them to microsoft/winget-pkgs, after which
 #
-#   winget install MagiGun.Sue
+#   winget install kurohe.AuroArtisticStudio
 #
 # installs Sue, without the warning Windows shows for a download from a
 # browser.
@@ -16,7 +16,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $version = $Tag.TrimStart("v")
-$repository = "https://github.com/MagiGun/sue"
+$repository = "https://github.com/kurohe/auro-artistic-studio"
 $manifestVersion = "1.9.0"
 New-Item -ItemType Directory -Force $Out | Out-Null
 
@@ -48,24 +48,23 @@ $installers = foreach ($arch in "x64", "x86", "arm64") {
 }
 if (-not $installers) { throw "no Sue-$version-windows-*.msi in $Folder" }
 
-$header = "PackageIdentifier: MagiGun.Sue`nPackageVersion: $version"
+$header = "PackageIdentifier: kurohe.AuroArtisticStudio`nPackageVersion: $version"
 $files = @{
-    "MagiGun.Sue.yaml" = @"
+    "kurohe.AuroArtisticStudio.yaml" = @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.$manifestVersion.schema.json
 $header
 DefaultLocale: en-US
 ManifestType: version
 ManifestVersion: $manifestVersion
 "@
-    "MagiGun.Sue.locale.en-US.yaml" = @"
+    "kurohe.AuroArtisticStudio.locale.en-US.yaml" = @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.defaultLocale.$manifestVersion.schema.json
 $header
 PackageLocale: en-US
-Publisher: MagiGun
-PublisherUrl: https://github.com/MagiGun
+Publisher: kurohe
+PublisherUrl: https://github.com/kurohe
 PublisherSupportUrl: $repository/issues
 PackageName: Sue
-PackageUrl: https://magigun.github.io/sue/
 License: Sayn License
 LicenseUrl: $repository/blob/main/LICENSE
 ShortDescription: One creative environment for painting, comics, animation, writing and sound.
@@ -82,7 +81,7 @@ ReleaseNotesUrl: $repository/releases/tag/$Tag
 ManifestType: defaultLocale
 ManifestVersion: $manifestVersion
 "@
-    "MagiGun.Sue.installer.yaml" = @"
+    "kurohe.AuroArtisticStudio.installer.yaml" = @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.$manifestVersion.schema.json
 $header
 InstallerType: wix

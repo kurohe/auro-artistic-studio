@@ -45,7 +45,7 @@ pub(crate) fn updates() -> Vec<String> {
     vec![
         tr!("this-is-sue", value = sue_core::SUE_VERSION),
         tr!("new-versions-are-published-as-releases"),
-        "https://github.com/MagiGun/sue/releases".to_owned(),
+        "https://github.com/kurohe/auro-artistic-studio/releases".to_owned(),
         tr!("sue-never-downloads-installs-anything-itself"),
     ]
 }

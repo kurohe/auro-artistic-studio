@@ -10,7 +10,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Sue"
-           Manufacturer="MagiGun"
+           Manufacturer="kurohe"
            Version="$(var.Version)"
            UpgradeCode="C7387274-121F-4150-B23C-49B90A593624"
            Scope="perMachine"
@@ -22,7 +22,6 @@
          .ico: without it the Start menu shortcut cannot read the icon. -->
     <Icon Id="Sue.ico" SourceFile="$(var.Source)\sue_icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="Sue.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://magigun.github.io/sue/" />
     <Property Id="ARPHELPLINK" Value="https://discord.gg/h4Hp2bKrHd" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">

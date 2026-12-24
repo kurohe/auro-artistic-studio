@@ -60,7 +60,7 @@ if ($signing) {
 function Sign-Files([string[]]$Paths) {
     if (-not $signing) { return }
     $files = ($Paths | ForEach-Object { "`"$_`"" }) -join " "
-    $arguments = "sign $env:SUE_SIGN /fd SHA256 /tr $timestamp /td SHA256 /d Sue /du https://magigun.github.io/sue/ $files"
+    $arguments = "sign $env:SUE_SIGN /fd SHA256 /tr $timestamp /td SHA256 /d Sue $files"
     $process = Start-Process -FilePath $signtool -ArgumentList $arguments -NoNewWindow -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "signtool could not sign $($Paths -join ', ')" }
 }

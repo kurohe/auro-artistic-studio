@@ -86,7 +86,7 @@ pub struct DesktopOptions {
     /// resource) is used instead when it has one.
     pub icon: Option<(Vec<u8>, u32)>,
     /// The application's id in reverse domain form, such as
-    /// `io.github.MagiGun.Sue`. Linux and BSD desktops (Wayland's app id,
+    /// `io.github.kurohe.AuroArtisticStudio`. Linux and BSD desktops (Wayland's app id,
     /// X11's `WM_CLASS`) match it to the `.desktop` file of the same name,
     /// which names the icon the window, the taskbar and the switcher show.
     /// Empty leaves it to the system.

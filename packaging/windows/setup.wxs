@@ -11,11 +11,10 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
   <Bundle Name="Sue"
-          Manufacturer="MagiGun"
+          Manufacturer="kurohe"
           Version="$(var.Version)"
           UpgradeCode="48923D1E-3E59-4236-9700-9B9AED5097AD"
           IconSourceFile="$(var.Source)\sue_icon.ico"
-          AboutUrl="https://magigun.github.io/sue/"
           HelpUrl="https://discord.gg/h4Hp2bKrHd">
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="rtfLargeLicense"

@@ -504,7 +504,6 @@ fn the_help_menu_opens_what_the_launchers_help_popup_held() {
         notice(&paint)
     );
     for (command, page) in [
-        ("help.tips", "magigun.github.io/sue"),
         ("help.online_guide", "HUMANS.md#sue-paint"),
         ("help.contact", "issues/new/choose"),
         ("help.feedback", "template=feature.yml"),

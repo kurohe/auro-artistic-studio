@@ -1,4 +1,4 @@
-# Maintainer: MagiGun <https://github.com/MagiGun/sue>
+# Maintainer: kurohe <https://github.com/kurohe/auro-artistic-studio>
 #
 # Sue for Arch Linux and the systems built on it (CachyOS, EndeavourOS,
 # Manjaro), from the release's Linux tarball. The AUR takes this file as
@@ -9,7 +9,7 @@ pkgver=0.0.1
 pkgrel=1
 pkgdesc="Sue, the Singular Unified Engine: painting, comics, animation, writing and sound in one app"
 arch=('x86_64' 'aarch64')
-url="https://github.com/MagiGun/sue"
+url="https://github.com/kurohe/auro-artistic-studio"
 license=('LicenseRef-Sayn')
 depends=('glibc' 'gcc-libs' 'alsa-lib' 'libxkbcommon' 'wayland' 'libx11' 'libxcursor' 'libxi' 'libxrandr')
 optdepends=(
@@ -20,8 +20,8 @@ optdepends=(
 provides=('sue')
 conflicts=('sue')
 options=('!strip' '!debug')
-source_x86_64=("https://github.com/MagiGun/sue/releases/download/v${pkgver}/Sue-${pkgver}-linux-x86_64.tar.gz")
-source_aarch64=("https://github.com/MagiGun/sue/releases/download/v${pkgver}/Sue-${pkgver}-linux-aarch64.tar.gz")
+source_x86_64=("https://github.com/kurohe/auro-artistic-studio/releases/download/v${pkgver}/Sue-${pkgver}-linux-x86_64.tar.gz")
+source_aarch64=("https://github.com/kurohe/auro-artistic-studio/releases/download/v${pkgver}/Sue-${pkgver}-linux-aarch64.tar.gz")
 sha256sums_x86_64=('SKIP')
 sha256sums_aarch64=('SKIP')
 

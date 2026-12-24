@@ -4,7 +4,7 @@
      class, SueActivity (packaging/android/java), adds the system's own
      file pickers, opens web pages and installs Sue's updates. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.magigun.sue"
+    package="com.kurohe.auroartisticstudio"
     android:versionCode="@VERSION_CODE@"
     android:versionName="@VERSION_NAME@">
 
@@ -34,7 +34,7 @@
         android:resizeableActivity="true"
         android:theme="@style/Sue">
         <activity
-            android:name="com.magigun.sue.SueActivity"
+            android:name="com.kurohe.auroartisticstudio.SueActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="unspecified"

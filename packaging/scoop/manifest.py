@@ -3,7 +3,7 @@
 The Release workflow runs it on the release's files and publishes the
 manifest with them, so Windows users can install the newest Sue with
 
-    scoop install https://github.com/MagiGun/sue/releases/latest/download/sue.json
+    scoop install https://github.com/kurohe/auro-artistic-studio/releases/latest/download/sue.json
 
 and `scoop update sue` follows the same link. Scoop downloads and unpacks
 the portable zip itself, so Windows does not warn about the download the
@@ -17,7 +17,7 @@ import hashlib
 import json
 import pathlib
 
-REPOSITORY = "https://github.com/MagiGun/sue"
+REPOSITORY = "https://github.com/kurohe/auro-artistic-studio"
 # The release's Windows architectures and Scoop's names for them.
 ARCHITECTURES = {"x64": "64bit", "x86": "32bit", "arm64": "arm64"}
 
@@ -53,7 +53,6 @@ def main() -> None:
     manifest = {
         "version": version,
         "description": "One creative environment for painting, comics, animation, writing and sound.",
-        "homepage": "https://magigun.github.io/sue/",
         "license": {"identifier": "LicenseRef-Sayn", "url": f"{REPOSITORY}/blob/main/LICENSE"},
         "notes": "Sue is in the Start menu; `sue` in a terminal runs sue-cli.exe.",
         "architecture": architecture,

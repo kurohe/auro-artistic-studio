@@ -37,7 +37,6 @@ fn every_help_command_runs_on_a_canvas() {
             "help.shortcuts",
             "help.updates",
             "help.about",
-            "help.tips",
             "help.online_guide",
             "help.faq",
             "help.contact",
@@ -60,7 +59,7 @@ fn every_help_command_runs_on_a_canvas() {
     let texts = run(&mut paint, "help.updates");
     assert!(drawn(&texts, "Check for Updates"), "{texts:?}");
     assert!(
-        drawn(&texts, "https://github.com/MagiGun/sue/releases"),
+        drawn(&texts, "https://github.com/kurohe/auro-artistic-studio/releases"),
         "{texts:?}"
     );
     close(&mut paint);
@@ -76,22 +75,21 @@ fn every_help_command_runs_on_a_canvas() {
 
     // The links go to the browser, each to its page.
     for (command, link) in [
-        ("help.tips", "https://magigun.github.io/sue/"),
         (
             "help.online_guide",
-            "https://github.com/MagiGun/sue/blob/main/HUMANS.md#sue-paint-painting-and-illustration",
+            "https://github.com/kurohe/auro-artistic-studio/blob/main/HUMANS.md#sue-paint-painting-and-illustration",
         ),
         (
             "help.faq",
-            "https://github.com/MagiGun/sue/issues?q=label%3Aquestion",
+            "https://github.com/kurohe/auro-artistic-studio/issues?q=label%3Aquestion",
         ),
         (
             "help.contact",
-            "https://github.com/MagiGun/sue/issues/new/choose",
+            "https://github.com/kurohe/auro-artistic-studio/issues/new/choose",
         ),
         (
             "help.feedback",
-            "https://github.com/MagiGun/sue/issues/new?template=feature.yml",
+            "https://github.com/kurohe/auro-artistic-studio/issues/new?template=feature.yml",
         ),
     ] {
         run(&mut paint, command);

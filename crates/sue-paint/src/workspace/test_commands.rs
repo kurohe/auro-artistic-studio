@@ -479,7 +479,6 @@ fn the_palette_offers_what_it_offered() {
             "window.interface.tablet",
             "window.interface.phone",
             "help.shortcuts",
-            "help.tips",
             "help.online_guide",
             "help.faq",
             "help.contact",

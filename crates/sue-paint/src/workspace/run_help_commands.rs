@@ -11,17 +11,15 @@ use sue_wm::{AppletContext, Call, Command, Flags, ShellRequest};
 use crate::dialogs::Dialog;
 use crate::studio::SuePaint;
 
-/// Basic tips: Sue's home page.
-pub(crate) const TIPS: &str = "https://magigun.github.io/sue/";
 /// Sue Paint's part of the guide for people who use Sue, on the web.
 pub(crate) const ONLINE_GUIDE: &str =
-    "https://github.com/MagiGun/sue/blob/main/HUMANS.md#sue-paint-painting-and-illustration";
+    "https://github.com/kurohe/auro-artistic-studio/blob/main/HUMANS.md#sue-paint-painting-and-illustration";
 /// Questions people asked, with their answers.
-pub(crate) const FAQ: &str = "https://github.com/MagiGun/sue/issues?q=label%3Aquestion";
+pub(crate) const FAQ: &str = "https://github.com/kurohe/auro-artistic-studio/issues?q=label%3Aquestion";
 /// Where to write to the people who make Sue.
-pub(crate) const CONTACT: &str = "https://github.com/MagiGun/sue/issues/new/choose";
+pub(crate) const CONTACT: &str = "https://github.com/kurohe/auro-artistic-studio/issues/new/choose";
 /// Where to ask for a feature.
-pub(crate) const FEEDBACK: &str = "https://github.com/MagiGun/sue/issues/new?template=feature.yml";
+pub(crate) const FEEDBACK: &str = "https://github.com/kurohe/auro-artistic-studio/issues/new?template=feature.yml";
 
 /// Help, Sue Paint Guide: the guide in a window over the canvas.
 fn guide(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
@@ -52,11 +50,6 @@ fn about(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// Asks the shell to open `link` in the system's browser.
 fn open(cx: &mut AppletContext<'_>, link: &str) {
     cx.request(ShellRequest::Command(format!("open-url:{link}")));
-}
-
-/// Help, Basic Tips.
-fn tips(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    open(cx, TIPS);
 }
 
 /// Help, Using Sue Paint (Online).
@@ -113,7 +106,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     .with(Flags::PALETTE),
     c("help.updates", "check-for-updates", "update", updates),
     c("help.about", "about-sue-paint", "info", about),
-    link("help.tips", "help-basic-tips", "help", tips),
     link(
         "help.online_guide",
         "help-using-sue-paint-online",
@@ -155,7 +147,6 @@ mod tests {
         assert_eq!(
             flagged(Flags::LEAVES_CANVAS),
             [
-                "help.tips",
                 "help.online_guide",
                 "help.faq",
                 "help.contact",
@@ -198,10 +189,10 @@ mod tests {
     #[test]
     fn the_links_go_to_sues_own_pages() {
         // Sue's own site and repository only: never another program's.
-        for link in [TIPS, ONLINE_GUIDE, FAQ, CONTACT, FEEDBACK] {
+        for link in [ONLINE_GUIDE, FAQ, CONTACT, FEEDBACK] {
             assert!(
-                link.starts_with("https://magigun.github.io/sue/")
-                    || link.starts_with("https://github.com/MagiGun/sue/"),
+                link.starts_with("https://github.com/kurohe/auro-artistic-studio")
+                    || link.starts_with("https://github.com/kurohe/auro-artistic-studio/"),
                 "{link}"
             );
         }

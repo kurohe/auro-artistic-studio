@@ -1,0 +1,33 @@
+# Sue as a Flatpak, from the release's Linux tarball (packaging/flatpak/build.sh
+# points the archive source at it). For Flathub, which builds from source,
+# the module would build with cargo from vendored crates instead.
+app-id: io.github.kurohe.AuroArtisticStudio
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: sue
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # A creative app opens and saves files anywhere in your home folder.
+  - --filesystem=home
+modules:
+  - name: sue
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 usr/bin/sue /app/bin/sue
+      - install -Dm644 usr/share/icons/hicolor/512x512/apps/io.github.kurohe.AuroArtisticStudio.png /app/share/icons/hicolor/512x512/apps/io.github.kurohe.AuroArtisticStudio.png
+      - install -Dm644 usr/share/icons/hicolor/scalable/apps/io.github.kurohe.AuroArtisticStudio.svg /app/share/icons/hicolor/scalable/apps/io.github.kurohe.AuroArtisticStudio.svg
+      - install -Dm644 io.github.kurohe.AuroArtisticStudio.desktop /app/share/applications/io.github.kurohe.AuroArtisticStudio.desktop
+      - install -Dm644 io.github.kurohe.AuroArtisticStudio.metainfo.xml /app/share/metainfo/io.github.kurohe.AuroArtisticStudio.metainfo.xml
+      - install -Dm644 usr/share/doc/sue/LICENSE /app/share/licenses/io.github.kurohe.AuroArtisticStudio/LICENSE
+    sources:
+      - type: archive
+        path: TARBALL
+      - type: file
+        path: io.github.kurohe.AuroArtisticStudio.desktop
+      - type: file
+        path: io.github.kurohe.AuroArtisticStudio.metainfo.xml

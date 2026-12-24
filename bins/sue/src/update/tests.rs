@@ -14,7 +14,7 @@ fn latest(version: &str, published: &str) -> Release {
     let json = format!(
         r###"{{"tag_name":"v{version}","name":"Auro Artistic Studio v{version}",
             "published_at":"{published}",
-            "html_url":"https://github.com/MagiGun/sue/releases/tag/v{version}",
+            "html_url":"https://github.com/kurohe/auro-artistic-studio/releases/tag/v{version}",
             "body":"## What's new in {version}\n\n### Added\n\n- Something.\n",
             "assets":[{{"name":"SHA256SUMS.txt","size":1,
             "browser_download_url":"https://example.com/SHA256SUMS.txt"}}]}}"###

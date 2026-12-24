@@ -41,7 +41,7 @@ fn items_at<'a>(mut items: &'a [MenuItem], path: &[&str]) -> Option<&'a [MenuIte
 }
 
 /// Where to write to the people who make Sue.
-const CONTACT_URL: &str = "https://github.com/MagiGun/sue/issues/new/choose";
+const CONTACT_URL: &str = "https://github.com/kurohe/auro-artistic-studio/issues/new/choose";
 
 impl Shell {
     /// Sets Sue's language (a tag, or [`sue_lang::SYSTEM`]) as an undoable

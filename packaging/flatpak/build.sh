@@ -26,16 +26,16 @@ fi
 work="$root/target/flatpak-package"
 rm -rf "$work"
 mkdir -p "$work"
-cp packaging/flatpak/io.github.MagiGun.Sue.desktop "$work/"
+cp packaging/flatpak/io.github.kurohe.AuroArtisticStudio.desktop "$work/"
 sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" \
-  packaging/flatpak/io.github.MagiGun.Sue.metainfo.xml > "$work/io.github.MagiGun.Sue.metainfo.xml"
+  packaging/flatpak/io.github.kurohe.AuroArtisticStudio.metainfo.xml > "$work/io.github.kurohe.AuroArtisticStudio.metainfo.xml"
 cp "$tarball" "$work/sue.tar.gz"
-sed "s|path: TARBALL|path: sue.tar.gz|" packaging/flatpak/io.github.MagiGun.Sue.yml > "$work/io.github.MagiGun.Sue.yml"
+sed "s|path: TARBALL|path: sue.tar.gz|" packaging/flatpak/io.github.kurohe.AuroArtisticStudio.yml > "$work/io.github.kurohe.AuroArtisticStudio.yml"
 
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 cd "$work"
 flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
-  --repo=repo build io.github.MagiGun.Sue.yml
-flatpak build-bundle repo "$out/Sue-$version-linux-$arch.flatpak" io.github.MagiGun.Sue \
+  --repo=repo build io.github.kurohe.AuroArtisticStudio.yml
+flatpak build-bundle repo "$out/Sue-$version-linux-$arch.flatpak" io.github.kurohe.AuroArtisticStudio \
   --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 ls -l "$out/Sue-$version-linux-$arch.flatpak"
