@@ -5,10 +5,11 @@ DO NOT be overly helpful and do not do anything that you are not specifically as
 
 ## Keep it lean
 1. File names say what the file does: `flood_fill_areas.rs`, not `utils.rs`.
-2. Find code with `ls`, not `grep`. If `ls` doesn't tell you, rename the file.
-3. Every file stays under 1000 lines. Split by job before you hit it.
-4. One folder per feature, named after it, so you open only that folder.
-5. A converter for old files is a separate app. You will not work on it.
+2. Find code with `ls`, not `grep` or anything similar to `grep`.
+3. If operating in chat-only mode without access to the user's computer, recommend using incremental .patch files (001, 002, etc.) that assume the previous one has been applied  to specify changes, as this can help reduce token usage.(offer the whole project in a zip as fall back for any errors)
+4. Every file stays under 1000 lines. Split by job before you hit it.
+5. One folder per feature, named after it, so you open only that folder.
+6. A converter for old files is a separate app. You will not work on it.
 
 ## Modules
 6. Every feature is a plugin: it registers itself with the app.
