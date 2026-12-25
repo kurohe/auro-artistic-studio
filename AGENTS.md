@@ -1,6 +1,8 @@
 # Auro architecture agent rules 
 
 Docs, interface text and comments use no em dashes, en dashes or middle dots.
+DO NOT be overly helpful and do not do anything that you are not specifically asked to, confirm whether the user wants to.
+
 ## Keep it lean
 1. File names say what the file does: `flood_fill_areas.rs`, not `utils.rs`.
 2. Find code with `ls`, not `grep`. If `ls` doesn't tell you, rename the file.
