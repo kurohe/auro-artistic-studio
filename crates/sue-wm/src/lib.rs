@@ -106,7 +106,7 @@ pub use catalog::{
 };
 pub use color_pick::{
     ColorPick, ColorPopup, PopupClose, alpha_bar, checker_fill, color_button, color_popup_at,
-    color_wheel, color_wheel_sized, hsv_of, rgb_of, swatch,
+    color_square, color_wheel, color_wheel_sized, hsv_of, rgb_of, swatch,
 };
 pub use commands::{Call, Command, CommandRegistry, Facts, Flags};
 pub use config::{

@@ -19,6 +19,8 @@ mod operation;
 mod option_rows;
 #[path = "edit_paint_tool_properties.rs"]
 mod paint;
+#[path = "edit_size_and_opacity_tool_properties.rs"]
+pub(super) mod size_opacity;
 #[path = "../rulers/edit_ruler_tool_properties.rs"]
 mod ruler;
 #[path = "../comic/edit_text_tool_properties.rs"]

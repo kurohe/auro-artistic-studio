@@ -672,6 +672,11 @@ pub trait SueApplet: Send {
     /// Static facts about the applet.
     fn manifest(&self) -> AppletManifest;
 
+    /// A stroke is being made: floating chrome stays out of the way.
+    fn is_drawing(&self) -> bool {
+        false
+    }
+
     /// Riceable parameters the applet declares.
     fn rice_declarations(&self) -> Vec<RiceDeclaration> {
         Vec::new()

@@ -125,6 +125,21 @@ pub fn title_bar(
         galley,
         theme.text_muted(),
     );
+    window_buttons(ui, rect, maximize, theme)
+}
+
+/// How much room the window's buttons take at the right of a bar.
+pub const WINDOW_BUTTONS: f32 = TITLE_BUTTON * 3.0;
+
+/// Minimize, maximize and close at the right of `rect`. `true` when close
+/// was pressed.
+pub fn window_buttons(ui: &mut Ui, rect: egui::Rect, maximize: bool, theme: &Theme) -> bool {
+    use egui::{ViewportCommand, pos2};
+    let ctx = ui.ctx().clone();
+    let painter = ui.painter().clone();
+    let count = if maximize { 3.0 } else { 2.0 };
+    let buttons_left = rect.right() - TITLE_BUTTON * count;
+    let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
     let mut close = false;
     let kinds: &[u8] = if maximize { &[0, 1, 2] } else { &[0, 2] };
     for (index, kind) in kinds.iter().enumerate() {
@@ -156,7 +171,7 @@ pub fn title_bar(
         let color = theme.text_muted().lerp_to_gamma(theme.text, lit);
         let stroke = Stroke::new(theme.border_width.max(1.0), color);
         let c = at.center();
-        let g = TITLE_GLYPH;
+        let g = TITLE_GLYPH.min(rect.height() / 2.0 - 2.0);
         match kind {
             0 => {
                 painter.hline((c.x - g)..=(c.x + g), c.y, stroke);

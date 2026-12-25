@@ -19,7 +19,6 @@ use sue_wm::{AppletContext, Theme};
 use crate::panels::child;
 use crate::studio::SuePaint;
 use crate::tools::Tool;
-use view::{SCROLLBAR, scrollbar};
 
 pub(crate) use window::Chrome;
 
@@ -79,9 +78,7 @@ impl SuePaint {
     ) {
         let chrome = if self.bare { 0.0 } else { chrome_height(ui) };
         let status = status_rect(rect, chrome, slide);
-        let bars = self.scroll_bars && !self.bare;
-        let scroll = if bars { SCROLLBAR } else { 0.0 };
-        let mut viewport = Rect::from_min_max(rect.min, pos2(rect.right() - scroll, status.top()));
+        let mut viewport = Rect::from_min_max(rect.min, pos2(rect.right(), status.top()));
         if column == Column::Main && self.tiled && self.main_docs().len() > 1 {
             viewport = self.tile_others(ui, viewport, cx, theme);
         }
@@ -120,6 +117,7 @@ impl SuePaint {
             )),
         };
         let response = ui.interact(viewport, salt, Sense::click_and_drag());
+        self.drawing = response.is_pointer_button_down_on();
         self.canvas_input(ui, viewport, &response, size, cx);
         self.draw_picture(ui, viewport, size, cx, theme);
         self.tone_overlay(ui, viewport, size, cx);
@@ -156,31 +154,6 @@ impl SuePaint {
         }
         if !self.bare {
             self.status_strip(ui, status, Some(size), column, cx, theme);
-        }
-        if bars {
-            let bar = Rect::from_min_max(
-                pos2(viewport.right(), viewport.top()),
-                pos2(viewport.right() + SCROLLBAR, viewport.bottom()),
-            );
-            let salt = match column {
-                Column::Main => "sue-paint-scroll-v",
-                Column::Window => "sue-paint-scroll-v-window",
-            };
-            if let Some(doc) = self.docs.get_mut(self.active) {
-                let extent = size[1] as f32 * doc.view.zoom;
-                if let Some(pan) = scrollbar(
-                    ui,
-                    bar,
-                    false,
-                    doc.view.pan.y,
-                    extent,
-                    viewport.height(),
-                    salt,
-                    theme,
-                ) {
-                    doc.view.pan.y = pan;
-                }
-            }
         }
     }
 

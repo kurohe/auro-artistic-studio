@@ -5,9 +5,9 @@
 //! can be placed on every timeline. [`Notes`] hold note events (MIDI, a
 //! piano roll, singing synthesis with lyrics and phonemes).
 //!
-//! Version 2 of `sue.sequence` (Sue VE, 0.0.83) adds what an edit needs
-//! beyond clips on tracks, so that Sue Paint's animation timeline, Sue
-//! Writer and Sue VE share one model:
+//! Version 2 of `sue.sequence` (0.0.83) adds what an edit needs beyond
+//! clips on tracks, so that Sue Paint's animation timeline and Sue Writer
+//! share one model:
 //!
 //! - every clip has an id that is unique in its sequence ([`Clip::id`],
 //!   given by [`Sequence::ensure_ids`]), a switch ([`Clip::enabled`]), a

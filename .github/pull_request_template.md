@@ -19,4 +19,4 @@
 ## Docs
 
 - [ ] `HUMANZ.md` and `HUMANS.md` say how this works and how to use it
-- [ ] `AGENTS.md` and `CLAUDE.md` are still identical
+- [ ] `AGENTS.md` 

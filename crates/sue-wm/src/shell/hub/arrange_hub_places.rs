@@ -206,10 +206,12 @@ pub(super) struct HubState {
     /// rests on (or springs to).
     strip_ready: bool,
     strip_focus: usize,
-    /// The sideways wheel's turn so far, and whether it has moved a place
+    /// The wheel's turn so far, and whether it has moved a page
     /// and waits for the wheel to rest.
     wheel: f32,
     wheel_spent: bool,
+    /// How many screens Home's board has.
+    home_stops: usize,
     /// Add-ons taken from the registry: Start ones first, then windows.
     addons: Vec<Box<dyn sue_addon::HubAddon<HubHost>>>,
 }
@@ -239,6 +241,7 @@ impl Default for HubState {
             strip_focus: 0,
             wheel: 0.0,
             wheel_spent: false,
+            home_stops: 1,
             // Built in; a registered add-on with the same id replaces one.
             addons: sue_addon::builtin::<HubHost>(),
         }
@@ -369,38 +372,20 @@ impl Shell {
                 self.hub.walk.push(response);
             }
             if let Some(id) = clicked {
+                // Choosing the place already shown leaves the empty page.
+                if id == current {
+                    self.hub.strip_ready = false;
+                }
                 acts.push(HubAct::Place(id));
             }
-            if places.len() < 2 {
-                // Home alone: its page takes the whole Hub.
-                let mut pane_ui = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(pane)
-                        .id_salt(("sue-hub-place", current.as_str()))
-                        .layout(Layout::top_down(Align::Min)),
-                );
-                pane_ui.set_clip_rect(pane.intersect(area));
-                let view = self.view(now, dt);
-                self.home_ui(
-                    &mut pane_ui,
-                    pane,
-                    io,
-                    theme,
-                    view,
-                    narrow || touch,
-                    &mut acts,
-                );
-            } else {
-                // The places are tiles of a strip, as the views are.
-                let index = places
-                    .iter()
-                    .position(|place| place.id == current)
-                    .unwrap_or(0);
-                self.hub_strip_ui(
-                    ui, pane, &places, index, io, theme, now, dt, narrow, touch, density,
-                    &mut acts,
-                );
-            }
+            // The places are pages, even Home alone.
+            let index = places
+                .iter()
+                .position(|place| place.id == current)
+                .unwrap_or(0);
+            self.hub_strip_ui(
+                ui, pane, &places, index, io, theme, now, dt, narrow, touch, &mut acts,
+            );
         });
         // The keyboard: Tab is the command palette's, so the arrow keys
         // walk the Hub's controls in reading order, starting on the place

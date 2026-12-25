@@ -54,8 +54,7 @@ pub(crate) mod tool;
 #[path = "../tools/draw_tool_property_panel.rs"]
 pub(crate) mod tool_property;
 
-use sue_wm::ui::DotPaint;
-use egui::{Color32, Id, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
+use egui::{Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use sue_wm::{AppletContext, Theme};
 
 use crate::studio::SuePaint;
@@ -267,106 +266,6 @@ impl Flow {
         self.x += advance;
         Some(rect)
     }
-}
-
-/// A tall slider down `lane` below its `label` space, as Clip Studio
-/// Paint's Tool Sliders draw them, the top being 1. The size slider is a
-/// thin dark line, lit from the bottom up to its knob; `fading` (opacity)
-/// is a wider line of solid black at the top fading to clear at the bottom,
-/// over a checkerboard. The new place while it is dragged.
-fn tall_slider(
-    ui: &mut Ui,
-    lane: Rect,
-    label: f32,
-    at: f32,
-    fading: bool,
-    ticks: &[f32],
-    salt: &str,
-    theme: &Theme,
-) -> Option<f32> {
-    // On whole screen pixels, so the checkerboard stays crisp.
-    let pixel = 1.0 / ui.ctx().pixels_per_point();
-    let snap = |value: f32| (value / pixel).round() * pixel;
-    let cell = snap(3.0).max(pixel);
-    let width = if fading { cell * 2.0 } else { snap(4.0) };
-    let height = snap((lane.height() - label - 18.0).max(20.0));
-    let track = Rect::from_min_size(
-        pos2(
-            snap(lane.center().x - width / 2.0),
-            snap(lane.top() + label + 8.0),
-        ),
-        vec2(width, height),
-    );
-    let response = ui.interact(
-        track.expand2(vec2(10.0, 8.0)),
-        Id::unique(salt),
-        Sense::click_and_drag(),
-    );
-    let painter = ui.painter();
-    let y = track.bottom() - at.clamp(0.0, 1.0) * track.height();
-    // Clip Studio's own grays, the same in light and dark looks.
-    let lit = Color32::from_gray(176);
-    if fading {
-        // Clear shows as Sue's checkerboard.
-        sue_wm::checker_fill(painter, track, 0.0, cell);
-        // Solid black at the top, clear at the bottom, faded as Clip
-        // Studio fades it: evenly to the eye, so it stays dark to about
-        // halfway. The screen blends in linear light, so each step's
-        // alpha is the one that darkens as much as the opacity does on
-        // screen.
-        let mut mesh = Mesh::default();
-        let steps = 48;
-        for step in 0..=steps {
-            let t = step as f32 / steps as f32;
-            let opacity = 1.0 - t;
-            let alpha = 1.0
-                - egui::ecolor::linear_f32_from_gamma_u8(((1.0 - opacity) * 255.0).round() as u8);
-            let color = Color32::from_black_alpha((alpha * 255.0).round() as u8);
-            let y = track.top() + t * track.height();
-            mesh.colored_vertex(pos2(track.left(), y), color);
-            mesh.colored_vertex(pos2(track.right(), y), color);
-            if step > 0 {
-                let at = step * 2;
-                mesh.add_triangle(at - 2, at - 1, at + 1);
-                mesh.add_triangle(at - 2, at + 1, at);
-            }
-        }
-        painter.add(Shape::mesh(mesh));
-    } else {
-        // Dark above the knob, lit from the bottom up to it.
-        painter.rect_filled(track, 0.0, theme.void);
-        painter.rect_filled(
-            Rect::from_min_max(pos2(track.left(), y), track.right_bottom()),
-            0.0,
-            lit,
-        );
-    }
-    let knob = pos2(track.center().x, y);
-    painter.dot_filled(knob, 7.5, lit);
-    // Markers (0..=1 along the track): short ticks beside it, one per preset.
-    for &t in ticks {
-        let ty = track.bottom() - t * track.height();
-        let stroke = egui::Stroke::new(1.0, lit);
-        painter.line_segment(
-            [pos2(track.left() - 5.0, ty), pos2(track.left() - 2.0, ty)],
-            stroke,
-        );
-        painter.line_segment(
-            [pos2(track.right() + 2.0, ty), pos2(track.right() + 5.0, ty)],
-            stroke,
-        );
-    }
-    let pointer = response
-        .interact_pointer_pos()
-        .filter(|_| response.dragged() || response.clicked())?;
-    let raw = ((track.bottom() - pointer.y) / track.height()).clamp(0.0, 1.0);
-    // Within 4 px of a marker, the value sticks to it.
-    let snapped = ticks
-        .iter()
-        .copied()
-        .find(|t| (t - raw).abs() * track.height() < 4.0)
-        .unwrap_or(raw);
-    Some(snapped)
 }
 
 impl SuePaint {

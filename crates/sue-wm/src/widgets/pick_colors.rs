@@ -264,6 +264,28 @@ pub fn color_wheel_sized(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], size: Vec2) ->
     pick
 }
 
+/// The saturation and value square alone, stretched to `size`, for a
+/// palette with its hue band elsewhere. The saturation and value picked.
+pub fn color_square(ui: &mut Ui, size: Vec2, hsv: [f32; 3]) -> Option<(f32, f32)> {
+    let (square, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    ui.painter().add(Shape::mesh(square_mesh(square, hsv[0])));
+    let mark = pos2(
+        square.left() + hsv[1] * square.width(),
+        square.top() + (1.0 - hsv[2]) * square.height(),
+    );
+    ui.painter()
+        .circle_stroke(mark, 4.5, Stroke::new(1.5, Color32::WHITE));
+    ui.painter()
+        .circle_stroke(mark, 5.5, Stroke::new(1.0, Color32::BLACK));
+    let pointer = response.interact_pointer_pos()?;
+    (response.dragged() || response.clicked() || response.drag_started()).then(|| {
+        (
+            ((pointer.x - square.left()) / square.width()).clamp(0.0, 1.0),
+            1.0 - ((pointer.y - square.top()) / square.height()).clamp(0.0, 1.0),
+        )
+    })
+}
+
 /// An opacity bar under the wheel, `width` points wide.
 pub fn alpha_bar(ui: &mut Ui, rgba: &mut [u8; 4], width: f32) -> ColorPick {
     let (bar, response) = ui.allocate_exact_size(vec2(width, 14.0), Sense::click_and_drag());

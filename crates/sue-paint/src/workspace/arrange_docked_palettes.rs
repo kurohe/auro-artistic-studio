@@ -295,7 +295,6 @@ impl Palette {
     pub fn old_host(self) -> Option<Self> {
         match self {
             Self::ToolProperty | Self::BrushGrid => Some(Self::SubTool),
-            Self::ColorSlider => Some(Self::Color),
             Self::ColorHistory => Some(Self::ColorSet),
             _ => None,
         }
@@ -528,8 +527,7 @@ impl SuePaint {
         };
         self.panels_seen = self.panels;
         self.hidden_all = None;
-        // The one palette shown that has no switch.
-        self.hub_extra = vec![Palette::ColorSlider];
+        self.hub_extra = Vec::new();
         self.hub_pending.clear();
         // Nothing else is seeded from a kept or style layout.
         self.hub_seeded = true;
@@ -545,11 +543,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
     ) {
         let view = Self::palette_view;
-        let top = format!(
-            "1@1={},{}",
-            view(Palette::ColorSlider),
-            view(Palette::Color)
-        );
+        let top = format!("1@0={}", view(Palette::Color));
         let main = format!(
             "0.095@0={},{};0.563@{active}={};0.342@2={},{},{}",
             view(Palette::Tools),

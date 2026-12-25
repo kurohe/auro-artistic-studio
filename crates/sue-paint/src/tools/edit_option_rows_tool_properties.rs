@@ -3,6 +3,7 @@
 use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2};
 use sue_draw::{BrushOption, Section, SectionKind};
 use sue_wm::ui::Density;
+use sue_wm::ui::slider_styles::BLUR_EDGE;
 
 use super::fill::CLOSE_TARGETS;
 use super::{Category, Rows, field_room};
@@ -74,15 +75,9 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
     match option {
         BrushOption::Size => super::paint::brush_size_row(ui, rows, tip),
         BrushOption::Opacity => {
-            rows.percent(
-                ui,
-                "opacity",
-                Category::Ink,
-                &tr!("opacity"),
-                &mut tip.opacity,
-                0.0,
-                100.0,
-            );
+            rows.row(ui, "opacity", Category::Ink, |ui, theme, enabled| {
+                super::size_opacity::opacity_row(ui, theme, &mut tip.opacity, enabled)
+            });
         }
         BrushOption::Smooth => {
             rows.check(
@@ -256,21 +251,20 @@ fn edge_cover(knobs: &[f32; 3], x: f32) -> f32 {
 fn blur_edge_row(ui: &mut Ui, rows: &mut Rows<'_>, blur: &mut f32, knobs: &mut [f32; 3]) {
     /// Stacked discs the swatch's falloff is drawn with.
     const RINGS: u32 = 24;
-    /// Columns the rail's fade is cut into.
-    const COLUMNS: u32 = 48;
+    let style = BLUR_EDGE;
     let label_width = super::name_width(rows.theme);
     let label = tr!("blur-edge");
     rows.row(ui, "blur-edge", Category::BrushTip, |ui, theme, enabled| {
         let side = Density::of(ui).icon_button() * 2.0;
-        let height = Density::of(ui).control_height() * 1.4;
+        let height = Density::of(ui).control_height() * style.heights;
         ui.horizontal(|ui| {
             ui.add_sized([label_width, height], egui::Label::new(label.as_str()));
             let room = field_room(ui, theme);
             let sense = if enabled { Sense::drag() } else { Sense::hover() };
             let (rect, response) = ui.allocate_exact_size(Vec2::new(room, height), sense);
             let rail = Rect::from_min_max(
-                Pos2::new(rect.left(), rect.top() + height * 0.45),
-                Pos2::new(rect.right(), rect.bottom() - height * 0.1),
+                Pos2::new(rect.left(), rect.top() + height * style.rail_top),
+                Pos2::new(rect.right(), rect.bottom() - height * style.rail_bottom),
             );
             if enabled && let Some(pointer) = response.interact_pointer_pos() {
                 let t = ((pointer.x - rail.left()) / rail.width().max(1.0)).clamp(0.0, 1.0);
@@ -293,11 +287,12 @@ fn blur_edge_row(ui: &mut Ui, rows: &mut Rows<'_>, blur: &mut f32, knobs: &mut [
                 }
             }
             let painter = ui.painter_at(rect.expand(1.0));
-            painter.rect_filled(rail, 2.0, ui.visuals().extreme_bg_color);
+            painter.rect_filled(rail, style.corner, style.rail.color(theme));
+            let fade = style.fade.color(theme);
             let mut mesh = egui::Mesh::default();
-            for i in 0..=COLUMNS {
-                let x = i as f32 / COLUMNS as f32;
-                let color = Color32::from_white_alpha((edge_cover(knobs, x) * 255.0).round() as u8);
+            for i in 0..=style.columns {
+                let x = i as f32 / style.columns as f32;
+                let color = fade.gamma_multiply(edge_cover(knobs, x));
                 let at = rail.left() + x * rail.width();
                 mesh.colored_vertex(Pos2::new(at, rail.top()), color);
                 mesh.colored_vertex(Pos2::new(at, rail.bottom()), color);
@@ -308,7 +303,14 @@ fn blur_edge_row(ui: &mut Ui, rows: &mut Rows<'_>, blur: &mut f32, knobs: &mut [
                 }
             }
             painter.add(egui::Shape::mesh(mesh));
-            let s = height * 0.14;
+            let s = height * style.marker;
+            let fill = if enabled {
+                style.fill
+            } else {
+                style.disabled_fill
+            }
+            .color(theme);
+            let outline = egui::Stroke::new(style.outline_width, style.outline.color(theme));
             for knob in *knobs {
                 let x = rail.left() + knob * rail.width();
                 painter.add(egui::Shape::convex_polygon(
@@ -317,8 +319,8 @@ fn blur_edge_row(ui: &mut Ui, rows: &mut Rows<'_>, blur: &mut f32, knobs: &mut [
                         Pos2::new(x + s, rail.top() - 2.0 * s),
                         Pos2::new(x, rail.top() - 1.0),
                     ],
-                    if enabled { Color32::WHITE } else { Color32::GRAY },
-                    egui::Stroke::new(1.0, Color32::BLACK),
+                    fill,
+                    outline,
                 ));
             }
         });

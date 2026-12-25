@@ -93,16 +93,9 @@ pub(super) fn pictor_properties(
 /// Brush size, whether pen pressure changes it, and whether it is measured
 /// on the screen.
 pub(super) fn brush_size_row(ui: &mut Ui, rows: &mut Rows<'_>, tip: &mut Tip) {
-    rows.slider(
-        ui,
-        "brush-size",
-        Category::BrushSize,
-        &tr!("brush-size"),
-        &mut tip.size,
-        0.5..=1000.0,
-        &tr!("px"),
-        true,
-    );
+    rows.row(ui, "brush-size", Category::BrushSize, |ui, theme, enabled| {
+        super::size_opacity::size_row(ui, theme, &mut tip.size, enabled)
+    });
     rows.check(
         ui,
         "size-by-pressure",

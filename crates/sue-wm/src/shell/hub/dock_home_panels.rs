@@ -7,7 +7,7 @@
 //! the layout is kept in the rice under [`HUB_LAYOUT_KEY`]. On a phone the
 //! page keeps its single scrolling column and none of this runs.
 
-use egui::{Align, Layout, Rect, StrokeKind, Ui, UiBuilder, Vec2, pos2};
+use egui::{Align, Layout, Rect, Ui, UiBuilder, Vec2, pos2};
 use sue_rice::{RiceSchema, RiceValue};
 
 use crate::dock::{
@@ -29,7 +29,7 @@ pub(super) type Board = DockLayout<HubPanel>;
 pub const HUB_LAYOUT_KEY: &str = "display.hub_layout";
 
 /// The height of an arrangement's top row, in points.
-const ARRANGED_TOP: f32 = 127.0;
+const ARRANGED_TOP: f32 = 300.0;
 
 /// The gap between the top row and the main row.
 const ARRANGED_GAP: f32 = 12.0;
@@ -387,7 +387,9 @@ impl Shell {
     ) {
         self.read_board(&io.world.rice);
         let before = self.hub.board.to_lines();
-        let body = pane;
+        // The first row's inset is cut away, so its header meets the top bar.
+        let lift = crate::dock::GROUP_INSET + crate::dock::COLUMN_BAR;
+        let body = Rect::from_min_max(egui::pos2(pane.left(), pane.top() - lift), pane.max);
         self.arrange_board(body.height());
         // Every add-on window and every open view is on the page, as a tab
         // beside Jump Back In until it is moved (a window closed on purpose
@@ -409,23 +411,42 @@ impl Shell {
         let shown = |panel: HubPanel| live.contains(&panel);
         // The same vertical strip of rows Sue Paint's workspace uses.
         let original_clip = ui.clip_rect();
-        ui.set_clip_rect(body.intersect(original_clip));
+        ui.set_clip_rect(pane.intersect(original_clip));
         let mut laid = self
             .hub
             .board
             .layout_vertical_strip(body, &shown, self.hub.board_scroll.max(0.0));
-        if crate::dock::strip_wheel(ui, body, &mut self.hub.board_scroll, laid.scroll_max) {
-            laid = self
-                .hub
-                .board
-                .layout_vertical_strip(body, &shown, self.hub.board_scroll);
+        // No smooth scrolling: one turn of the wheel jumps the board a
+        // whole screen. At its ends the turn is left for the Hub's pages.
+        let turn = ui.input(|input| input.smooth_scroll_delta.y);
+        if turn == 0.0 {
+            self.hub.wheel_spent = false;
         }
-        laid.paint_rows(ui, theme);
+        // Stops are fixed, one screen apart: content one and a half screens
+        // tall has two, the second ending in blank space.
+        let screen = body.height().max(1.0);
+        let last_stop = ((laid.scroll_max - 0.5).max(0.0) / screen).ceil() * screen;
+        self.hub.home_stops = (last_stop / screen).round() as usize + 1;
+        let can_follow = (turn < 0.0 && self.hub.board_scroll < last_stop)
+            || (turn > 0.0 && self.hub.board_scroll > 0.0);
+        if ui.rect_contains_pointer(body) && (can_follow || self.hub.wheel_spent) {
+            // The rest of a turn already used is swallowed.
+            ui.input_mut(|input| input.smooth_scroll_delta.y = 0.0);
+            if !self.hub.wheel_spent && turn != 0.0 {
+                self.hub.board_scroll -= screen.copysign(turn);
+                self.hub.wheel_spent = true;
+            }
+        }
+        // Rounded so that a resized window stays on a stop.
+        self.hub.board_scroll =
+            ((self.hub.board_scroll / screen).round() * screen).clamp(0.0, last_stop);
+        laid = self
+            .hub
+            .board
+            .layout_vertical_strip(body, &shown, self.hub.board_scroll);
         let mut placed = Vec::with_capacity(laid.groups.len());
         for group in &laid.groups {
             placed.push(self.board_group_ui(ui, group, io, theme, view.clone(), full, acts));
-            ui.painter()
-                .rect_stroke(group.rect, 0.0, theme.hairline(), StrokeKind::Inside);
         }
         for (group, rects) in laid.groups.iter_mut().zip(placed) {
             if !rects.is_empty() {
@@ -456,14 +477,6 @@ impl Shell {
                 .unwrap_or_default()
         };
         self.hub.board.drop_ui(ui, &laid, &name_of, theme);
-        crate::dock::strip_scrollbar(
-            ui,
-            body,
-            &mut self.hub.board_scroll,
-            laid.scroll_max,
-            theme,
-            "hub-board",
-        );
         ui.set_clip_rect(original_clip);
         let after = self.hub.board.to_lines();
         if after != before {
@@ -564,7 +577,7 @@ impl Shell {
     /// Sue Paint's palettes have), and its menu: Hide the panel.
     fn panel_menu(&mut self, ui: &mut Ui, group: &LaidGroup<HubPanel>, theme: &Theme) {
         let panel = group.active;
-        let side = Density::Compact.icon_button();
+        let side = Density::Compact.icon_button().min(TAB_STRIP);
         let button = Rect::from_min_size(
             group.rect.min + Vec2::splat((TAB_STRIP - side) / 2.0),
             Vec2::splat(side),

@@ -140,9 +140,9 @@ pub(super) fn paint_slider_sample(
     density: Density,
     look: Look,
 ) {
-    let gap = theme.space(Space::S3);
-    let label = theme.space(Space::S9) * 1.5;
-    let field = (density.control_height() * 2.4).round();
+    let gap = theme.space(ROW.gap);
+    let label = theme.space(ROW.label_space) * 1.5;
+    let field = (density.control_height() * ROW.field_heights).round();
     paint_label(
         painter,
         Rect::from_min_size(place.min, vec2(label, place.height())),

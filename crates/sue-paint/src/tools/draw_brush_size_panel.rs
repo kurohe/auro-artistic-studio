@@ -1,48 +1,14 @@
-//! The brush size palette and the brush size sliders column.
+//! The brush size palette and the Tool Sliders palette.
 
 use egui::{Align2, Id, Rect, Sense, Ui, pos2, vec2};
 use sue_wm::Theme;
 use sue_wm::ui::{Radius, Space, TextRole};
 
+use super::tool_property::size_opacity::{SIZES, opacity_row, size_row, size_text};
 use crate::dock::Palette;
-use crate::panels::{header, tall_slider};
+use crate::panels::{child, header};
 use crate::studio::SuePaint;
 use crate::tools::Tool;
-
-/// Brush Size's sizes, Clip Studio Paint's steps from a hair to a broom.
-const SIZES: [f32; 40] = [
-    0.7, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 15.0, 17.0, 20.0, 25.0,
-    30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 150.0, 170.0, 200.0, 250.0, 300.0, 400.0,
-    500.0, 600.0, 700.0, 800.0, 1000.0, 1200.0, 1500.0, 1700.0, 2000.0,
-];
-
-/// The size box's text and the size it last showed, kept between frames.
-#[derive(Clone, Default)]
-struct SizeBox {
-    text: String,
-    size: f32,
-}
-
-/// The opacity box's text and the opacity it last showed, kept between
-/// frames.
-#[derive(Clone, Default)]
-struct OpacityBox {
-    text: String,
-    opacity: f32,
-}
-
-/// The opacities (percent) the opacity box and the opacity slider's
-/// markers have.
-const OPACITIES: [f32; 10] = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0];
-
-/// A size as Brush Size writes it under its dot.
-fn size_text(size: f32) -> String {
-    if size.fract() == 0.0 {
-        format!("{size:.0}")
-    } else {
-        format!("{size}")
-    }
-}
 
 impl SuePaint {
     /// `true` when the tool out has a brush size these palettes set.
@@ -142,10 +108,8 @@ impl SuePaint {
         }
     }
 
-    /// Clip Studio Paint's Tool Sliders: a size box and an opacity box
-    /// (each a dropdown of the presets over a text field) side by side,
-    /// above the brush size and opacity as two tall sliders side by side,
-    /// alike, each with a marker at each preset.
+    /// Tool Sliders: Tool Property's brush size and opacity rows in a
+    /// palette of their own.
     pub(crate) fn size_column(&mut self, ui: &mut Ui, rect: Rect, theme: &Theme) {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::ZERO, theme.panel);
@@ -161,141 +125,11 @@ impl SuePaint {
         if !self.has_brush_size() {
             return;
         }
-        let locked = self.toolbox.current().locked;
-        let tip = self.toolbox.current().tip;
-        let pad = theme.space(Space::S1);
-        // The size box and the opacity box side by side.
-        let boxes = Rect::from_min_size(
-            body.min + vec2(pad, pad),
-            vec2(body.width() - 2.0 * pad, theme.space(Space::S8)),
-        );
-        let half_box = (boxes.width() - pad) / 2.0;
-        let field = Rect::from_min_size(boxes.min, vec2(half_box, boxes.height()));
-        let opacity_field = Rect::from_min_size(
-            pos2(field.right() + pad, boxes.top()),
-            vec2(half_box, boxes.height()),
-        );
-        self.size_box(ui, field, locked, tip.size, theme);
-        self.opacity_box(ui, opacity_field, locked, tip.opacity, theme);
-        let body = Rect::from_min_max(
-            pos2(body.left(), boxes.bottom() + theme.space(Space::S2)),
-            body.max,
-        );
-        let half = body.width() / 2.0;
-        // No value disc above the sliders, so no room kept for one.
-        let label = 0.0;
-        let lanes = [
-            Rect::from_min_max(body.min, pos2(body.left() + half, body.bottom())),
-            Rect::from_min_max(pos2(body.left() + half, body.top()), body.max),
-        ];
-        // Size, from small at the bottom to large at the top. Its markers
-        // are the presets that fall on this track (up to 1000 px).
-        let (low, high) = (0.5_f32.ln(), 1000.0_f32.ln());
-        let at = (tip.size.max(0.5).ln() - low) / (high - low);
-        let ticks: Vec<f32> = SIZES
-            .iter()
-            .map(|preset| (preset.ln() - low) / (high - low))
-            .filter(|t| (0.0..=1.0).contains(t))
-            .collect();
-        let size = tall_slider(
-            ui,
-            lanes[0],
-            label,
-            at,
-            false,
-            &ticks,
-            "sue-paint-tool-size",
-            theme,
-        )
-        .map(|t| (low + t * (high - low)).exp());
-        // Opacity: the same slider as the size's, with a marker at each
-        // preset.
-        let opacity_ticks: Vec<f32> = OPACITIES.iter().map(|percent| percent / 100.0).collect();
-        let opacity = tall_slider(
-            ui,
-            lanes[1],
-            label,
-            tip.opacity,
-            false,
-            &opacity_ticks,
-            "sue-paint-tool-opacity",
-            theme,
-        );
-        if locked {
-            return;
-        }
+        let enabled = !self.toolbox.current().locked;
+        let mut inner = child(ui, body.shrink(theme.space(Space::S1)), "sue-paint-tool-sliders");
         if let Some(sub) = self.toolbox.settings_mut() {
-            if let Some(size) = size {
-                sub.tip.size = size;
-            }
-            if let Some(opacity) = opacity {
-                sub.tip.opacity = opacity;
-            }
+            size_row(&mut inner, theme, &mut sub.tip.size, enabled);
+            opacity_row(&mut inner, theme, &mut sub.tip.opacity, enabled);
         }
-    }
-
-    /// The opacity box, as the size box is: a dropdown of the presets
-    /// over a text field, in percent.
-    fn opacity_box(&mut self, ui: &mut Ui, field: Rect, locked: bool, opacity: f32, theme: &Theme) {
-        let id = Id::unique("sue-paint-tool-opacity-box");
-        let mut shown: OpacityBox = ui.data_mut(|data| data.get_temp(id)).unwrap_or_default();
-        if shown.opacity != opacity {
-            shown.text = size_text((opacity * 100.0).round());
-            shown.opacity = opacity;
-        }
-        let presets: Vec<String> = OPACITIES.iter().map(|percent| size_text(*percent)).collect();
-        let response = sue_wm::ui::combo(
-            "sue-paint-tool-opacity-combo",
-            &mut shown.text,
-            presets.as_slice(),
-        )
-        .label(&tr!("opacity"))
-        .enabled(!locked)
-        .show_at(ui, field, theme);
-        if response.changed()
-            && !locked
-            && let Ok(typed) = shown.text.trim().parse::<f32>()
-            && typed > 0.0
-        {
-            let opacity = (typed / 100.0).clamp(0.01, 1.0);
-            shown.opacity = opacity;
-            if let Some(sub) = self.toolbox.settings_mut() {
-                sub.tip.opacity = opacity;
-            }
-        }
-        ui.data_mut(|data| data.insert_temp(id, shown));
-    }
-
-    /// The size box: a dropdown of the presets over a text field. A preset
-    /// picked or a number typed takes at once; otherwise it shows the
-    /// tool's size.
-    fn size_box(&mut self, ui: &mut Ui, field: Rect, locked: bool, size: f32, theme: &Theme) {
-        let id = Id::unique("sue-paint-tool-size-box");
-        let mut shown: SizeBox = ui.data_mut(|data| data.get_temp(id)).unwrap_or_default();
-        if shown.size != size {
-            shown.text = size_text(size);
-            shown.size = size;
-        }
-        let presets: Vec<String> = SIZES.iter().map(|preset| size_text(*preset)).collect();
-        let response = sue_wm::ui::combo(
-            "sue-paint-tool-size-combo",
-            &mut shown.text,
-            presets.as_slice(),
-        )
-        .label(&tr!("brush-size"))
-        .enabled(!locked)
-        .show_at(ui, field, theme);
-        if response.changed()
-            && !locked
-            && let Ok(typed) = shown.text.trim().parse::<f32>()
-            && typed > 0.0
-        {
-            let size = typed.clamp(0.5, 2000.0);
-            shown.size = size;
-            if let Some(sub) = self.toolbox.settings_mut() {
-                sub.tip.size = size;
-            }
-        }
-        ui.data_mut(|data| data.insert_temp(id, shown));
     }
 }

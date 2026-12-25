@@ -36,7 +36,7 @@ pub fn wedge(salt: impl AsIdSalt, value: &mut f64, range: RangeInclusive<f64>) -
 
 /// The height of a wedge at `density`.
 pub(super) fn wedge_height(density: Density) -> f32 {
-    (density.control_height() * 0.75).round()
+    (density.control_height() * WEDGE.heights).round()
 }
 
 impl<'a> Wedge<'a> {
@@ -139,7 +139,7 @@ impl<'a> Wedge<'a> {
 
 /// Where the triangle of a wedge lies in `rect`.
 pub(super) fn wedge_rect(rect: Rect) -> Rect {
-    rect.shrink2(vec2(1.0, 2.0))
+    rect.shrink2(WEDGE.inset)
 }
 
 /// Paints a wedge over `rect`, lit up to `t`.
@@ -149,15 +149,15 @@ pub(super) fn paint_wedge(painter: &Painter, rect: Rect, t: f32, theme: &Theme, 
     // The top edge at `x`: a point at the left, full height at the right.
     let top_at = |x: f32| {
         let u = (x - wedge.left()) / wedge.width().max(1.0);
-        wedge.bottom() - wedge.height() * (0.08 + 0.92 * u)
+        wedge.bottom() - wedge.height() * (WEDGE.tip + (1.0 - WEDGE.tip) * u)
     };
     let lit = if look.enabled {
         let hot = look.hover.max(if look.pressed { 1.0 } else { 0.0 });
-        mix(mix(theme.text, theme.surface(1), 0.22), theme.text, hot)
+        mix(WEDGE.lit.color(theme), WEDGE.lit_hot.color(theme), hot)
     } else {
-        disabled_ink(theme)
+        WEDGE.disabled_lit.color(theme)
     };
-    let dark = theme.surface(0);
+    let dark = WEDGE.unlit.color(theme);
     let part = |from: f32, to: f32, color: Color32| {
         if to - from < 0.5 {
             return;
@@ -176,9 +176,9 @@ pub(super) fn paint_wedge(painter: &Painter, rect: Rect, t: f32, theme: &Theme, 
     part(wedge.left(), x, lit);
     part(x, wedge.right(), dark);
     let edge = if look.enabled {
-        theme.border_strong()
+        WEDGE.edge
     } else {
-        mix(theme.border, disabled_ink(theme), 0.4)
+        WEDGE.disabled_edge
     };
     painter.add(Shape::closed_line(
         vec![
@@ -187,16 +187,21 @@ pub(super) fn paint_wedge(painter: &Painter, rect: Rect, t: f32, theme: &Theme, 
             pos2(wedge.right(), wedge.top()),
             pos2(wedge.right(), wedge.bottom()),
         ],
-        Stroke::new(1.0, edge),
+        Stroke::new(WEDGE.edge_width, edge.color(theme)),
     ));
-    let bar = if look.enabled {
-        theme.text
+    let mark = if look.enabled {
+        WEDGE.mark
     } else {
-        disabled_ink(theme)
+        WEDGE.disabled_mark
+    };
+    let mark_width = if look.pressed {
+        WEDGE.pressed_mark_width
+    } else {
+        WEDGE.mark_width
     };
     painter.line_segment(
         [pos2(x, wedge.top()), pos2(x, wedge.bottom())],
-        Stroke::new(if look.pressed { 2.0 } else { 1.5 }, bar),
+        Stroke::new(mark_width, mark.color(theme)),
     );
-    focus::paint_focus_ring(painter, rect, theme.radius(Radius::Xs), look.focus, theme);
+    focus::paint_focus_ring(painter, rect, theme.radius(WEDGE.corner), look.focus, theme);
 }

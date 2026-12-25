@@ -32,13 +32,46 @@ impl Shell {
         painter.rect_filled(layout.bar, 0.0, theme.panel);
         painter.hline(layout.bar.x_range(), layout.bar.bottom(), theme.hairline());
 
+        // With Sue's own frame this bar is also the title bar. The drag
+        // comes first, so the menus and buttons over it win the pointer.
+        let mut layout = *layout;
+        if self.own_frame {
+            let ctx = root.ctx().clone();
+            let grip = root.interact(
+                layout.bar,
+                Id::unique("sue-title-bar"),
+                Sense::click_and_drag(),
+            );
+            if grip.double_clicked() {
+                let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            } else if grip.drag_started() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if layout.bar.width() > 1100.0 {
+                painter.text(
+                    layout.bar.center(),
+                    Align2::CENTER_CENTER,
+                    &self.window_title,
+                    theme.text_font(TextRole::Caption),
+                    theme.text_muted(),
+                );
+            }
+            if crate::widgets::window_buttons(root, layout.bar, true, theme) {
+                io.requests
+                    .push(ShellRequest::Command("app.quit".to_owned()));
+            }
+            layout.menus.max.x -= crate::widgets::WINDOW_BUTTONS;
+        }
+        let layout = &layout;
+
         // The Sue button: the Home icon.
         let button = layout.sue_button;
         let response = root
             .interact(button, Id::unique("sue-button"), Sense::click())
             .on_hover_text(tr!("sue-hub-every-studio-tool-files"));
         let open = self.sue_menu.is_open();
-        let face = button.shrink2(vec2(4.0, 3.0));
+        let face = button.shrink2(vec2(4.0, 0.0));
         if open || response.hovered() {
             painter.rect_filled(
                 face,
@@ -46,7 +79,7 @@ impl Shell {
                 if open { theme.active } else { theme.hover },
             );
         }
-        let mark = Rect::from_center_size(face.center(), Vec2::splat(face.height() - 4.0));
+        let mark = Rect::from_center_size(face.center(), Vec2::splat(face.height() - 2.0));
         crate::icons::paint(&painter, mark, Icon::Home, theme.text);
         if response.clicked() && !open {
             self.build_sue_menu(io);
@@ -83,7 +116,7 @@ impl Shell {
         }
         painter.vline(
             button.right(),
-            layout.bar.shrink2(vec2(0.0, 6.0)).y_range(),
+            layout.bar.shrink2(vec2(0.0, 2.0)).y_range(),
             theme.hairline(),
         );
 
@@ -159,7 +192,7 @@ impl Shell {
         let density = Density::of(root);
         let side = density
             .icon_button()
-            .min(layout.bar.height() - theme.space(Space::S1) * 2.0);
+            .min(layout.bar.height());
         let gap = theme.space(Space::S2);
         // The two buttons, from the right.
         let settings = Rect::from_center_size(

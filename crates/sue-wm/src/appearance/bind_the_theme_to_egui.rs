@@ -14,6 +14,7 @@ use egui::style::{Selection, TextCursorStyle, WidgetVisuals, Widgets};
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use sue_rice::{Rgba, RiceSchema};
 
+use crate::ui::slider_styles::BUILT_IN;
 use crate::ui::{Motion, Pace, Radius, Space, TextRole};
 
 /// Colors, geometry and type for the whole shell.
@@ -307,8 +308,8 @@ impl Theme {
             spacing.window_margin = margin(Space::S4);
             spacing.menu_margin = margin(Space::S3);
             spacing.interact_size.y = (theme.ui_size * 1.9).max(20.0);
-            spacing.slider_rail_height = 4.0;
-            spacing.slider_width = 160.0;
+            spacing.slider_rail_height = BUILT_IN.rail_height;
+            spacing.slider_width = BUILT_IN.width;
         });
         if previous.is_none_or(|old| old.ui_font != self.ui_font) {
             // The system fonts, with the interface font first, and every
@@ -325,9 +326,9 @@ impl Theme {
 pub const HANDLE_MARK: f32 = 0.314_159;
 
 /// A slider handle's height, as a share of the circle egui would draw.
-const HANDLE_HEIGHT: f32 = 0.72;
+const HANDLE_HEIGHT: f32 = BUILT_IN.handle_height;
 /// A slider handle's width, as a share of that circle.
-const HANDLE_WIDTH: f32 = 0.3;
+const HANDLE_WIDTH: f32 = BUILT_IN.handle_width;
 
 /// Gives every slider handle painted this frame Sue's look: a thin,
 /// slightly tall rectangle `---[]---`, a little shorter than egui's circle
@@ -373,7 +374,7 @@ fn reshape(shape: &mut egui::Shape) {
                 return;
             }
             let height = across * HANDLE_HEIGHT;
-            let width = (across * HANDLE_WIDTH).max(3.0);
+            let width = (across * HANDLE_WIDTH).max(BUILT_IN.min_handle_width);
             let size = if upright {
                 egui::vec2(width, height)
             } else {

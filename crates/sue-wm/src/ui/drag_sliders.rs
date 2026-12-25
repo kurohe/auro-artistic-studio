@@ -20,6 +20,8 @@
 //! room), and reads, draws and names itself as the inputs of
 //! [`super::input`] do.
 //!
+//! How they look is data in [`super::slider_styles`]; change it there.
+//!
 //! [`sheet`] draws all of them, in every state, for review.
 
 use crate::ui::DotPaint;
@@ -36,12 +38,9 @@ use super::input::{
     Look, STATES, Table, control_id, disabled_ink, hit_rect, line, mix, number_field,
     paint_number_sample,
 };
+use super::slider_styles::{FADE, Grip, GripShape, ROW, RailShades, TALL, TRACK, WEDGE};
 use super::{Density, Radius, Space, TextRole, focus, motion};
 use crate::Theme;
-
-/// How much a pressed handle grows, and a hovered one.
-const GROW_PRESSED: f32 = 0.25;
-const GROW_HOVER: f32 = 0.15;
 
 /// A step of the keys, as a share of the track, when no step is given.
 const KEY_SHARE: f64 = 0.01;
@@ -226,60 +225,60 @@ fn held_share(ui: &Ui, response: &Response, track: Rect, upright: bool, now: f64
 
 /// The thickness of a horizontal track at `density`.
 fn rail(density: Density) -> f32 {
-    match density {
-        Density::Compact | Density::Regular => 4.0,
-        Density::Touch => 6.0,
-    }
+    TRACK.thickness.at(density)
 }
 
 /// The size of the upright handle at `density`.
 fn handle(density: Density) -> Vec2 {
-    match density {
-        Density::Compact => vec2(6.0, 14.0),
-        Density::Regular => vec2(6.0, 18.0),
-        Density::Touch => vec2(10.0, 28.0),
-    }
+    TRACK.grip.size(density)
 }
 
 /// The colors of a track: the part beyond the value, the part up to it.
-fn track_colors(theme: &Theme, look: Look) -> (Color32, Color32) {
+fn track_colors(theme: &Theme, look: Look, shades: RailShades) -> (Color32, Color32) {
     if !look.enabled {
-        let ink = disabled_ink(theme);
-        return (mix(theme.border, ink, 0.4), ink);
+        return (
+            shades.disabled_rest.color(theme),
+            shades.disabled_lit.color(theme),
+        );
     }
     let lit = mix(
-        mix(theme.text, theme.text_muted(), 0.25),
-        theme.text,
+        shades.lit.color(theme),
+        shades.lit_hover.color(theme),
         look.hover,
     );
-    (theme.border_strong(), lit)
+    (shades.rest.color(theme), lit)
 }
 
 /// The fill of a handle or a knob.
-fn grip_fill(theme: &Theme, look: Look) -> Color32 {
+fn grip_fill(theme: &Theme, look: Look, grip: Grip) -> Color32 {
     if look.enabled {
-        theme.text
+        grip.fill.color(theme)
     } else {
-        disabled_ink(theme)
+        grip.disabled_fill.color(theme)
     }
 }
 
+/// The ring that sets a handle or a knob off its track.
+fn grip_ring(theme: &Theme, grip: Grip) -> Stroke {
+    Stroke::new(grip.outline_width, grip.outline.color(theme))
+}
+
 /// How much larger a handle draws than at rest.
-fn grow(look: Look) -> f32 {
+fn grow(look: Look, grip: Grip) -> f32 {
     if !look.enabled {
         1.0
     } else if look.pressed {
-        1.0 + GROW_PRESSED
+        1.0 + grip.grow_pressed
     } else {
-        1.0 + GROW_HOVER * look.hover
+        1.0 + grip.grow_hover * look.hover
     }
 }
 
 /// Paints a horizontal track over `track`, lit from the left up to `t`
 /// (or from `from` to `t`, for a range).
 fn paint_rail(painter: &Painter, track: Rect, from: f32, t: f32, theme: &Theme, look: Look) {
-    let radius = theme.radius(Radius::Xs).min(track.height() / 2.0);
-    let (rest, lit) = track_colors(theme, look);
+    let radius = theme.radius(TRACK.corner).min(track.height() / 2.0);
+    let (rest, lit) = track_colors(theme, look, TRACK.shades);
     painter.rect_filled(track, radius, rest);
     let x = |share: f32| track.left() + share.clamp(0.0, 1.0) * track.width();
     let part = Rect::from_min_max(pos2(x(from), track.top()), pos2(x(t), track.bottom()));
@@ -288,22 +287,14 @@ fn paint_rail(painter: &Painter, track: Rect, from: f32, t: f32, theme: &Theme, 
     }
 }
 
-/// Paints a color slider's track: `stops` spread evenly along it, as
-/// tall as half a handle so the colors read, with a hairline around it.
-/// A disabled one is dimmed.
-fn paint_gradient_rail(
-    painter: &Painter,
-    track: Rect,
-    stops: &[Color32],
-    density: Density,
-    theme: &Theme,
-    look: Look,
-) {
-    let band = Rect::from_center_size(
-        track.center(),
-        vec2(track.width(), (handle(density).y / 2.0).max(track.height())),
-    );
-    let dim = if look.enabled { 1.0 } else { 0.4 };
+/// Fills `band` with `stops` spread evenly along it. A disabled one is
+/// dimmed.
+fn paint_band(painter: &Painter, band: Rect, stops: &[Color32], look: Look) {
+    let dim = if look.enabled {
+        1.0
+    } else {
+        TRACK.band_disabled
+    };
     let mut mesh = Mesh::default();
     let last = (stops.len() - 1) as f32;
     for (index, stop) in stops.iter().enumerate() {
@@ -318,39 +309,107 @@ fn paint_gradient_rail(
         }
     }
     painter.add(Shape::mesh(mesh));
+}
+
+/// Paints a color slider's track: `stops` spread evenly along it, as
+/// tall as [`TRACK`] says (a share of the handle) so the colors read, with a hairline around it.
+/// A disabled one is dimmed.
+fn paint_gradient_rail(
+    painter: &Painter,
+    track: Rect,
+    stops: &[Color32],
+    density: Density,
+    theme: &Theme,
+    look: Look,
+) {
+    let band = Rect::from_center_size(
+        track.center(),
+        vec2(track.width(), (handle(density).y * TRACK.band_share).max(track.height())),
+    );
+    paint_band(painter, band, stops, look);
     painter.rect_stroke(band, 0.0, theme.hairline(), StrokeKind::Outside);
 }
 
-/// Paints the upright handle centered on `center`, with a ring of the
-/// panel color that sets it off a lit track, and its focus ring.
-fn paint_handle(painter: &Painter, center: Pos2, density: Density, theme: &Theme, look: Look) {
-    let size = handle(density) * grow(look);
-    let rect = Rect::from_center_size(center, size);
-    let radius = theme.radius(Radius::Xs).min(size.x / 2.0);
+/// Paints a flush color slider: the colors fill `room`, and the handle
+/// stays inside it, so nothing reaches a neighbor.
+fn paint_flush_band(
+    painter: &Painter,
+    room: Rect,
+    stops: &[Color32],
+    t: f32,
+    density: Density,
+    theme: &Theme,
+    look: Look,
+) {
+    paint_band(painter, room, stops, look);
+    let width = handle(density).x.min(room.width());
+    let left = (room.left() + t * room.width() - width / 2.0)
+        .clamp(room.left(), room.right() - width);
+    let mark = Rect::from_min_size(pos2(left, room.top()), vec2(width, room.height()));
     painter.rect(
-        rect,
-        radius,
-        grip_fill(theme, look),
-        Stroke::new(1.5, theme.surface(1)),
-        StrokeKind::Outside,
+        mark,
+        0.0,
+        grip_fill(theme, look, TRACK.grip),
+        grip_ring(theme, TRACK.grip),
+        StrokeKind::Inside,
     );
-    focus::paint_focus_ring(painter, rect.expand(1.5), if radius > 0.0 { radius + 1.5 } else { 0.0 }, look.focus, theme);
+    focus::paint_focus_ring(painter, mark, 0.0, look.focus, theme);
 }
 
-/// Paints a round knob on `center`, `radius` across, as the tall slider
-/// has.
-fn paint_knob(painter: &Painter, center: Pos2, radius: f32, theme: &Theme, look: Look) {
-    let radius = radius * grow(look);
-    painter.dot_filled(center, radius, grip_fill(theme, look));
-    painter.dot_stroke(center, radius, Stroke::new(1.5, theme.surface(1)));
-    let ring = Rect::from_center_size(center, Vec2::splat(radius * 2.0 + 3.0));
-    focus::paint_focus_ring(painter, ring, ring.width() / 2.0, look.focus, theme);
+/// Paints `grip` centered on `center`, as a bar or a knob, with the ring
+/// that sets it off a lit track, and its focus ring. A bar lies on its
+/// side on an `upright` track.
+#[allow(clippy::too_many_arguments)]
+fn paint_grip(
+    painter: &Painter,
+    center: Pos2,
+    grip: Grip,
+    corner: Radius,
+    upright: bool,
+    density: Density,
+    theme: &Theme,
+    look: Look,
+) {
+    let size = grip.size(density) * grow(look, grip);
+    let ring_width = grip.outline_width;
+    match grip.shape {
+        GripShape::Bar(_) => {
+            let size = if upright { vec2(size.y, size.x) } else { size };
+            let rect = Rect::from_center_size(center, size);
+            let radius = theme.radius(corner).min(size.x.min(size.y) / 2.0);
+            painter.rect(
+                rect,
+                radius,
+                grip_fill(theme, look, grip),
+                grip_ring(theme, grip),
+                StrokeKind::Outside,
+            );
+            let focus_radius = if radius > 0.0 {
+                radius + ring_width
+            } else {
+                0.0
+            };
+            focus::paint_focus_ring(painter, rect.expand(ring_width), focus_radius, look.focus, theme);
+        }
+        GripShape::Knob(_) => {
+            let radius = size.x / 2.0;
+            painter.dot_filled(center, radius, grip_fill(theme, look, grip));
+            painter.dot_stroke(center, radius, grip_ring(theme, grip));
+            let ring = Rect::from_center_size(center, Vec2::splat(radius * 2.0 + ring_width * 2.0));
+            focus::paint_focus_ring(painter, ring, ring.width() / 2.0, look.focus, theme);
+        }
+    }
+}
+
+/// Paints the handle of a level slider or a range on `center`.
+fn paint_handle(painter: &Painter, center: Pos2, density: Density, theme: &Theme, look: Look) {
+    paint_grip(painter, center, TRACK.grip, TRACK.corner, false, density, theme, look);
 }
 
 /// Where the track of a slider lies in `room`: centered on its height,
-/// inset at the ends by half a handle so the handle stays inside.
+/// inset at the ends by half a pressed handle so the handle stays inside.
 fn rail_in(room: Rect, density: Density) -> Rect {
-    let inset = handle(density).x * (1.0 + GROW_PRESSED) / 2.0 + 1.5;
+    let inset = handle(density).x * (1.0 + TRACK.grip.grow_pressed) / 2.0 + TRACK.grip.outline_width;
     Rect::from_center_size(
         room.center(),
         vec2((room.width() - inset * 2.0).max(1.0), rail(density)),
@@ -396,6 +455,7 @@ pub struct Slider<'a> {
     enabled: bool,
     width: Option<f32>,
     gradient: &'a [Color32],
+    flush: bool,
 }
 
 /// A slider that holds `value` inside `range`. `salt` names it among the
@@ -416,10 +476,18 @@ pub fn slider(salt: impl AsIdSalt, value: &mut f64, range: RangeInclusive<f64>) 
         enabled: true,
         width: None,
         gradient: &[],
+        flush: false,
     }
 }
 
 impl<'a> Slider<'a> {
+    /// A color band filling its whole room, with no padding around it: the
+    /// handle stays inside, so bands stacked edge to edge touch.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
+        self
+    }
+
     /// Writes `label` before the track, and names it so for assistive
     /// technology.
     pub fn label(mut self, label: &'a str) -> Self {
@@ -500,7 +568,7 @@ impl<'a> Slider<'a> {
     fn label_room(&self, theme: &Theme) -> f32 {
         if self.show_label {
             self.label_width
-                .unwrap_or_else(|| theme.space(Space::S9) * 2.0)
+                .unwrap_or_else(|| theme.space(ROW.label_space) * ROW.label_spaces)
         } else {
             0.0
         }
@@ -516,6 +584,22 @@ impl<'a> Slider<'a> {
             None if ui.available_width().is_finite() => ui.available_width(),
             None => density.control_height() * 8.0,
         };
+        // Too thin to drag along: stand it up. A color band stays level.
+        if width < TRACK.upright_below && self.gradient.is_empty() {
+            let upright = TallSlider {
+                salt: self.salt,
+                value: self.value,
+                range: self.range,
+                label: self.label,
+                fading: false,
+                log: self.log,
+                step: self.step,
+                decimals: self.decimals,
+                enabled: self.enabled,
+                height: Some(TRACK.upright_length),
+            };
+            return upright.show(ui, theme);
+        }
         let rect = ui.allocate_space(vec2(width, density.control_height())).1;
         self.show_at(ui, rect, theme)
     }
@@ -526,10 +610,10 @@ impl<'a> Slider<'a> {
         let id = control_id(ui, self.salt);
         let enabled = self.enabled && ui.is_enabled();
         let scale = Scale::new(&self.range, self.log);
-        let gap = theme.space(Space::S3);
+        let gap = theme.space(ROW.gap);
         let label_room = self.label_room(theme);
         let field_room = if self.field {
-            (density.control_height() * 2.4).round()
+            (density.control_height() * ROW.field_heights).round()
         } else {
             0.0
         };
@@ -544,7 +628,11 @@ impl<'a> Slider<'a> {
             right -= field_room + gap;
         }
         let room = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
-        let track = rail_in(room, density);
+        let track = if self.flush {
+            room
+        } else {
+            rail_in(room, density)
+        };
         let sense = if enabled {
             Sense::click_and_drag()
         } else {
@@ -589,18 +677,22 @@ impl<'a> Slider<'a> {
             paint_label(painter, label_rect, self.label, theme, look);
         }
         let t = scale.to_unit(*self.value) as f32;
-        if self.gradient.len() >= 2 {
-            paint_gradient_rail(painter, track, self.gradient, density, theme, look);
+        if self.flush && self.gradient.len() >= 2 {
+            paint_flush_band(painter, room, self.gradient, t, density, theme, look);
         } else {
-            paint_rail(painter, track, 0.0, t, theme, look);
+            if self.gradient.len() >= 2 {
+                paint_gradient_rail(painter, track, self.gradient, density, theme, look);
+            } else {
+                paint_rail(painter, track, 0.0, t, theme, look);
+            }
+            paint_handle(
+                painter,
+                pos2(track.left() + t * track.width(), track.center().y),
+                density,
+                theme,
+                look,
+            );
         }
-        paint_handle(
-            painter,
-            pos2(track.left() + t * track.width(), track.center().y),
-            density,
-            theme,
-            look,
-        );
         if *self.value != old {
             response.mark_changed();
         }

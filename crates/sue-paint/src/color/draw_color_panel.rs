@@ -1,7 +1,7 @@
 //! The color palettes: the wheel and the sliders. Every control is one of `sue_wm::ui`'s, so each
 //! takes the keyboard, shows its focus ring and names itself.
 
-use egui::{Id, Rect, Ui, UiBuilder};
+use egui::{Rect, Ui, vec2};
 use sue_wm::Theme;
 use sue_wm::ui::{self, Density, Space};
 
@@ -10,9 +10,6 @@ use crate::colorsets::SliderMode;
 use crate::dialogs::{cmyk_of, rgb_of_cmyk};
 use crate::panels::child;
 use crate::studio::SuePaint;
-
-/// How many control heights the label column of a slider row is wide.
-const LABEL_ROWS: f32 = 0.9;
 
 /// How many colors a color slider's track is painted with.
 const STOPS: usize = 13;
@@ -28,9 +25,20 @@ fn stops(at: impl Fn(f32) -> [u8; 3]) -> Vec<egui::Color32> {
         .collect()
 }
 
+/// The height of one slider band when there are three.
+fn band_height(ui: &Ui) -> f32 {
+    Density::of(ui).control_height() * 0.75
+}
+
+/// The room all the slider bands share: three bands' worth in every mode,
+/// so CMYK's four are each thinner instead of taking more room.
+fn bands_room(ui: &Ui) -> f32 {
+    band_height(ui) * 3.0
+}
+
 /// A slider row of the color palettes: `name`, the track (painted with
 /// `colors`, the color each place on it gives; none for a plain one) and
-/// its field. `true` when the value changed.
+/// no field (the fields share a line under the sliders). `true` when the value changed.
 #[allow(clippy::too_many_arguments, reason = "one row, said in full")]
 fn slider_row(
     ui: &mut Ui,
@@ -40,16 +48,18 @@ fn slider_row(
     range: std::ops::RangeInclusive<f64>,
     unit: &str,
     colors: &[egui::Color32],
+    height: f32,
     theme: &Theme,
 ) -> bool {
     let mut wide = f64::from(*value);
-    let label = Density::of(ui).control_height() * LABEL_ROWS;
     let response = ui::slider(("sue-paint-color-slider", salt), &mut wide, range)
-        .label(name)
-        .label_width(label)
         .suffix(unit)
         .gradient(colors)
-        .show(ui, theme);
+        .field(false)
+        .flush();
+    // The band fills its row, so the bands touch.
+    let rect = ui.allocate_space(vec2(ui.available_width(), height)).1;
+    let response = response.show_at(ui, rect, theme);
     let changed = ui::tooltip(response, &ui::Tip::new(name), theme).changed();
     if changed {
         *value = wide as f32;
@@ -58,66 +68,48 @@ fn slider_row(
 }
 
 impl SuePaint {
+    /// Color: a square as wide as the palette and as tall as the room
+    /// over the sliders allows, then the hue band and the sliders.
     pub(crate) fn color_panel(&mut self, ui: &mut Ui, rect: Rect, theme: &Theme) {
-        use crate::dock::Palette;
-        let tabs = [
-            (tr!("color-wheel"), Palette::Color.symbol(), true, None),
-            (
-                tr!("color-slider"),
-                Palette::ColorSlider.symbol(),
-                true,
-                Some(Palette::ColorSlider),
-            ),
-        ];
-        let (body, tab) = self.torn_header(ui, rect, &tabs, self.color_tab, theme);
-        self.color_tab = tab;
-        match self.color_tab {
-            0 => self.color_wheel(ui, body, theme),
-            _ => {
-                let mut inner = child(ui, body.shrink(theme.space(Space::S4)), "color-sliders");
-                self.color_sliders(&mut inner, theme);
-            }
-        }
-    }
-
-    /// The Color Wheel palette: just the wheel, as large as the palette
-    /// allows. The main and sub colors live in the tool strip and the
-    /// numbers in the Color Slider palette, so neither is repeated here.
-    fn color_wheel(&mut self, ui: &mut Ui, body: Rect, _theme: &Theme) {
-        // The square with its hue bar fills the whole palette, no padding.
-        let size = body.size();
-        let area = Rect::from_center_size(body.center(), size);
-        // Sue's own color wheel, the one every color control shares.
-        let [r, g, b] = self.drawing_color();
-        let mut rgba = [r, g, b, u8::MAX];
-        let mut wheel = ui.new_child(UiBuilder::new().max_rect(area));
-        let pick =
-            sue_wm::color_wheel_sized(&mut wheel, Id::unique("sue-paint-wheel"), &mut rgba, size);
-        if pick.changed {
-            let [h, s, _] = sue_wm::hsv_of([rgba[0], rgba[1], rgba[2]]);
-            if s > 0.0 {
-                self.hue = h;
-            }
-            self.set_drawing_color([rgba[0], rgba[1], rgba[2]]);
-        }
+        // No margins: the square and the bands meet the palette's edges.
+        let mut inner = child(ui, rect, "color-merged");
+        inner.spacing_mut().item_spacing.y = 0.0;
+        // The slider bands, then the line of fields.
+        let below = bands_room(&inner) + Density::of(&inner).control_height();
+        let height = (inner.available_height() - below).max(80.0);
+        egui::ScrollArea::vertical()
+            .id_salt("sue-paint-color-merged")
+            .show(&mut inner, |ui| {
+                let hsv = Hsv::from_rgb(color::unit(self.drawing_color()));
+                let hue = if hsv.s > 0.0 { hsv.h } else { self.hue };
+                let size = vec2(ui.available_width(), height);
+                if let Some((s, v)) = sue_wm::color_square(ui, size, [hue, hsv.s, hsv.v]) {
+                    self.set_drawing_color(color::bytes(Hsv { h: hue, s, v }.to_rgb()));
+                    self.hue = hue;
+                }
+                self.color_sliders(ui, theme);
+            });
     }
 
     /// The Color Slider palette: a switch between hue, saturation and
     /// value; red, green and blue; and cyan, magenta, yellow and black,
-    /// their sliders, and the hex code.
+    /// their sliders, then one line of equal cells: each slider's number,
+    /// the hex code and the chooser.
     pub(super) fn color_sliders(&mut self, ui: &mut Ui, theme: &Theme) {
-        let modes: Vec<String> = SliderMode::ALL.iter().map(|mode| mode.label()).collect();
-        let chosen = SliderMode::ALL
-            .iter()
-            .position(|mode| *mode == self.color_ui.slider_mode);
-        let picked = ui::segmented("sue-paint-color-slider-mode", &modes, chosen)
-            .full_width()
-            .show(ui, theme)
-            .picked;
-        if let Some(mode) = picked.and_then(|index| SliderMode::ALL.get(index)) {
-            self.color_ui.slider_mode = *mode;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // The bands split their room evenly: HSV and RGB have three, CMYK four.
+        let count = if self.color_ui.slider_mode == SliderMode::Cmyk { 4.0 } else { 3.0 };
+        let height = bands_room(ui) / count;
+        // The hue band, under the square in HSV.
+        let now = Hsv::from_rgb(color::unit(self.drawing_color()));
+        let mut hue = if now.s > 0.0 { now.h } else { self.hue };
+        let band = stops(|t| color::bytes(Hsv { h: t * 359.0, s: 1.0, v: 1.0 }.to_rgb()));
+        let name = tr!("color-h");
+        if self.color_ui.slider_mode == SliderMode::Hsv
+            && slider_row(ui, "hue", &name, &mut hue, 0.0..=359.0, "\u{b0}", &band, height, theme) {
+            self.set_drawing_color(color::bytes(Hsv { h: hue, ..now }.to_rgb()));
+            self.hue = hue;
         }
-        ui.add_space(theme.space(Space::S2));
         let rgb = self.drawing_color();
         let mut next = None;
         match self.color_ui.slider_mode {
@@ -139,6 +131,7 @@ impl SuePaint {
                         0.0..=255.0,
                         "",
                         &colors,
+                        height,
                         theme,
                     );
                 }
@@ -156,18 +149,11 @@ impl SuePaint {
                 let mut changed = false;
                 let names = [tr!("color-h"), tr!("color-s"), tr!("color-v")];
                 let now = [values[0], values[1] / 100.0, values[2] / 100.0];
-                for (index, name) in names.iter().enumerate() {
-                    let (range, unit) = if index == 0 {
-                        (0.0..=359.0, "\u{b0}")
-                    } else {
-                        (0.0..=100.0, "%")
-                    };
-                    // Hue shows every hue at full strength, so it reads
-                    // even on a gray; saturation and value run between
-                    // the color's own ends.
+                for (index, name) in names.iter().enumerate().skip(1) {
+                    // Saturation and value run between the color's own
+                    // ends.
                     let colors = stops(|t| {
                         let [h, s, v] = match index {
-                            0 => [t * 359.0, 1.0, 1.0],
                             1 => [now[0], t, now[2]],
                             _ => [now[0], now[1], t],
                         };
@@ -178,9 +164,10 @@ impl SuePaint {
                         ("hsv", index),
                         name,
                         &mut values[index],
-                        range,
-                        unit,
+                        0.0..=100.0,
+                        "%",
                         &colors,
+                        height,
                         theme,
                     );
                 }
@@ -220,6 +207,7 @@ impl SuePaint {
                         0.0..=100.0,
                         "%",
                         &colors,
+                        height,
                         theme,
                     );
                 }
@@ -236,19 +224,114 @@ impl SuePaint {
                 self.hue = hue;
             }
         }
-        ui.add_space(theme.space(Space::S2));
-        let label = Density::of(ui).control_height() * LABEL_ROWS;
-        ui::form_row(ui, &tr!("hex"), label, theme, |ui| {
-            let response = ui::text_field("sue-paint-color-hex", &mut self.hex)
-                .label(&tr!("hex"))
-                .show(ui, theme);
-            let response = ui::tooltip(response, &ui::Tip::new(&tr!("hex")), theme);
-            if response.lost_focus() {
-                match color::parse_hex(&self.hex) {
-                    Some(rgb) => self.set_drawing_color(rgb),
-                    None => self.hex = color::hex(self.drawing_color()),
-                }
+        self.color_fields(ui, theme);
+    }
+
+    /// The line under the sliders: a number field for each slider, the hex
+    /// code, and the chooser over three cells, one for each of its answers.
+    fn color_fields(&mut self, ui: &mut Ui, theme: &Theme) {
+        let mode = self.color_ui.slider_mode;
+        let rgb = self.drawing_color();
+        let hsv = Hsv::from_rgb(color::unit(rgb));
+        let hue = if hsv.s > 0.0 { hsv.h } else { self.hue };
+        // Name, value, highest value and unit, in the sliders' order.
+        let mut fields = vec![(tr!("color-h"), hue, 359.0, "\u{b0}")];
+        match mode {
+            SliderMode::Hsv => fields.extend([
+                (tr!("color-s"), hsv.s * 100.0, 100.0, "%"),
+                (tr!("color-v"), hsv.v * 100.0, 100.0, "%"),
+            ]),
+            SliderMode::Rgb => fields.extend(
+                [tr!("color-r"), tr!("color-g"), tr!("color-b")]
+                    .into_iter()
+                    .zip(rgb)
+                    .map(|(name, value)| (name, f32::from(value), 255.0, "")),
+            ),
+            SliderMode::Cmyk => fields.extend(
+                [tr!("color-c"), tr!("color-m"), tr!("color-y"), tr!("color-k")]
+                    .into_iter()
+                    .zip(cmyk_of(rgb))
+                    .map(|(name, ink)| (name, ink * 100.0, 100.0, "%")),
+            ),
+        }
+
+        // The hue has a field only where it has a band.
+        let skip = usize::from(mode != SliderMode::Hsv);
+        let shown = fields.len() - skip;
+
+        // The fields, one cell for the hex code, three for the chooser.
+        let count = shown + 1 + SliderMode::ALL.len();
+        let gap = theme.space(Space::S1);
+        let height = Density::of(ui).control_height();
+        let line = ui.allocate_space(vec2(ui.available_width(), height)).1;
+        let cell = ((line.width() - gap * (count - 1) as f32) / count as f32).max(0.0);
+        let span = |first: usize, cells: usize| {
+            Rect::from_min_size(
+                line.min + vec2(first as f32 * (cell + gap), 0.0),
+                vec2(cell * cells as f32 + gap * (cells - 1) as f32, height),
+            )
+        };
+
+        let mut changed = None;
+        for (index, (name, value, high, unit)) in fields.iter_mut().enumerate().skip(skip) {
+            let mut wide = f64::from(*value);
+            let response = ui::number_field(("sue-paint-color-field", index), &mut wide)
+                .range(0.0..=*high)
+                .suffix(unit)
+                .label(name)
+                .show_at(ui, span(index - skip, 1), theme);
+            if ui::tooltip(response, &ui::Tip::new(name), theme).changed() {
+                *value = wide as f32;
+                changed = Some(index);
             }
-        });
+        }
+        if let Some(index) = changed {
+            let values: Vec<f32> = fields.iter().map(|field| field.1).collect();
+            let hue = values[0];
+            let next = if index == 0 {
+                Hsv { h: hue, ..hsv }.to_rgb()
+            } else {
+                Hsv {
+                    h: hue,
+                    s: values[1] / 100.0,
+                    v: values[2] / 100.0,
+                }
+                .to_rgb()
+            };
+            let next = match mode {
+                SliderMode::Rgb if index > 0 => {
+                    [1, 2, 3].map(|at| values[at].round().clamp(0.0, 255.0) as u8)
+                }
+                SliderMode::Cmyk if index > 0 => {
+                    rgb_of_cmyk([1, 2, 3, 4].map(|at| values[at] / 100.0))
+                }
+                _ => color::bytes(next),
+            };
+            self.set_drawing_color(next);
+            // A typed hue stays while the color is gray.
+            if index == 0 || mode == SliderMode::Hsv {
+                self.hue = hue;
+            }
+        }
+
+        let response = ui::text_field("sue-paint-color-hex", &mut self.hex)
+            .label(&tr!("hex"))
+            .show_at(ui, span(shown, 1), theme);
+        if response.lost_focus() {
+            match color::parse_hex(&self.hex) {
+                Some(rgb) => self.set_drawing_color(rgb),
+                None => self.hex = color::hex(self.drawing_color()),
+            }
+        }
+
+        let modes: Vec<String> = SliderMode::ALL.iter().map(|mode| mode.label()).collect();
+        let chosen = SliderMode::ALL.iter().position(|each| *each == mode);
+        let picked = ui::segmented("sue-paint-color-slider-mode", &modes, chosen)
+            .full_width()
+            .show_at(ui, span(shown + 1, SliderMode::ALL.len()), theme)
+            .picked;
+        if let Some(mode) = picked.and_then(|index| SliderMode::ALL.get(index)) {
+            self.color_ui.slider_mode = *mode;
+        }
     }
 }

@@ -123,9 +123,9 @@ impl<'a> RangeSlider<'a> {
         let id = control_id(ui, self.salt);
         let enabled = self.enabled && ui.is_enabled();
         let scale = Scale::new(&self.bounds, self.log);
-        let gap = theme.space(Space::S3);
+        let gap = theme.space(ROW.gap);
         let field_room = if self.fields {
-            (density.control_height() * 2.4).round()
+            (density.control_height() * ROW.field_heights).round()
         } else {
             0.0
         };

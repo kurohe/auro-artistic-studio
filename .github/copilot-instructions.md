@@ -7,8 +7,8 @@ operators registered at runtime, versioned files with round trip tests,
 shared buffers, OS code only in crates/sue-platform, no unsafe code, tests
 with every backbone change, and the Git rules (commit only when asked, never
 push unless asked, never force push).
-
-Before you say a change is done, run all four with zero warnings:
+# IMPORTANT
+Before a pull request is done, run all four with zero warnings:
 cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings,
 cargo test --workspace, and cargo run -p sue -- --self-check.
 

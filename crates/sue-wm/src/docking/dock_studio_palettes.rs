@@ -29,7 +29,7 @@ use egui::{
 
 use crate::Theme;
 use crate::icons::Icon;
-use crate::ui::{Density, Tab, TabStrip};
+use crate::ui::TextRole;
 
 /// Where [`DockLayout::splitters`] keeps the bottom row's place.
 fn bottom_row_id() -> Id {
@@ -57,8 +57,8 @@ pub fn tab_place_named(ctx: &egui::Context, name: &str) -> Option<Rect> {
 /// The width of the icon strip.
 pub const STRIP: f32 = 34.0;
 
-/// The bar at the top of every column and strip.
-pub const COLUMN_BAR: f32 = 12.0;
+/// The gap at the top of every column and strip.
+pub const COLUMN_BAR: f32 = 1.0;
 
 /// How wide a closed side's bar is.
 pub const HANDLE: f32 = 14.0;
@@ -100,9 +100,9 @@ pub const BOTTOM_LEAST: f32 = 0.0;
 pub const BOTTOM_LEAVES: f32 = 0.0;
 
 /// The height of a group's header: its tab strip, when it has more than
-/// one tab or its palette is [headed](DockPanel::headed). The height of a
-/// compact tab strip, which it is drawn with.
-pub const TAB_STRIP: f32 = crate::ui::Density::Compact.tab_strip();
+/// one tab or its palette is [headed](DockPanel::headed). Half the height
+/// of a compact tab strip.
+pub const TAB_STRIP: f32 = crate::ui::Density::Compact.tab_strip() / 2.0;
 
 /// The work area never gets narrower than this while columns can
 /// collapse.

@@ -124,19 +124,7 @@ impl Shell {
         }
         self.advance();
 
-        let mut window = root.max_rect();
-        if self.own_frame {
-            // Sue's own title bar, as Clip Studio Paint's: the title in the
-            // middle, the window's buttons at the right.
-            let bar =
-                Rect::from_min_size(window.min, vec2(window.width(), crate::widgets::TITLE_BAR));
-            let title = self.window_title.clone();
-            if crate::widgets::title_bar(root, bar, &title, true, &theme) {
-                io.requests
-                    .push(ShellRequest::Command("app.quit".to_owned()));
-            }
-            window.min.y = bar.bottom();
-        }
+        let window = root.max_rect();
         let frame = self.frame(window);
         if frame != window {
             // Phone shaped: the window around the column stays empty.
@@ -154,7 +142,12 @@ impl Shell {
             viewport: frame,
             safe_area: self.safe_area,
             form_factor: self.form_factor(),
-            metrics: self.config.metrics,
+            metrics: {
+                let mut metrics = self.config.metrics;
+                // As thin as a panel's handle (desktop; touch keeps its own).
+                metrics.bar_height = crate::dock::TAB_STRIP;
+                metrics
+            },
         });
         self.page_rect = layout.page;
         self.sue_button = layout.sue_button;

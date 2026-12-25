@@ -22,6 +22,10 @@ use crate::dialogs::{Dialog, NewDialog, PressureDialog};
 use crate::doc::{self, NewPicture};
 
 impl SueApplet for SuePaint {
+    fn is_drawing(&self) -> bool {
+        self.drawing
+    }
+
     fn manifest(&self) -> AppletManifest {
         let mut manifest = AppletManifest::new(
             ID,
@@ -667,7 +671,8 @@ impl SueApplet for SuePaint {
                     "tool" => self.tool_tab = index,
                     "layer" => self.layer_tab = index,
                     "navigator" => self.nav_tab = index,
-                    "color" => self.color_tab = index,
+                    // One palette: nothing to switch.
+                    "color" => {}
                     _ => return false,
                 }
                 true

@@ -241,16 +241,9 @@ impl<P: DockPanel> DockLayout<P> {
         }
     }
 
-    /// A group's header, when it has one: its tabs through the shared
-    /// tab strip ([`crate::ui::TabStrip`]), each its palette's icon and
-    /// name, the one showing underlined. When the names do not all fit,
-    /// the tabs give up their names for their icons (the one showing
-    /// last), and a tab without its name shows it on hover: no name is
-    /// ever cut short. A click shows a tab, the arrow keys walk them, a
-    /// drag moves one to another place in the strip and out of it onto
-    /// the dock. A lone palette's tab only clicks, so a drag on it moves
-    /// the palette at once, by the grip under the header
-    /// ([`Self::grip`]).
+    /// A group's header, when it has one: its palettes' names over one
+    /// line, part of the panel itself. A click shows one and a drag takes
+    /// it out onto the dock.
     ///
     /// Returns where each tab was laid, for [`Self::drop_at`]: the caller
     /// puts them in the group's [`LaidGroup::tab_rects`].
@@ -265,84 +258,42 @@ impl<P: DockPanel> DockLayout<P> {
             return Vec::new();
         }
         let strip = Rect::from_min_size(group.rect.min, vec2(group.rect.width(), TAB_STRIP));
-        ui.painter().rect_filled(strip, 0.0, theme.pill);
-        let inset = group.active.header_inset().min(strip.width());
-        let area = Rect::from_min_max(pos2(strip.left() + inset, strip.top()), strip.max);
-        // The header lays out in a room of at least `HEADER_ROOM` and what
-        // does not fit the strip is clipped: a tab strip given less than
-        // its margins would be a negative size, and egui panics on one.
-        const HEADER_ROOM: f32 = 120.0;
-        let room = Rect::from_min_size(
-            area.min,
-            vec2(area.width().max(HEADER_ROOM), area.height().max(0.0)),
-        );
-        let faces: Vec<TabFace> = group.tabs.iter().map(|tab| face(*tab)).collect();
-        let tabs: Vec<Tab<'_>> = group
-            .tabs
-            .iter()
-            .zip(&faces)
-            .map(|(tab, face)| {
-                let made = Tab::new(("sue-dock-tab", tab.key()), &face.name).shortcut(&face.keys);
-                match face.icon {
-                    Some(icon) => made.icon(icon),
-                    None => made,
-                }
-            })
-            .collect();
-        let chosen = group
-            .tabs
-            .iter()
-            .position(|tab| *tab == group.active)
-            .unwrap_or(0);
-        let many = group.tabs.len() > 1;
-        let label = faces[chosen].name.clone();
-        let output = ui
-            .scope_builder(
-                egui::UiBuilder::new()
-                    .id_salt(("sue-dock-header", group.holder, group.index))
-                    .max_rect(room)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                |ui| {
-                    ui.set_clip_rect(area.intersect(ui.clip_rect()));
-                    Density::Compact.scope(ui, |ui| {
-                        TabStrip::new(("sue-dock-tabs", group.holder, group.index), &tabs, chosen)
-                            .reorder(many)
-                            .tear(many)
-                            .label(&label)
-                            .show(ui, theme)
-                    })
-                },
-            )
-            .inner;
-        // The hairline under the whole header, the menu's room too.
+        // The header is part of the panel: names over one line.
         ui.painter().hline(
             strip.x_range(),
             strip.bottom() - theme.border_width / 2.0,
             theme.hairline(),
         );
-        if let Some(index) = output.chosen {
-            self.choose(group.tabs[index]);
-        }
-        if let Some((from, to)) = output.moved {
-            let moving = group.tabs[from];
-            let drop = match group.tabs.get(to + usize::from(to > from)) {
-                Some(anchor) => Target::Join {
-                    anchor: *anchor,
-                    before: true,
-                },
-                None => Target::Join {
-                    anchor: group.tabs[to],
-                    before: false,
-                },
+        let faces: Vec<TabFace> = group.tabs.iter().map(|tab| face(*tab)).collect();
+        let mut left = strip.left() + group.active.header_inset().min(strip.width());
+        let mut places = Vec::with_capacity(group.tabs.len());
+        for (tab, face) in group.tabs.iter().zip(&faces) {
+            let ink = if *tab == group.active {
+                theme.text
+            } else {
+                theme.text_muted()
             };
-            self.put(moving, drop);
-            // The palette showing stays: a tab moved is not chosen.
-            self.choose(group.active);
+            let font = theme.text_font(TextRole::Caption);
+            let painter = ui.painter().with_clip_rect(strip.intersect(ui.clip_rect()));
+            let galley = painter.layout_no_wrap(face.name.clone(), font, ink);
+            let rect = Rect::from_min_size(
+                pos2(left, strip.top()),
+                vec2(galley.size().x + 12.0, strip.height()),
+            );
+            left = rect.right();
+            painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
+            let id = Id::unique(("sue-dock-tab", tab.key()));
+            let response = ui.interact(rect.intersect(strip), id, Sense::click_and_drag());
+            if response.clicked() {
+                self.choose(*tab);
+            }
+            if response.drag_started()
+                && let Some(at) = response.interact_pointer_pos()
+            {
+                self.begin_drag(*tab, at);
+            }
+            places.push((*tab, rect));
         }
-        if let Some((index, at)) = output.torn {
-            self.begin_drag(group.tabs[index], at);
-        }
-        let places: Vec<(P, Rect)> = group.tabs.iter().copied().zip(output.places).collect();
         let pass = ui.ctx().cumulative_pass_nr();
         ui.data_mut(|data| {
             for ((tab, place), face) in places.iter().zip(&faces) {

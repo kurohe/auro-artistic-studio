@@ -885,63 +885,6 @@ icons! {
     /// of a manuscript as a tree.
     Outliner = "outliner" => PLACEHOLDER,
 
-    // Group L: video editing (Sue VE).
-    /// A clapperboard: a box with round lower corners, and over its top a
-    /// slanted board with two stripes across it. Sue VE, the studio.
-    AppVideo = "app-video" => PLACEHOLDER,
-    /// A small box like a blade, a short line across it, and a line
-    /// running down from it: cut a clip in two where it is clicked.
-    ToolRazor = "tool-razor" => PLACEHOLDER,
-    /// An opening bracket at the left, and beside it an arrow pointing
-    /// right: trim an edge and move what follows with it.
-    ToolRipple = "tool-ripple" => PLACEHOLDER,
-    /// A closing and an opening bracket back to back, with an arrow head
-    /// on each side pointing out: move the cut between two clips.
-    ToolRoll = "tool-roll" => PLACEHOLDER,
-    /// A wide box with an arrow inside pointing both ways: other frames
-    /// of the clip, in the same place.
-    ToolSlip = "tool-slip" => PLACEHOLDER,
-    /// A box between two open boxes, and over it an arrow pointing both
-    /// ways: move a clip between its neighbours.
-    ToolSlide = "tool-slide" => PLACEHOLDER,
-    /// A horseshoe magnet, its two poles marked by a line across each:
-    /// edges snap to each other.
-    Magnet = "magnet" => PLACEHOLDER,
-    /// A tag hanging point down, as on a ruler: a marker.
-    Marker = "marker" => PLACEHOLDER,
-    /// An opening bracket, a short line before it: where the part to use
-    /// begins, the in mark.
-    MarkIn = "mark-in" => PLACEHOLDER,
-    /// A closing bracket, a short line after it: where the part to use
-    /// ends, the out mark.
-    MarkOut = "mark-out" => PLACEHOLDER,
-    /// An arrow pointing down into the gap between two boxes: put a clip
-    /// in, moving what follows.
-    Insert = "insert" => PLACEHOLDER,
-    /// An arrow pointing down onto a long box: put a clip over what is
-    /// there.
-    Overwrite = "overwrite" => PLACEHOLDER,
-    /// A four pointed star: effects.
-    Effects = "effects" => PLACEHOLDER,
-    /// A half dial over its middle with a needle leaning right: speed, a
-    /// clip played faster or slower.
-    Speed = "speed" => PLACEHOLDER,
-    /// Three upright lines, each with a small square knob at its own
-    /// height: the faders of a mixing desk.
-    Mixer = "mixer" => PLACEHOLDER,
-    /// A rounded capsule standing up in a cup, on a short stand with a
-    /// foot: a microphone, recording a voice over.
-    Microphone = "microphone" => PLACEHOLDER,
-    /// Two axes meeting at the bottom left and a curve rising from low
-    /// to a small square key at its top right: the graph editor.
-    Graph = "graph" => PLACEHOLDER,
-    /// A wide box with a zigzag trace across it: the video scopes.
-    Scope = "scope" => PLACEHOLDER,
-    /// Four corner marks of a frame: the frame's shape, its aspect ratio.
-    Aspect = "aspect" => PLACEHOLDER,
-    /// A wide box with two short lines and a longer one under them, as
-    /// words on a screen: captions.
-    Captions = "captions" => PLACEHOLDER,
 }
 
 /// Frames drawn without a window or a GPU, for the tests of this module.

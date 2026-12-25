@@ -775,50 +775,19 @@ pub(super) fn vector_line(painter: &Painter, points: &[Pos2], stroke: egui::Stro
     }
 }
 
-/// The closed line through `points` (screen) as a dotted line, drawn by
-/// the Pictor's vector side: white dashes `dash` long on black, placed by
-/// the length along the line. Dashes off `view` are left out.
+/// The closed line through `points` (screen) as a dotted line: egui's
+/// white dashes `dash` long on black. Lines off `view` are left out.
 pub(super) fn dotted_line(painter: &Painter, points: &[Pos2], view: Rect, dash: f32, width: f32) {
     if points.len() < 2 || dash <= 0.0 || !view.intersects(Rect::from_points(points)) {
         return;
     }
-    vector_line(painter, points, egui::Stroke::new(width, Color32::BLACK));
-    let white = egui::Stroke::new(width, Color32::WHITE);
-    let mut run = Vec::new();
-    // How far into the dash and gap the line is.
-    let mut phase = 0.0_f32;
-    for pair in points.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
-        let length = from.distance(to);
-        let mut done = 0.0;
-        while done < length {
-            let lit = phase < dash;
-            let left = if lit { dash - phase } else { 2.0 * dash - phase };
-            let step = left.min(length - done);
-            if lit {
-                if run.is_empty() {
-                    run.push(from + (to - from) * (done / length));
-                }
-                run.push(from + (to - from) * ((done + step) / length));
-            }
-            done += step;
-            phase += step;
-            if step >= left {
-                if lit {
-                    if view.intersects(Rect::from_points(&run)) {
-                        vector_line(painter, &run, white);
-                    }
-                    run.clear();
-                    phase = dash;
-                } else {
-                    phase = 0.0;
-                }
-            }
-        }
-    }
-    if view.intersects(Rect::from_points(&run)) {
-        vector_line(painter, &run, white);
-    }
+    painter.add(Shape::line(points.to_vec(), egui::Stroke::new(width, Color32::BLACK)));
+    painter.extend(Shape::dashed_line(
+        points,
+        egui::Stroke::new(width, Color32::WHITE),
+        dash,
+        dash,
+    ));
 }
 
 /// How far the lasso's line may stray from where the pen went (picture

@@ -1,61 +1,45 @@
-//! The Hub's places as tiles of a strip, as in a scrolling window manager:
-//! Home, Files and the places the applets add lie side by side, the one in
-//! focus in the middle of the page, the ones before and after it peeking in
-//! at its sides. The strip springs from one to the next (the rail or the tab
-//! bar, Alt and the left and right arrows, the sideways wheel or Shift and
-//! the wheel, or a click on a tile out of focus or on a tile's title strip).
-//!
-//! It is the strip of [`crate::shell`]'s views turned on its side: the same
-//! padding, gap, frame, dimming of what is out of focus and spring, only
-//! the Hub's own, and along the page instead of down it. Nothing of the
-//! Hub's keyboard or the tests changes: what a tile out of focus draws is
-//! dropped before it is reported, so the arrow keys walk the controls of the
-//! place in focus alone.
+//! The Hub's places as full pages stacked top to bottom: Home, Files and
+//! the places the applets add. One turn of the wheel (or the rail, the tab
+//! bar, or Alt and the arrows) jumps a whole page at once, and
+//! the wallpaper stays put behind them, dimming past Home. A list inside a
+//! page scrolls first; a fresh turn at its end moves on.
 
-use egui::{Align, Id, Key, Layout, Modifiers, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Id, Key, Layout, Modifiers, Rect, Sense, Ui, UiBuilder, vec2};
 use sue_platform::time::Instant;
 
 use super::{HUB_HOME, HubAct, Place};
 use crate::Theme;
-use crate::ui::{Density, Radius, Space, TextRole};
 
 use super::super::{Shell, ShellIo, split};
 
-/// How far the sideways wheel has to be turned, in points, to move the
-/// strip a place.
-const WHEEL_STEP: f32 = 48.0;
+/// How far the wheel has to be turned, in points, to move a page.
+const WHEEL_STEP: f32 = 8.0;
 
 impl Shell {
-    /// Where tile `tile` of the Hub's strip is in `pane` (0 is Home): the
-    /// pane's size less the padding all around, one beside another with a
-    /// gap between, the strip's spring moving them all. A narrow pane has
-    /// no padding.
-    pub(super) fn hub_tile(&self, pane: Rect, theme: &Theme, narrow: bool, tile: usize) -> Rect {
-        let pad = if narrow { 0.0 } else { theme.space(Space::S4) };
-        let gap = theme.space(if narrow { Space::S3 } else { Space::S5 });
-        let size = vec2(
-            (pane.width() - 2.0 * pad).max(1.0),
-            (pane.height() - 2.0 * pad).max(1.0),
-        );
-        let left = pane.left() + pad + (tile as f32 - self.hub_strip.position()) * (size.x + gap);
-        Rect::from_min_size(pos2(left, pane.top() + pad), size)
+    /// Where page `page` is in `pane` (0 is Home): the pane's size, one
+    /// under another.
+    pub(super) fn hub_tile(&self, pane: Rect, page: usize) -> Rect {
+        let top = (page as f32 - self.hub_strip.position()) * pane.height();
+        pane.translate(vec2(0.0, top))
     }
 
     /// Moves the strip to place `to` and asks for it as the Hub's place.
     fn hub_focus(&mut self, to: usize, places: &[Place], acts: &mut Vec<HubAct>) {
-        let Some(place) = places.get(to) else {
+        if to > places.len() {
             return;
-        };
+        }
         self.hub.strip_focus = to;
-        self.hub_strip.set_target(to as f32);
-        acts.push(HubAct::Place(place.id.clone()));
+        self.hub_strip.snap_to(to as f32);
+        // The empty page has no place of its own to ask for.
+        if let Some(place) = places.get(to) {
+            acts.push(HubAct::Place(place.id.clone()));
+        }
         self.touch();
     }
 
-    /// The places as tiles of the strip in `pane`, `current` being the
-    /// place the Hub shows. A tile out of focus is dimmed and a click on it
-    /// takes the focus; what it would have reported (controls, cards,
-    /// requests) is dropped, so only the place in focus can be used.
+    /// The places as pages in `pane`, `current` being the place the Hub
+    /// shows. What a page on its way out would have reported (controls,
+    /// cards, requests) is dropped, so only the place in focus can be used.
     #[allow(clippy::too_many_arguments, reason = "one frame of the Hub's strip")]
     pub(super) fn hub_strip_ui(
         &mut self,
@@ -69,17 +53,18 @@ impl Shell {
         dt: f32,
         narrow: bool,
         touch: bool,
-        density: Density,
         acts: &mut Vec<HubAct>,
     ) {
         let ctx = ui.ctx().clone();
-        let last = places.len().saturating_sub(1);
+        // One past the places: a single empty page below the last.
+        let last = places.len();
         // The strip follows the place chosen (the rail, a request, the
         // tab bar); the first frame starts on it.
         if self.hub.strip_ready {
-            if self.hub.strip_focus != current {
+            // (The empty page counts as being at the last place.)
+            if self.hub.strip_focus.min(places.len().saturating_sub(1)) != current {
                 self.hub.strip_focus = current;
-                self.hub_strip.set_target(current as f32);
+                self.hub_strip.snap_to(current as f32);
                 self.touch();
             }
         } else {
@@ -88,35 +73,20 @@ impl Shell {
             self.hub.strip_ready = true;
         }
 
-        // Alt and the arrows, and the sideways wheel, move a place.
+        // Alt and the arrows move a page.
         let mut step: i32 = 0;
         if ui.is_enabled() {
-            let (right, left) = ctx.input_mut(|input| {
-                (
-                    input.consume_key(Modifiers::ALT, Key::ArrowRight),
-                    input.consume_key(Modifiers::ALT, Key::ArrowLeft),
-                )
+            let (down, up) = ctx.input_mut(|input| {
+                let down = input.consume_key(Modifiers::ALT, Key::ArrowDown)
+                    | input.consume_key(Modifiers::ALT, Key::ArrowRight);
+                let up = input.consume_key(Modifiers::ALT, Key::ArrowUp)
+                    | input.consume_key(Modifiers::ALT, Key::ArrowLeft);
+                (down, up)
             });
-            step += i32::from(right) - i32::from(left);
-            if ctx.pointer_hover_pos().is_some_and(|at| pane.contains(at)) {
-                let sideways =
-                    ctx.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.x));
-                if sideways == 0.0 {
-                    // A wheel that rests lets the next turn count again.
-                    self.hub.wheel = 0.0;
-                    self.hub.wheel_spent = false;
-                } else if !self.hub.wheel_spent {
-                    self.hub.wheel += sideways;
-                    if self.hub.wheel.abs() > WHEEL_STEP {
-                        step += if self.hub.wheel < 0.0 { 1 } else { -1 };
-                        self.hub.wheel = 0.0;
-                        // The wheel's smoothing goes on for a few frames:
-                        // one turn is one place.
-                        self.hub.wheel_spent = true;
-                    }
-                }
-            }
+            step += i32::from(down) - i32::from(up);
         }
+        // The wheel as it was before the pages had their turn at it.
+        let wheel_before = ctx.input(|input| input.smooth_scroll_delta.y);
         let mut focus = self.hub.strip_focus.min(last);
         if step != 0 {
             let to = (focus as i32 + step).clamp(0, last as i32) as usize;
@@ -126,61 +96,18 @@ impl Shell {
             }
         }
 
-        let strip_height = density.tab_strip();
-        let radius = theme.radius(Radius::Md);
-        let caption = if touch {
-            TextRole::Body
-        } else {
-            TextRole::Caption
-        };
-        let mut focus_on = None;
+        // The wallpaper stays; it darkens on the way down from Home.
+        let dim = self.hub_strip.position().clamp(0.0, 1.0);
+        ui.painter()
+            .with_clip_rect(pane)
+            .rect_filled(pane, 0.0, theme.surface(0).gamma_multiply(0.75 * dim));
         for (index, place) in places.iter().enumerate() {
-            let frame = self.hub_tile(pane, theme, narrow, index);
-            if !frame.intersects(pane) {
+            let body = self.hub_tile(pane, index);
+            if !body.intersect(pane).is_positive() {
                 continue;
             }
             let in_focus = index == focus;
-            let painter = ui.painter().with_clip_rect(pane);
-            // Flat tiles: a fill, a title strip and an outline, no shadow.
-            painter.rect_filled(frame, radius, theme.surface(0));
-            let header = Rect::from_min_size(frame.min, vec2(frame.width(), strip_height));
-            painter.rect_filled(header, egui::CornerRadius::ZERO, theme.panel);
-            painter.hline(header.x_range(), header.bottom(), theme.hairline());
-            let edge = if in_focus {
-                theme.selected_stroke()
-            } else {
-                theme.hairline()
-            };
-            painter.rect_stroke(frame, radius, edge, egui::StrokeKind::Outside);
-            let inset = theme.space(Space::S4);
-            let galley = painter.layout(
-                place.label.clone(),
-                theme.text_font(caption),
-                if in_focus {
-                    theme.text
-                } else {
-                    theme.text_muted()
-                },
-                (header.width() - 2.0 * inset).max(0.0),
-            );
-            painter.with_clip_rect(header.intersect(pane)).galley(
-                pos2(
-                    header.left() + inset,
-                    header.center().y - galley.size().y / 2.0,
-                ),
-                galley,
-                theme.text_muted(),
-            );
-            let mut take_focus = ui
-                .interact(
-                    header.intersect(pane),
-                    Id::unique(("sue-hub-grip", place.id.as_str())),
-                    Sense::click(),
-                )
-                .clicked();
 
-            // The place, in the room under its title strip.
-            let body = Rect::from_min_max(pos2(frame.left(), header.bottom()), frame.max);
             let (walk, buttons, rows, boxes, asked) = (
                 self.hub.walk.len(),
                 self.hub.buttons.len(),
@@ -214,31 +141,109 @@ impl Shell {
                 }
             }
             if !in_focus {
-                // Not usable until it has the focus: what it reported is
-                // dropped, and a click on it takes the focus.
+                // Not usable until it has arrived: what it reported is
+                // dropped, and it takes no clicks.
                 self.hub.walk.truncate(walk);
                 self.hub.buttons.truncate(buttons);
                 self.hub_rows.truncate(rows);
                 self.hub_boxes.truncate(boxes);
                 acts.truncate(asked);
-                let shown = frame.intersect(pane);
-                ui.painter()
-                    .with_clip_rect(pane)
-                    .rect_filled(shown, radius, egui::Color32::from_black_alpha(96));
-                take_focus |= ui
-                    .interact(
-                        body.intersect(pane),
-                        Id::unique(("sue-hub-cover", place.id.as_str())),
-                        Sense::click(),
-                    )
-                    .clicked();
-            }
-            if take_focus && !in_focus {
-                focus_on = Some(index);
+                ui.interact(
+                    body.intersect(pane),
+                    Id::unique(("sue-hub-cover", place.id.as_str())),
+                    Sense::click(),
+                );
             }
         }
-        if let Some(index) = focus_on {
-            self.hub_focus(index, places, acts);
+        // What the page in focus left of the wheel moves to the next one.
+        if ui.is_enabled() && ui.rect_contains_pointer(pane) {
+            let turned = ctx.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
+            if wheel_before == 0.0 {
+                // A wheel that rests lets the next turn count again.
+                self.hub.wheel = 0.0;
+                self.hub.wheel_spent = false;
+            } else if turned == 0.0 {
+                // A list in the page used this turn: it stays the list's.
+                self.hub.wheel = 0.0;
+                self.hub.wheel_spent = true;
+            } else if !self.hub.wheel_spent {
+                self.hub.wheel += turned;
+                if self.hub.wheel.abs() > WHEEL_STEP {
+                    let next = if self.hub.wheel < 0.0 {
+                        (focus + 1).min(last)
+                    } else {
+                        focus.saturating_sub(1)
+                    };
+                    if next != focus {
+                        self.hub_focus(next, places, acts);
+                    }
+                    self.hub.wheel = 0.0;
+                    // The wheel's smoothing goes on for a few frames:
+                    // one turn is one page.
+                    self.hub.wheel_spent = true;
+                }
+            }
         }
+
+        // Floating dots, one a page, gone while a stroke is being made.
+        let drawing = ctx.input(|input| input.pointer.primary_down())
+            && io.applets.iter().any(|(_, applet)| applet.is_drawing());
+        if ui.is_enabled() && !drawing {
+            self.page_dots(&ctx, pane, places, theme, acts);
+        }
+    }
+
+    /// Numbered dots down the right of `pane`: Home's screens, then the
+    /// other places. The empty page has none. A click goes there.
+    fn page_dots(
+        &mut self,
+        ctx: &egui::Context,
+        pane: Rect,
+        places: &[Place],
+        theme: &Theme,
+        acts: &mut Vec<HubAct>,
+    ) {
+        const SIDE: f32 = 24.0;
+        let stops = self.hub.home_stops.max(1);
+        let count = stops + places.len().saturating_sub(1);
+        let screen = pane.height().max(1.0);
+        let shown = match self.hub.strip_focus {
+            0 => (self.hub.board_scroll / screen).round() as usize,
+            place if place < places.len() => stops + place - 1,
+            _ => count,
+        };
+        let top = pane.center().y - count as f32 * SIDE / 2.0;
+        egui::Area::new(Id::unique("sue-hub-dots"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(pane.right() - SIDE - 8.0, top))
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for page in 0..count {
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(SIDE, SIDE), Sense::click());
+                    let (fill, ink) = if page == shown {
+                        (theme.text, theme.surface(0))
+                    } else {
+                        (theme.panel, theme.text)
+                    };
+                    ui.painter().circle_filled(rect.center(), SIDE / 2.0 - 2.0, fill);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        page + 1,
+                        theme.text_font(crate::ui::TextRole::Caption),
+                        ink,
+                    );
+                    if response.clicked() {
+                        if page < stops {
+                            self.hub.board_scroll = page as f32 * screen;
+                            self.hub_focus(0, places, acts);
+                        } else {
+                            self.hub_focus(page - stops + 1, places, acts);
+                        }
+                    }
+                }
+            });
+
     }
 }

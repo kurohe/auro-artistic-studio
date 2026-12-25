@@ -294,6 +294,8 @@ pub struct SuePaint {
     pub(crate) ruler_bar: bool,
     /// The canvas's scrollbars show (View, Scroll Bar).
     pub(crate) scroll_bars: bool,
+    /// The pointer is down on the canvas.
+    pub(crate) drawing: bool,
     /// Edit, Advanced Fill's settings, kept between uses.
     pub(crate) advanced_fill: crate::dialogs::AdvancedFill,
     /// `display.interface` as the rice has it (for the Interface menu).
@@ -500,7 +502,6 @@ pub struct SuePaint {
     /// tool before (Clip Studio Paint).
     pub(crate) eraser_end: crate::tools::EraserEnd,
     pub(crate) panels: Panels,
-    pub(crate) color_tab: u8,
     pub(crate) set_tab: u8,
     pub(crate) tool_tab: u8,
     pub(crate) layer_tab: u8,
@@ -648,6 +649,7 @@ impl Default for SuePaint {
             bar_ui: crate::bar_items::BarUi::default(),
             ruler_bar: false,
             scroll_bars: true,
+            drawing: false,
             advanced_fill: crate::dialogs::AdvancedFill::default(),
             interface: "auto".to_owned(),
             snap_grid: false,
@@ -740,7 +742,6 @@ impl Default for SuePaint {
                 .unwrap_or_default(),
             eraser_end: crate::tools::EraserEnd::default(),
             panels: Panels::default(),
-            color_tab: 0,
             set_tab: 0,
             tool_tab: 1,
             layer_tab: 0,

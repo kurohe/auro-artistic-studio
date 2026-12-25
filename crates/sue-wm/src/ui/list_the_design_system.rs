@@ -32,6 +32,7 @@
 //!   combo box.
 //! - [`mod@slider`]: the slider, the tall opacity slider, the range and
 //!   the wedge.
+//! - [`slider_styles`]: how every slider looks, as data.
 //! - [`menu`]: the one menu of the menu bar, the Sue menu, context menus
 //!   and popovers.
 //! - [`mod@tooltip`]: tooltips and the note beside a menu row.
@@ -65,6 +66,8 @@ pub mod progress;
 pub mod scroll;
 #[path = "drag_sliders.rs"]
 pub mod slider;
+#[path = "define_slider_styles.rs"]
+pub mod slider_styles;
 #[path = "split_panes.rs"]
 pub mod splitter;
 #[path = "draw_tabs.rs"]
