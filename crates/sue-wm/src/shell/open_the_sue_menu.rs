@@ -201,7 +201,7 @@ impl Shell {
                         run,
                         tr!("open-project-ellipsis"),
                         ShellRequest::PickFile(
-                            FilePick::open(None, "open", &tr!("open-project")).extensions(&["sue"]),
+                            FilePick::open(None, "open", &tr!("open-project")).extensions(&["auro"]),
                         ),
                         false,
                     ),

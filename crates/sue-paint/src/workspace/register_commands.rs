@@ -133,7 +133,7 @@ impl SuePaint {
         if !self.state(command, &Facts::of(cx)).enabled {
             return;
         }
-        let recorded = cx.history.len();
+        let _recorded = cx.history.len();
         let had_dialog = self.dialog.is_some();
         crate::commands::registry().run(self, cx, command);
         // A step being recorded that opened a dialog: what the dialog
@@ -227,7 +227,7 @@ impl SuePaint {
         let names: Vec<String> = self
             .docs
             .iter()
-            .map(|doc| {
+            .map(|_doc| {
                 sue_model::picture::name(arena)
                     .map_or_else(|| tr!("picture"), str::to_owned)
             })

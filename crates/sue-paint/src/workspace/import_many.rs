@@ -141,7 +141,7 @@ impl SuePaint {
     /// Brings the pictures in as the dialog says. The layers, and the
     /// frames with their folder, are one undo step.
     pub(crate) fn import_many_ok(&mut self, cx: &mut AppletContext<'_>, many: &ImportMany) {
-        let picture = match (many.how, self.picture()) {
+        let _picture = match (many.how, self.picture()) {
             (ImportAs::Layers | ImportAs::Frames, Some(picture)) => picture,
             _ => {
                 for path in &many.paths {

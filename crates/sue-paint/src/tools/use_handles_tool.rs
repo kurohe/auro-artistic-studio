@@ -6,7 +6,6 @@ use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Modifiers, Pos2, Rect, pos2};
 use sue_wm::AppletContext;
 
-use super::Press;
 use crate::studio::{Gesture, SuePaint};
 use crate::view::View;
 

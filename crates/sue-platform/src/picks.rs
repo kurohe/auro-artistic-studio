@@ -1136,7 +1136,7 @@ mod tests {
         let dir = scratch("ios");
         let mut picker = Picker::new(Ios::default(), dir.join("cache"));
 
-        let Picking::Chosen(file) = picker.show(Kind::Save, &["sue".to_owned()], "Untitled.sue")
+        let Picking::Chosen(file) = picker.show(Kind::Save, &["auro".to_owned()], "Untitled.auro")
         else {
             panic!("iOS saves to Auro Artistic Studio's cache first");
         };
@@ -1153,7 +1153,7 @@ mod tests {
         picker
             .system
             .0
-            .answer_with(Answer::Chosen("/Files/Untitled.sue".to_owned()));
+            .answer_with(Answer::Chosen("/Files/Untitled.auro".to_owned()));
         assert!(picker.poll().is_empty());
         assert!(!picker.busy());
 
@@ -1319,19 +1319,19 @@ mod tests {
     fn ios_saves_read_as_where_they_went() {
         let dir = scratch("ios-shown");
         let mut picker = Picker::new(Ios::default(), dir.join("cache"));
-        let Picking::Chosen(file) = picker.show(Kind::Save, &[], "Untitled.sue") else {
+        let Picking::Chosen(file) = picker.show(Kind::Save, &[], "Untitled.auro") else {
             panic!("iOS saves to Auro Artistic Studio's cache first");
         };
-        assert_eq!(picker.shown(&file), place("Untitled.sue", None));
+        assert_eq!(picker.shown(&file), place("Untitled.auro", None));
         write(&file, "project");
         picker.deliver();
         assert!(picker.poll().is_empty());
         picker
             .system
             .0
-            .answer_with(Answer::Chosen("/Files/Untitled.sue".to_owned()));
+            .answer_with(Answer::Chosen("/Files/Untitled.auro".to_owned()));
         assert!(picker.poll().is_empty());
-        assert_eq!(picker.shown(&file), place("Untitled.sue", Some("Files")));
+        assert_eq!(picker.shown(&file), place("Untitled.auro", Some("Files")));
 
         // An opened file is only a copy there, so it is no pick.
         let song = dir.join("documents").join("Song.wav");

@@ -76,7 +76,7 @@ impl SuePaint {
     /// export settings dialog, for the canvas flattened, with `ext`
     /// chosen and the rest as the last export left it. Export writes it.
     pub(crate) fn export(&mut self, cx: &mut AppletContext<'_>, ext: &str) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let size = picture::size(cx.world.current())
@@ -119,7 +119,7 @@ impl SuePaint {
         let written = match dialog.page {
             ExportPage::Picture => {
                 self.files.picture = Some(dialog.picture.clone());
-                let Some(picture) = self.picture() else {
+                let Some(_picture) = self.picture() else {
                     return;
                 };
                 let options = RenderOptions {
@@ -290,7 +290,7 @@ impl SuePaint {
 
     /// Layered Photoshop document export (`.psd`, or `.psb` when `big`).
     pub(crate) fn export_psd(&mut self, cx: &mut AppletContext<'_>, big: bool) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let Some(psd) = crate::psd_io::to_psd(cx.world.current()) else {
@@ -306,7 +306,7 @@ impl SuePaint {
     /// Asks where to write the exported `bytes` (`ext` files), or writes
     /// them to the exports folder when nobody is there to ask.
     pub(crate) fn export_bytes(&mut self, cx: &mut AppletContext<'_>, bytes: Vec<u8>, ext: &str) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let name = sue_model::picture::name(cx.world.current())
@@ -335,7 +335,7 @@ impl SuePaint {
     /// Save As: the save dialog asks where and as what, a Sue project or
     /// any picture format (the picture flattened, as Export does).
     pub(crate) fn save_as(&mut self, cx: &mut AppletContext<'_>) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             cx.request(ShellRequest::Command("file.save_as".to_owned()));
             return;
         };
@@ -353,7 +353,7 @@ impl SuePaint {
                 Some(me_id()),
                 "save-as",
                 &tr!("save-as"),
-                &format!("{name}.{}", if saves_clip { "clip" } else { "sue" }),
+                &format!("{name}.{}", if saves_clip { "clip" } else { "auro" }),
             )
             .types(types)
             .starting_in(Some(start)),
@@ -379,9 +379,9 @@ impl SuePaint {
             }
             return;
         }
-        if extension == "sue" || extension.is_empty() {
+        if extension == "auro" || extension.is_empty() {
             let path = if extension.is_empty() {
-                path.with_extension("sue")
+                path.with_extension("auro")
             } else {
                 path.to_path_buf()
             };
@@ -392,7 +392,7 @@ impl SuePaint {
             });
             return;
         }
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         if matches!(extension.as_str(), "psd" | "psb") {
@@ -638,7 +638,7 @@ impl SuePaint {
         let (format, rgba) = read_pixels(path, &file, bytes)?;
         let target = self.picture().filter(|_| as_layer);
         match target {
-            Some(picture) => {
+            Some(_picture) => {
                 let layer = Layer::new(name, LayerContent::Raster(rgba));
                 let id = layer.id;
                 let spawn = doc::landed(cx.world.current(), self.layer(), layer);

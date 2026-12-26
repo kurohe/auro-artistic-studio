@@ -85,7 +85,7 @@ pub fn document_of(psd: &Psd, dpi: f64, sue: Option<&[u8]>) -> ClipDocument {
 }
 
 /// Writes `psd` as a Clip Studio file at `dpi`, carrying `sue` (the
-/// picture's `.sue` bytes) for Sue to open again with nothing lost.
+/// picture's `.auro` bytes) for Sue to open again with nothing lost.
 ///
 /// # Errors
 /// When the canvas is empty or too large.

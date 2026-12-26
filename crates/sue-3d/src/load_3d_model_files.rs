@@ -4,7 +4,7 @@ use sue_core::{Properties, Value};
 use sue_model::{Encoded, Geometry, PrimKind};
 
 use crate::render::{Placement, Surface, frame_of_points};
-use super::parse_gltf::{Gltf, Morph, Parsed, parse};
+use super::parse_gltf::{Gltf, Parsed, parse};
 
 /// An imported model uses the surface renderer (`Bool`).
 pub const SURFACE: &str = "model.surface";
@@ -36,6 +36,7 @@ impl Model {
     }
 }
 
+#[allow(dead_code)]
 fn kept_name(name: &str) -> &'static str {
     static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let mut names = NAMES.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -118,6 +119,7 @@ impl Look {
     }
 
     /// A number that tells this look from another.
+    #[allow(dead_code)]
     fn key(&self) -> u64 {
         let mut text = self.morphs_text().into_bytes();
         text.push(u8::from(self.colors));

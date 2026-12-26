@@ -82,7 +82,7 @@ fn an_empty_stack_draws_nothing_and_asks_for_no_frame() {
 fn the_newest_notice_is_lowest_and_all_sit_above_the_status_bar() {
     let mut bench = Bench::new();
     let mut toasts = Toasts::new("order");
-    let first = toasts.push(Toast::info("Saved Illustration.sue"));
+    let first = toasts.push(Toast::info("Saved Illustration.auro"));
     let second = toasts.push(Toast::success("Exported as PNG").action("Show in Folder"));
     run(&mut bench, &mut toasts, 40);
     let first = toasts.rects(first).expect("drawn").toast;

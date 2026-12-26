@@ -43,7 +43,7 @@ impl SuePaint {
     /// Turns the canvas a quarter turn, clockwise or not: its sides
     /// swap, so the selection goes and the view is fitted again.
     fn turn_canvas(&mut self, cx: &mut AppletContext<'_>, clockwise: bool) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         match doc::rotate_canvas(cx.world.current(), clockwise) {

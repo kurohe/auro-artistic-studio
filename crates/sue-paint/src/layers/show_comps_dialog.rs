@@ -25,7 +25,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) -> Outcome {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return Outcome::Cancel;
         };
         let mut comps = crate::comps::read(cx.world.current());

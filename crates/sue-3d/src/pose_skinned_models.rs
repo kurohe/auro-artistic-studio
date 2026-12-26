@@ -292,7 +292,7 @@ fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 /// Where every joint is and how it is turned, for `pose`.
 #[must_use]
-pub fn solve(pose: &Pose, body: &Body) -> Vec<([f32; 3], Mat3)> {
+pub fn solve(pose: &Pose, body: &Body<'_>) -> Vec<([f32; 3], Mat3)> {
     let shaped = rig::shaped(body);
     let stand = body.place.matrix();
     rig::posed(pose, shaped, body)
@@ -361,7 +361,7 @@ pub(crate) const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 
 /// Where the drag sphere of joint `joint` sits: on the joint when a limb
 /// reaches for it (or it is the root), else on the far end of its bone.
 #[must_use]
-pub fn handle_at(pose: &Pose, body: &Body, joint: usize) -> Option<[f32; 3]> {
+pub fn handle_at(pose: &Pose, body: &Body<'_>, joint: usize) -> Option<[f32; 3]> {
     let (start, frame) = *solve(pose, body).get(joint)?;
     let table = rig::shaped(body).joints.get(joint)?;
     let end = add(start, apply(&frame, table.bone));

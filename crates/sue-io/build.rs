@@ -37,7 +37,7 @@ fn main() {
         ));
     }
     code.push_str(
-        "\n/// Every format this build reads or writes, with `registry` for `.sue`\n\
+        "\n/// Every format this build reads or writes, with `registry` for `.auro`\n\
          /// projects. Content sniffing picks the handler first, the extension second.\n\
          #[must_use]\n\
          pub fn formats(registry: ComponentRegistry) -> FormatRegistry {\n\

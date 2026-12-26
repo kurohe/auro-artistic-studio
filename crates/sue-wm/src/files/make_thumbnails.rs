@@ -1,7 +1,7 @@
 //! Small pictures of files for the browser's cards, made in the
 //! background and kept while the file stays the same.
 //!
-//! A `.sue` file that holds a preview (its `THMB` part, which every
+//! A `.auro` file that holds a preview (its `THMB` part, which every
 //! save of a project writes) is shown from that: the file's chunk frames
 //! are read and the preview fetched, and nothing of the document (its
 //! `ARNA` or `PIXL`) is read at all. Any other file goes to the
@@ -275,10 +275,10 @@ mod tests {
             version: 1,
             payload: png,
         });
-        let project = root.join("with-preview.sue");
+        let project = root.join("with-preview.auro");
         sue_platform::fs::write(&project, file.to_bytes()).unwrap();
         // A project without one, and a file Sue cannot read itself.
-        let bare = root.join("bare.sue");
+        let bare = root.join("bare.auro");
         sue_platform::fs::write(&bare, sue_core::SueFile::new().to_bytes()).unwrap();
         let odd = root.join("odd.thing");
         sue_platform::fs::write(&odd, b"not a picture").unwrap();
@@ -375,7 +375,7 @@ mod tests {
         );
         // From a file on disk the same.
         let root = temp("no-document");
-        let path = root.join("big.sue");
+        let path = root.join("big.auro");
         sue_platform::fs::write(&path, &bytes).unwrap();
         let mut thumbs = Thumbs::new(Some(solid(3)));
         assert!(thumbs.get(&path).is_none());

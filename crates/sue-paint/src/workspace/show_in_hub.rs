@@ -34,10 +34,10 @@ pub(crate) fn thumbnailer() -> Thumbnailer {
 
 /// A picture file or a Sue project (whose bytes are `bytes`) made at most
 /// `side` pixels on its long edge: the project's first picture flattened
-/// (a `.sue` or `.clip` file), a `.psd`'s composite, or the picture.
+/// (a `.auro` or `.clip` file), a `.psd`'s composite, or the picture.
 fn thumbnail(path: &Path, bytes: &[u8], side: u32, job: &sue_core::JobContext) -> Option<Thumb> {
     job.set_progress(0.3);
-    // A `.sue` project and a `.psd` or picture are told apart by their
+    // A `.auro` project and a `.psd` or picture are told apart by their
     // first bytes; a zip that is not a project falls through.
     let project = crate::sue_project::sniff(bytes)
         .then(|| crate::sue_project::read(bytes).ok())
@@ -49,7 +49,7 @@ fn thumbnail(path: &Path, bytes: &[u8], side: u32, job: &sue_core::JobContext) -
                 drafts: false,
             })?
     } else if sue_io::clip::sniff(bytes) {
-        let (arena, picture) = crate::clip_io::picture_document(bytes)?;
+        let (arena, _picture) = crate::clip_io::picture_document(bytes)?;
         crate::composite::flatten(&arena, crate::composite::RenderOptions {
                 paper: true,
                 drafts: false,
@@ -378,7 +378,7 @@ mod tests {
             ..crate::doc::NewPicture::default()
         })
         .unwrap();
-        let project = root.join("Card.sue");
+        let project = root.join("Card.auro");
         let bytes = crate::sue_project::write(&[("Card", &document)]);
         sue_platform::fs::write(&project, bytes).unwrap();
 

@@ -22,6 +22,7 @@ const SCRUB_DOUBLES: f32 = 140.0;
 
 /// How far the pointer goes sideways, in screen points, for Edit
 /// timeline's drag to step one frame.
+#[allow(dead_code)]
 const SCRUB_FRAME: f32 = 16.0;
 
 /// The Zoom tool's drag: 0 zooms as the pointer goes (right zooms in),
@@ -188,7 +189,7 @@ impl SuePaint {
         pos: Pos2,
         viewport: Rect,
         size: [u32; 2],
-        cx: &mut AppletContext<'_>,
+        _cx: &mut AppletContext<'_>,
     ) {
         let Some(Gesture::Scrub {
             tool,

@@ -22,7 +22,7 @@ pub const SHIFT_Y: &str = "paint.grid.shift_y";
 
 /// How far `picture`'s grid is moved from its origin, in pixels.
 #[must_use]
-pub fn shift_of(arena: &Document, picture: EntityId) -> [f32; 2] {
+pub fn shift_of(arena: &Document, _picture: EntityId) -> [f32; 2] {
     [SHIFT_X, SHIFT_Y].map(|key| {
         arena
             .properties
@@ -72,7 +72,7 @@ impl Default for Grid {
 impl Grid {
     /// The grid of `picture`, the default where it has no settings.
     #[must_use]
-    pub fn of(arena: &Document, picture: EntityId) -> Self {
+    pub fn of(arena: &Document, _picture: EntityId) -> Self {
         let default = Self::default();
         Self {
             gap: arena

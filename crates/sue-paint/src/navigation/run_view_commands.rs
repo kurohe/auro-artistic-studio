@@ -9,7 +9,7 @@
 //! leaves the canvas ([`Flags::LEAVES_CANVAS`]): Color Profile, Preview
 //! Settings opens a dialog of the studio, which Esc closes.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use std::collections::VecDeque;
 
 use egui::{Color32, Rect, Stroke, Ui, pos2, vec2};
@@ -105,7 +105,7 @@ impl ViewMarks {
 
 /// `true` while strokes may snap to the special rulers of `picture`, as
 /// far as the picture's own switch goes.
-pub(crate) fn special_snaps(arena: &Document, picture: EntityId) -> bool {
+pub(crate) fn special_snaps(arena: &Document, _picture: EntityId) -> bool {
     arena
         .properties
         .get(SPECIAL_SNAP)
@@ -114,7 +114,7 @@ pub(crate) fn special_snaps(arena: &Document, picture: EntityId) -> bool {
 }
 
 /// `true` when `picture` has a symmetrical ruler.
-fn has_special_ruler(arena: &Document, picture: EntityId) -> bool {
+fn has_special_ruler(arena: &Document, _picture: EntityId) -> bool {
     let rulers = crate::rulers::Rulers::of(arena);
     rulers.symmetry.is_some()
 }
@@ -193,7 +193,7 @@ fn doc_open(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
 
 /// The paper layer of the picture in focus.
 fn paper(paint: &SuePaint, arena: &Document) -> Option<doc::LayerInfo> {
-    paint.picture().and_then(|picture| {
+    paint.picture().and_then(|_picture| {
         doc::layers(arena)
             .into_iter()
             .find(|info| info.kind == LayerKind::Paper)

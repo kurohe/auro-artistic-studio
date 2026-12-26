@@ -24,7 +24,7 @@ fn menu_commands() -> Vec<String> {
     crate::menus::set_workspaces(&mut menus, &["Inking".to_owned()]);
     crate::menus::set_recent(
         &mut menus,
-        crate::menus::recent_items(&["picture.sue".into()]),
+        crate::menus::recent_items(&["picture.auro".into()]),
     );
     crate::menus::set_canvases(&mut menus, &["Illustration".to_owned()]);
     let mut out = Vec::new();

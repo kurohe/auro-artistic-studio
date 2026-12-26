@@ -6,7 +6,7 @@ fn save_as_offers_every_picture_and_the_photoshop_documents_last() {
     for saves_clip in [true, false] {
         let types = save_as_types(saves_clip);
         let first = &types[0].extensions[0];
-        assert_eq!(first, if saves_clip { "clip" } else { "sue" });
+        assert_eq!(first, if saves_clip { "clip" } else { "auro" });
         let names: Vec<&str> = types.iter().map(|kind| kind.name.as_str()).collect();
         assert_eq!(
             &names[names.len() - 2..],

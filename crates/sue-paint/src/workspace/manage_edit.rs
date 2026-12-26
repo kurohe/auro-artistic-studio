@@ -19,7 +19,7 @@ impl SuePaint {
         let Some(selection) = self.selection_or_all(cx.world.current()) else {
             return;
         };
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let size = selection.size();
@@ -204,7 +204,7 @@ impl SuePaint {
         flip_v: bool,
         label: &str,
     ) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         match doc::flip_canvas(cx.world.current(), flip_h, flip_v, label) {
@@ -328,7 +328,7 @@ impl SuePaint {
                 return;
             }
         };
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let layers = doc::layers(cx.world.current());
@@ -359,7 +359,7 @@ impl SuePaint {
     /// OK on Colorize: a new layer of flat colors right under the line
     /// art, as one undo step.
     pub(crate) fn colorize_ok(&mut self, cx: &mut AppletContext<'_>, dialog: &ColorizeDialog) {
-        let (Some(picture), Some(lines)) = (self.picture(), dialog.line_layer()) else {
+        let (Some(_picture), Some(lines)) = (self.picture(), dialog.line_layer()) else {
             return;
         };
         let arena = cx.world.current();

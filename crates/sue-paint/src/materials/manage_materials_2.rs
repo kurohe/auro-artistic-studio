@@ -21,7 +21,7 @@ impl SuePaint {
         tile: &sue_core::RasterTile2D,
         at: Option<[f32; 2]>,
     ) -> bool {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return false;
         };
         let Some(size) = sue_model::picture::size(cx.world.current())

@@ -274,7 +274,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         dialog: &FilterDialog,
     ) -> Vec<(sue_core::EntityId, sue_core::txn::RasterPatch)> {
-        let (Some(picture), Some(picked)) =
+        let (Some(_picture), Some(picked)) =
             (self.picture(), self.doc().map(|doc| doc.picked.clone()))
         else {
             return Vec::new();

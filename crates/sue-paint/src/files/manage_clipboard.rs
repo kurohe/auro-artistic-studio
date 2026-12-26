@@ -22,7 +22,7 @@ impl SuePaint {
             }
             crate::materials::Placement::Cover | crate::materials::Placement::Fit => {}
         }
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let Some(size) = picture::size(cx.world.current())
@@ -132,7 +132,7 @@ impl SuePaint {
 
     /// Pastes the copied pixels as a new layer above the current one.
     pub(crate) fn paste(&mut self, cx: &mut AppletContext<'_>, name: &str) {
-        let (Some(picture), Some(clip)) = (self.picture(), self.clipboard.clone()) else {
+        let (Some(_picture), Some(clip)) = (self.picture(), self.clipboard.clone()) else {
             return;
         };
         let arena = cx.world.current();

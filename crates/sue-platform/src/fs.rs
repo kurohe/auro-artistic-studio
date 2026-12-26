@@ -613,7 +613,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         let dir = std::env::temp_dir().join(format!("sue-fs-with-{}-{unique}", std::process::id()));
-        let file = dir.join("work.sue");
+        let file = dir.join("work.auro");
         write_atomic_with(&file, |out| out.write_all(b"old")).unwrap();
         let failed = write_atomic_with(&file, |out| {
             out.write_all(b"half")?;

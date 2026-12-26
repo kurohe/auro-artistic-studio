@@ -324,7 +324,7 @@ fn a_studio_fills_the_skeleton() {
             Slot::New,
             vec![MenuItem::action("New from Clipboard", "file.new_clipboard")],
         )
-        .recent(vec![MenuItem::action("Cat.sue", "file.recent.open.0")])
+        .recent(vec![MenuItem::action("Cat.auro", "file.recent.open.0")])
         .set(
             Slot::Export,
             MenuItem::sub("Export", vec![MenuItem::action(".png", "file.export.png")]),

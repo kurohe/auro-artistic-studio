@@ -100,7 +100,7 @@ impl Sheet {
             widgets::outline(ui1, rect, theme.hairline(), 0.0);
             let bar = Rect::from_min_size(rect.min, vec2(rect.width(), widgets::TITLE_BAR));
             ui1.push_id(("bar", index), |ui| {
-                widgets::title_bar(ui, bar, "Illustration 12.sue - Auro Artistic Studio Paint", maximize, &theme);
+                widgets::title_bar(ui, bar, "Illustration 12.auro - Auro Artistic Studio Paint", maximize, &theme);
             });
             if index == 0 {
                 self.hover

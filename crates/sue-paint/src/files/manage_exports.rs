@@ -40,10 +40,12 @@ pub(crate) struct Done {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum What {
     /// An animated GIF, PNG or WebP.
+    #[allow(dead_code)]
     Animation,
     /// Numbered pictures, one a frame.
     Sequence,
     /// The animation cels.
+    #[allow(dead_code)]
     Cels,
     /// The timelapse GIF.
     Timelapse,
@@ -217,6 +219,7 @@ impl Staged {
     ///
     /// # Errors
     /// When it cannot be made.
+    #[allow(dead_code)]
     pub(crate) fn folder(&mut self, dir: &Path) -> Result<(), String> {
         let mut missing = Vec::new();
         let mut at = Some(dir);

@@ -441,8 +441,8 @@ mod tests {
         let paint = AppletId::new("sue-paint").unwrap();
         let writer = AppletId::new("sue-writer").unwrap();
         let cat = root.join("cat.png");
-        let comic = root.join("Comic.sue");
-        let story = root.join("story.sue");
+        let comic = root.join("Comic.auro");
+        let story = root.join("story.auro");
         let notes = root.join("notes.txt");
         for file in [&cat, &comic, &story, &notes] {
             sue_platform::fs::write(file, b"x").unwrap();
@@ -516,7 +516,7 @@ mod tests {
         let paint = AppletId::new("sue-paint").unwrap();
         let writer = AppletId::new("sue-writer").unwrap();
         let cat = root.join("cat.png");
-        let story = root.join("story.sue");
+        let story = root.join("story.auro");
         let notes = root.join("notes.txt");
         let stray = root.join("song.flac");
         for file in [&cat, &story, &notes, &stray] {
@@ -641,7 +641,7 @@ mod tests {
         let mut state = ProjectsState {
             sort: ARRANGED,
             order: vec![
-                ProjectKey::File(PathBuf::from("/work/Comic.sue")),
+                ProjectKey::File(PathBuf::from("/work/Comic.auro")),
                 ProjectKey::Kept("k-17".to_owned()),
             ],
             ..ProjectsState::default()

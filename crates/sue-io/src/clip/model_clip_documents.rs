@@ -63,7 +63,7 @@ pub struct ClipDocument {
     pub canvas_columns: Columns,
     /// The root folder; the layers are its children, bottom first.
     pub root: ClipLayer,
-    /// The `.sue` bytes of the picture, in files Sue wrote with them.
+    /// The `.auro` bytes of the picture, in files Sue wrote with them.
     pub sue: Option<Vec<u8>>,
     /// The `Head` chunk.
     pub head: ClipHead,

@@ -192,7 +192,6 @@ pub(super) const FILE_OBJECT_TYPES: [&str; 11] = [
 
 /// The pixels of the picture file `bytes` (read from `path`), as RGBA8.
 pub(super) fn decode_file(path: &Path, bytes: &[u8]) -> Result<sue_core::RasterTile2D, String> {
-    use sue_core::ComponentKind;
     let file = path
         .file_name()
         .map_or_else(String::new, |file| file.to_string_lossy().into_owned());
@@ -290,7 +289,7 @@ impl SuePaint {
     /// the picture's pixels, so the canvas shows it even where the file is
     /// gone; it takes no drawing until it is rasterized.
     pub(crate) fn make_file_object(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         if let Some(dir) = path.parent() {
@@ -382,7 +381,7 @@ impl SuePaint {
     /// Moves the current layer up (`by` above 0) or down so many places
     /// in the stack: a layer drag the Auto Action recorded, played.
     pub(crate) fn move_layer_by(&mut self, cx: &mut AppletContext<'_>, by: i64) {
-        let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
+        let (Some(_picture), Some(layer)) = (self.picture(), self.layer()) else {
             return;
         };
         let stack = doc::layers(cx.world.current());
@@ -407,7 +406,7 @@ impl SuePaint {
         if self.auto.recording.is_none() {
             return;
         }
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let Some(to) = doc::layers(arena)

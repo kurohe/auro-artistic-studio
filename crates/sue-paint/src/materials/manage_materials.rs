@@ -11,10 +11,9 @@
 //! are entities of a [`Library`], an arena of its own beside the project,
 //! whose favorites and use change through transactions.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
-use sue_core::{Document, EntityId, PixelFormat, Properties, RasterTile2D, Value};
+use sue_core::{EntityId, PixelFormat, Properties, RasterTile2D, Value};
 use sue_io::{JxlPipeline, NativeJxlPipeline, ProgressiveTarget};
 use sue_wm::icons::Icon;
 
@@ -505,7 +504,7 @@ pub fn picture(material: &Material, size: [u32; 2], color: [u8; 3]) -> Option<Ra
         Source::File(path) if material.placement == Placement::Layers => {
             // A template: its layers flattened.
             let bytes = sue_platform::fs::read(path).ok()?;
-            let (arena, picture) = crate::clip_io::picture_document(&bytes)?;
+            let (arena, _picture) = crate::clip_io::picture_document(&bytes)?;
             let flat = crate::composite::flatten(&arena, crate::composite::RenderOptions::default())?;
             crate::doc::fitted(&flat, size)
         }

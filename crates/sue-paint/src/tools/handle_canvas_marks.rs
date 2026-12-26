@@ -41,6 +41,7 @@ pub(crate) fn bold(theme: &Theme) -> f32 {
 }
 
 /// The boldest line over the picture (what is being posed).
+#[allow(dead_code)]
 pub(crate) fn heavy(theme: &Theme) -> f32 {
     thin(theme) * 2.5
 }
@@ -61,6 +62,7 @@ pub(crate) fn speck_big(theme: &Theme) -> f32 {
 }
 
 /// The radius of a small knob (a corner being clicked out, a ruler end).
+#[allow(dead_code)]
 pub(crate) fn knob_small(theme: &Theme) -> f32 {
     theme.space(Space::S2) - theme.space(Space::S1) / 4.0
 }
@@ -142,6 +144,7 @@ pub(crate) fn selection_path(painter: &Painter, points: Vec<Pos2>, closed: bool,
 
 /// A faint guide line, for what only shows the way (a path, a frame
 /// before or after this one).
+#[allow(dead_code)]
 pub(crate) fn faint(painter: &Painter, points: Vec<Pos2>, closed: bool, theme: &Theme) {
     let stroke = Stroke::new(thin(theme), theme.muted);
     if closed {

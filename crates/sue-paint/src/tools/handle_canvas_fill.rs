@@ -82,7 +82,7 @@ impl SuePaint {
         size: [u32; 2],
         arena: &Document,
     ) -> Option<Vec<u8>> {
-        let picture_id = self.picture()?;
+        let _picture_id = self.picture()?;
         match sub.referred() {
             fill::Refer::Editing => self.layer_on_picture(arena, size),
             // Fill up to vector path: vector layers as their lines' paths.
@@ -265,7 +265,7 @@ impl SuePaint {
         let Ok(target) = self.area_target(cx.world.current()) else {
             return;
         };
-        let Some(picture_id) = self.picture() else {
+        let Some(_picture_id) = self.picture() else {
             return;
         };
         let mut shape = Selection::new(size[0], size[1]);

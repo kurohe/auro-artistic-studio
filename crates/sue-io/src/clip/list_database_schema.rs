@@ -105,7 +105,7 @@ pub(super) const SUE_DOCUMENT_PART_SQL: &str =
 /// Sue's column list of `SueDocumentPart`.
 pub(super) const SUE_DOCUMENT_PART_COLUMNS: &str = "Kind TEXT, Version INTEGER, Data BLOB";
 
-/// `SueProject`: the picture's `.sue` bytes in files Sue writes.
+/// `SueProject`: the picture's `.auro` bytes in files Sue writes.
 pub(super) const SUE_PROJECT_SQL: &str = "CREATE TABLE SueProject(Version INTEGER, Data BLOB)";
 
 /// `ExternalChunk`: where each stored bitmap's chunk is.

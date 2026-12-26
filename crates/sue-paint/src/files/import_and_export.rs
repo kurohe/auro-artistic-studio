@@ -14,7 +14,7 @@ impl SuePaint {
         dpi: f64,
         as_layer: bool,
     ) -> Result<Option<EntityId>, String> {
-        if let Some(picture) = self.picture().filter(|_| as_layer) {
+        if let Some(_picture) = self.picture().filter(|_| as_layer) {
             let below = self.doc().and_then(|doc| doc.layer);
             let edit = crate::psd_io::import(cx.world.current(), below, psd)?;
             Self::apply(cx, edit);
@@ -174,7 +174,7 @@ impl SuePaint {
     /// on paper as Print Settings says, written as a PDF and opened in the
     /// system's viewer to print.
     pub(crate) fn print_now(&mut self, cx: &mut AppletContext<'_>) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let arena = cx.world.current();
@@ -235,7 +235,7 @@ impl SuePaint {
             seen
         };
         let mut written = 0;
-        for picture in pictures {
+        for _picture in pictures {
             let arena = cx.world.current();
             let Some(flat) = composite::flatten(arena, options) else {
                 continue;
@@ -430,7 +430,7 @@ pub(in super::super) fn free_path(path: &Path) -> PathBuf {
 /// lists them.
 pub(super) fn save_as_types(saves_clip: bool) -> Vec<FileType> {
     let clip = FileType::new(&tr!("clip-studio-paint-file"), &["clip"]);
-    let sue = FileType::new(&tr!("sue-project"), &["sue"]);
+    let sue = FileType::new(&tr!("sue-project"), &["auro"]);
     let mut types = if saves_clip {
         vec![clip, sue]
     } else {

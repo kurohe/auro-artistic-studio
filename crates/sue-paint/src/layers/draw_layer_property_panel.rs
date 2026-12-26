@@ -818,7 +818,7 @@ impl SuePaint {
     /// current one, as dense as asked where the selection is (everywhere
     /// without one), with the tone effect on; one step.
     pub(crate) fn simple_tone_ok(&mut self, cx: &mut AppletContext<'_>, tone: &SimpleTone) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let arena = cx.world.current();

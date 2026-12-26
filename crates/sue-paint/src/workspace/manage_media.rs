@@ -1,7 +1,6 @@
 //! Timelapse recording, the camera, audio, and the exports of cels,
 //! webtoons, layer comps and vectors.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
 use sue_core::{Document, EntityId, Value};
@@ -15,7 +14,7 @@ use crate::doc;
 
 impl SuePaint {
     /// `true` if `picture` records its timelapse.
-    pub(crate) fn recording(&self, arena: &Document, picture: EntityId) -> bool {
+    pub(crate) fn recording(&self, arena: &Document, _picture: EntityId) -> bool {
         arena
             .properties
             .get(crate::timelapse::RECORD)
@@ -93,6 +92,7 @@ impl SuePaint {
     /// Stops recording the timelapse, and with `delete` deletes the frames
     /// kept (the recording's own files, outside the document: what undoes
     /// is the switch, not the frames).
+    #[allow(dead_code)]
     pub(crate) fn stop_timelapse(&mut self, cx: &mut AppletContext<'_>, delete: bool) {
         let Some(picture) = self.picture() else {
             return;
@@ -229,7 +229,7 @@ impl SuePaint {
     /// appear together when the last is made.
     pub(super) fn export_comps(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
         use sue_core::ReversibleTransaction;
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let extension = path.extension().map_or_else(
@@ -313,7 +313,7 @@ impl SuePaint {
     /// background from a snapshot of the document. The files appear
     /// together when the last is made.
     pub(super) fn export_webtoon(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let Some(from) = picture::size(cx.world.current())
@@ -400,6 +400,7 @@ impl SuePaint {
 
     /// Puts the sound file at `path` on a new audio track of the timeline,
     /// from the frame shown.
+    #[allow(dead_code)]
     pub(super) fn import_audio(&mut self, cx: &mut AppletContext<'_>, _path: &Path) {
         cx.fail(tr!("make-timeline-first-animation-timeline-new"));
     }

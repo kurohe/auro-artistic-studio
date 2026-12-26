@@ -33,7 +33,7 @@ fn has_canvas(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
 
 /// Register Material, Template: asks for its name.
 fn register_template(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         cx.fail(tr!("open-make-canvas-first"));
         return;
     };

@@ -1,6 +1,5 @@
 //! Sue Paint as an applet: what it tells the shell and answers it.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::Path;
 
 use egui::{Ui, vec2};
@@ -16,7 +15,7 @@ use super::{
 };
 use crate::dialogs::{Dialog, NewDialog, PressureDialog};
 
-use crate::doc::{self, NewPicture};
+use crate::doc::NewPicture;
 
 impl SueApplet for SuePaint {
     fn is_drawing(&self) -> bool {

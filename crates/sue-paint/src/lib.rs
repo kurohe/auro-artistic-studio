@@ -10,7 +10,7 @@
 //!
 //! - A picture is the shared layered-picture shape of
 //!   [`sue_model::picture`]: an entity in the arena with its layers as
-//!   ordered children, so it saves inside the `.sue` project with
+//!   ordered children, so it saves inside the `.auro` project with
 //!   everything else and other features can read it.
 //! - Every change goes through the global undo history: brush strokes,
 //!   fills and filters as [`sue_core::txn::RasterEdit`]s holding only the

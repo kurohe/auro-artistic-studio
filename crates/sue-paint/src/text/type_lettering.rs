@@ -299,6 +299,7 @@ impl Lettering {
 /// A new text layer entity holding `lettering` drawn on a `width` by
 /// `height` page (Batch Import Text).
 #[must_use]
+#[allow(dead_code)]
 pub(crate) fn text_layer(
     lettering: &Lettering,
     width: u32,
@@ -369,7 +370,7 @@ impl SuePaint {
         let mut lettering = Lettering::new([p.x, p.y], look.rgb);
         look.put(&mut lettering);
         // Inside a balloon: centered in it.
-        let balloon = self.picture().and_then(|picture| {
+        let balloon = self.picture().and_then(|_picture| {
             crate::doc::layers(arena)
                 .into_iter()
                 .rev()

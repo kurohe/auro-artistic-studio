@@ -6,7 +6,7 @@
 //! - [`model`]: what is listed ([`items`], [`shown`]) and the browser's
 //!   state ([`ProjectsState`]).
 //! - [`thumbs`]: the cards' pictures, made in the background
-//!   ([`Thumbs`]), from a `.sue` file's own preview or the studio's
+//!   ([`Thumbs`]), from a `.auro` file's own preview or the studio's
 //!   [`Thumbnailer`] ([`crate::SueApplet::thumbnail`]).
 //! - [`browser`]: the page itself, the project popup and the Data
 //!   Transfers popup, drawn with the start page kit ([`crate::start`]).

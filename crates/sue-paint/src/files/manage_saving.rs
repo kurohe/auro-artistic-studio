@@ -15,7 +15,6 @@
 //!
 //! The window title names the file Save writes ([`SuePaint::save_title`]).
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
 use sue_core::{Document, EntityId, PixelFormat};
@@ -231,7 +230,7 @@ pub(crate) fn writes_back(path: &Path, bytes: &[u8], format: PixelFormat) -> boo
 
 /// How many layers of `picture` would be merged into one flat picture:
 /// every layer but paper and folders.
-fn drawn_layers(arena: &Document, picture: EntityId) -> usize {
+fn drawn_layers(arena: &Document, _picture: EntityId) -> usize {
     doc::layers(arena)
         .iter()
         .filter(|info| info.kind != LayerKind::Paper && !doc::is_folder(arena, info.id))
@@ -341,7 +340,7 @@ impl SuePaint {
         }
     }
 
-    /// Asks where to keep `picture` as a Sue project, offering a `.sue`
+    /// Asks where to keep `picture` as a Sue project, offering a `.auro`
     /// named after `beside` in its folder.
     fn keep_in_project(&mut self, cx: &mut AppletContext<'_>, picture: EntityId, beside: &Path) {
         self.save_targets.remove(&picture);
@@ -354,9 +353,9 @@ impl SuePaint {
                 None,
                 "save-project",
                 &tr!("save-project"),
-                &format!("{name}.sue"),
+                &format!("{name}.auro"),
             )
-            .types(vec![FileType::new(&tr!("sue-project"), &["sue"])])
+            .types(vec![FileType::new(&tr!("sue-project"), &["auro"])])
             .starting_in(beside.parent().map(Path::to_path_buf)),
         ));
     }

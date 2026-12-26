@@ -23,7 +23,7 @@ const FREE: Limits = [[-180.0, 180.0]; 3];
 /// turn: when asked to keep to limits, every bone has the same wide
 /// ones.
 #[must_use]
-pub fn limits(body: &Body, _joint: usize) -> Limits {
+pub fn limits(body: &Body<'_>, _joint: usize) -> Limits {
     if body.limits {
         [[-120.0, 120.0], [-90.0, 90.0], [-120.0, 120.0]]
     } else {
@@ -50,7 +50,7 @@ fn clamped(turn: [f32; 3], limits: &Limits) -> [f32; 3] {
 
 /// `pose` with every joint kept within its limits.
 #[must_use]
-pub fn limited(pose: &Pose, body: &Body) -> Pose {
+pub fn limited(pose: &Pose, body: &Body<'_>) -> Pose {
     let mut out = pose.clone();
     for (joint, turn) in out.0.iter_mut().enumerate() {
         *turn = clamped(*turn, &limits(body, joint));
@@ -60,14 +60,14 @@ pub fn limited(pose: &Pose, body: &Body) -> Pose {
 
 /// A point of the world in the figure's own space: before it is placed
 /// (and, for a mirrored figure, mirrored).
-fn own_space(body: &Body, p: [f32; 3]) -> [f32; 3] {
+fn own_space(body: &Body<'_>, p: [f32; 3]) -> [f32; 3] {
     let stand = body.place.matrix();
     let rel = [0, 1, 2].map(|axis| p[axis] - body.place.position[axis]);
     apply(&transpose(&stand), rel)
 }
 
 /// A turn of the world as the figure's own space has it.
-fn own_turn(body: &Body, world: &Mat3) -> Mat3 {
+fn own_turn(body: &Body<'_>, world: &Mat3) -> Mat3 {
     mul(&transpose(&body.place.matrix()), world)
 }
 
@@ -82,7 +82,7 @@ fn long(a: [f32; 3]) -> f32 {
 /// `pose` with joint `joint` turned the least that points its bone from
 /// where the joint is toward `target` (a point in the world).
 #[must_use]
-pub fn aimed_at(pose: &Pose, body: &Body, joint: usize, target: [f32; 3], keep: bool) -> Pose {
+pub fn aimed_at(pose: &Pose, body: &Body<'_>, joint: usize, target: [f32; 3], keep: bool) -> Pose {
     let shaped = rig::shaped(body);
     let placed = rig::posed(pose, &shaped, body);
     let mut out = pose.clone();
@@ -120,7 +120,7 @@ pub const MOST_CHAIN: usize = 4;
 /// one that was dragged: it is the end that is pulled, never a joint
 /// below it.
 #[must_use]
-pub fn limb_of(body: &Body, joint: usize) -> Option<Vec<usize>> {
+pub fn limb_of(body: &Body<'_>, joint: usize) -> Option<Vec<usize>> {
     let joints = &rig::shaped(body).joints;
     if joint >= joints.len() {
         return None;
@@ -158,7 +158,8 @@ pub fn limb_of(body: &Body, joint: usize) -> Option<Vec<usize>> {
 /// limb (a calf or forearm: about as long as the bone above it, with a
 /// much shorter one at its end) the foot or hand, else `joint` itself.
 #[must_use]
-pub fn tip_of(body: &Body, joint: usize) -> usize {
+#[allow(dead_code)]
+pub fn tip_of(body: &Body<'_>, joint: usize) -> usize {
     let joints = &rig::shaped(body).joints;
     let Some(picked) = joints.get(joint) else {
         return joint;
@@ -195,7 +196,7 @@ impl Handle {
     /// joint's place, turned as that joint is. `None` for a chain with
     /// no joints, or joints the figure lacks.
     #[must_use]
-    pub fn on(pose: &Pose, body: &Body, chain: &[usize]) -> Option<Self> {
+    pub fn on(pose: &Pose, body: &Body<'_>, chain: &[usize]) -> Option<Self> {
         let end = *chain.last()?;
         let (at, turn) = *super::solve(pose, body).get(end)?;
         Some(Self { at, turn })
@@ -213,7 +214,7 @@ impl Handle {
 /// bent so its last joint comes to `handle`, or as near as the chain
 /// reaches, and that last joint turned to copy the handle's turn.
 #[must_use]
-pub fn reached(pose: &Pose, body: &Body, chain: &[usize], handle: &Handle, keep: bool) -> Pose {
+pub fn reached(pose: &Pose, body: &Body<'_>, chain: &[usize], handle: &Handle, keep: bool) -> Pose {
     let shaped = rig::shaped(body);
     let mut out = pose.clone();
     let Some(&most) = chain.iter().max() else {
@@ -315,7 +316,8 @@ fn toward(anchor: [f32; 3], at: [f32; 3], length: f32) -> [f32; 3] {
 /// where that end was in `before`, and turned as it was: what keeps a
 /// pinned end in place while the rest of the figure is posed.
 #[must_use]
-pub fn held(pose: &Pose, before: &Pose, body: &Body, pins: &[usize], keep: bool) -> Pose {
+#[allow(dead_code)]
+pub fn held(pose: &Pose, before: &Pose, body: &Body<'_>, pins: &[usize], keep: bool) -> Pose {
     if pins.is_empty() {
         return pose.clone();
     }
@@ -336,7 +338,7 @@ pub fn held(pose: &Pose, before: &Pose, body: &Body, pins: &[usize], keep: bool)
 #[must_use]
 pub fn moved(
     pose: &Pose,
-    body: &Body,
+    body: &Body<'_>,
     shift: [f32; 3],
     pins: &[usize],
     keep: bool,
@@ -362,7 +364,7 @@ pub fn moved(
 #[must_use]
 pub fn rolled(
     pose: &Pose,
-    body: &Body,
+    body: &Body<'_>,
     joint: usize,
     axis: [f32; 3],
     by: f32,

@@ -7,7 +7,7 @@ use super::*;
 /// layer has after it (a new one when its type changes).
 pub(super) fn convert_edit(
     arena: &Document,
-    picture: EntityId,
+    _picture: EntityId,
     layer: EntityId,
     convert: &ConvertDialog,
 ) -> Result<(Edit, EntityId), String> {
@@ -209,7 +209,7 @@ impl SuePaint {
         if !same {
             return;
         }
-        if let Some(picture) = self.picture() {
+        if let Some(_picture) = self.picture() {
             match doc::resize_canvas(cx.world.current(), canvas.size, canvas.shift()) {
                 Ok(edit) => {
                     Self::apply(cx, edit);
@@ -228,7 +228,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         resolution: &ResolutionDialog,
     ) {
-        if let Some(picture) = self.picture() {
+        if let Some(_picture) = self.picture() {
             match doc::resample(cx.world.current(), resolution.size, resolution.dpi) {
                 Ok(edit) => {
                     Self::apply(cx, edit);

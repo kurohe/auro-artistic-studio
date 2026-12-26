@@ -85,7 +85,7 @@ fn grayscale(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         .unwrap_or_default();
     let others: Vec<doc::LayerInfo> = paint
         .picture()
-        .map(|picture| doc::layers(arena))
+        .map(|_picture| doc::layers(arena))
         .unwrap_or_default()
         .into_iter()
         .filter(|info| {

@@ -1,7 +1,6 @@
 //! The Pictor and the Eraser on the canvas: their strokes go to
 //! `sue-draw` (`canvas/draw.rs`).
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_wm::AppletContext;
 
 use super::Press;

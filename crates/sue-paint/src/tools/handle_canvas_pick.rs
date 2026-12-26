@@ -2,7 +2,7 @@
 //! figure's body part, and the current layer's pixels placed on the
 //! picture for the fills that look at it.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use egui::{Pos2, Rect};
 use sue_core::EntityId;
 use sue_wm::AppletContext;
@@ -46,7 +46,7 @@ impl SuePaint {
         area: [[i64; 2]; 2],
         exclude: Exclude,
     ) -> Vec<EntityId> {
-        let Some(doc) = self.docs.get(self.active) else {
+        let Some(_doc) = self.docs.get(self.active) else {
             return Vec::new();
         };
         let (left, right) = (area[0][0].min(area[1][0]), area[0][0].max(area[1][0]));

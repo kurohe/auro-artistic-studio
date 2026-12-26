@@ -704,7 +704,7 @@ pub trait SueApplet: Send {
     }
 
     /// How this applet makes a small picture of one of its files for the
-    /// Hub's cards when the file holds none of its own (a `.sue` file's
+    /// Hub's cards when the file holds none of its own (a `.auro` file's
     /// `THMB` part is read without asking). The [`Thumbnailer`] runs in
     /// the background, so the Hub never waits for it. `None`: the Hub
     /// draws only the pictures Sue reads by itself.

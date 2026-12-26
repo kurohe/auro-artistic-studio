@@ -68,7 +68,6 @@ mod track_open_documents;
 use track_open_documents::has_extension;
 pub(crate) use track_open_documents::opens;
 pub use track_open_documents::last_stroke;
-pub(crate) use track_open_documents::saw_view;
 pub use track_open_documents::last_view;
 pub use track_open_documents::probe_canvas;
 pub use track_open_documents::canvas_probed;
@@ -373,20 +372,26 @@ pub struct SuePaint {
     /// How Export Webtoon cuts and scales the picture.
     pub(crate) webtoon: (u32, u32),
     /// The timeline drives what shows (Enable Timeline).
+    #[allow(dead_code)]
     pub(crate) timeline_on: bool,
     /// The timeline's sound mixed, and what it was mixed from.
+    #[allow(dead_code)]
     pub(crate) audio_mix: Option<(u64, sue_core::Shared<sue_core::PCMFloat1D>)>,
     /// The lap of playback the sound was started for (`None` while
     /// stopped).
+    #[allow(dead_code)]
     pub(crate) audio_lap: Option<i64>,
     /// An audio clip being dragged in the timeline: its track, where the
     /// drag began (frame) and the clip's start then.
+    #[allow(dead_code)]
     pub(crate) audio_drag: Option<(usize, i64, i64)>,
     /// One camera value being set in Tool Property and not keyed yet:
     /// its folder, the frame, the value's channel and what it is set to.
+    #[allow(dead_code)]
     pub(crate) camera_value: Option<(EntityId, u32, &'static str, f64)>,
     /// Edit Layers with Active Keyframes: a layer whose keyframes are on
     /// takes strokes, drawn where they show.
+    #[allow(dead_code)]
     pub(crate) edit_keyed: bool,
     /// The Material palette: the kind it shows (0 all, then by the kinds
     /// registered) and the material picked, by name.
@@ -422,38 +427,48 @@ pub struct SuePaint {
     /// The keys held this frame (Shift frees a transform's aspect).
     pub(crate) modifiers: egui::Modifiers,
     /// Onion skin shows the cels around the current frame.
+    #[allow(dead_code)]
     pub(crate) onion: bool,
     /// The light table shows (Enable Light Table).
+    #[allow(dead_code)]
     pub(crate) light_table: bool,
     /// How much the light table's layers show, 0 to 1.
+    #[allow(dead_code)]
     pub(crate) light_opacity: f32,
     /// The light table's layers show in one color (Color mode).
+    #[allow(dead_code)]
     pub(crate) light_color: bool,
     /// The cel's own light table shows (Show cel-specific light table).
+    #[allow(dead_code)]
     pub(crate) light_cel: bool,
     /// The general light table shows on every cel (Show general light
     /// table).
     pub(crate) light_general: bool,
     /// How much the general light table's layers show, 0 to 1.
+    #[allow(dead_code)]
     pub(crate) general_opacity: f32,
     /// The opacity slider sets the general light table's (Switch opacity
     /// target); else the cel's.
+    #[allow(dead_code)]
     pub(crate) opacity_general: bool,
     /// Dragging on the canvas moves the light table's layers (Light table
     /// tool).
     pub(crate) light_tool: bool,
     /// The one color the light table's layers show in while Color mode is
     /// on (Change layer color).
+    #[allow(dead_code)]
     pub(crate) light_tint: [u8; 3],
     /// Copy stamp: where Alt and click set it to copy from, and how far
     /// from the brush that is once a stroke starts (picture pixels).
     pub(crate) stamp: Option<([f32; 2], Option<[f32; 2]>)>,
     /// The cel kept as the one being drawn whatever the frame (Lock
     /// current animation cel as editing target).
+    #[allow(dead_code)]
     pub(crate) cel_lock: Option<sue_core::EntityId>,
     /// The layer being dragged in the Layer palette.
     pub(crate) layer_drag: Option<EntityId>,
     /// Playback starts over at the end.
+    #[allow(dead_code)]
     pub(crate) looping: bool,
     /// How hard the window's touch presses (its force, through the pen
     /// pressure curve) while it is down: a stroke drawn from the
@@ -561,6 +576,7 @@ pub struct SuePaint {
     pub(crate) exports: exports::Exports,
     /// Show Edited Cel Only: the cel being drawn shows in its animation
     /// folder in place of the one the frame shows.
+    #[allow(dead_code)]
     pub(crate) edited_cel_only: bool,
     /// The sub tools saved as defaults, the brush shapes registered and
     /// the brush tip picker (`brush_rows`).

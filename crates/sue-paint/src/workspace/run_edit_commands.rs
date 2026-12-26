@@ -6,7 +6,7 @@
 //! alignments, the two kinds of transform) share a function and tell
 //! themselves apart by their name.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use sue_core::{Document, Value};
 use sue_model::picture::{self, LayerKind};
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
@@ -355,7 +355,7 @@ fn canvas_height(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) 
 }
 
 fn crop(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let (Some(picture), Some(bounds)) = (
+    let (Some(_picture), Some(bounds)) = (
         paint.picture(),
         paint
             .doc()

@@ -74,7 +74,7 @@ pub struct Clip {
     pub psd: Psd,
     /// Pixels per inch.
     pub dpi: f64,
-    /// The `.sue` bytes of the picture, in files Sue wrote.
+    /// The `.auro` bytes of the picture, in files Sue wrote.
     pub sue: Option<Vec<u8>>,
 }
 

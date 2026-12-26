@@ -95,7 +95,7 @@ impl Shell {
             (
                 entry(&tr!("open-project"), String::new()),
                 request(ShellRequest::PickFile(
-                    FilePick::open(None, "open", &tr!("open-project")).extensions(&["sue"]),
+                    FilePick::open(None, "open", &tr!("open-project")).extensions(&["auro"]),
                 )),
             ),
             (

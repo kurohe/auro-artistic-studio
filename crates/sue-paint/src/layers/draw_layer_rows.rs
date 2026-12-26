@@ -1,6 +1,5 @@
 //! The rows of the layer palette.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 impl SuePaint {

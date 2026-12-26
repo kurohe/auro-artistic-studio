@@ -70,7 +70,7 @@ impl SuePaint {
     /// layer leaves its folder past the folder's top or bottom and joins a
     /// folder it moves into. Returns `false` when a plain move does.
     pub(crate) fn move_in_folders(&mut self, cx: &mut AppletContext<'_>, up: bool) -> bool {
-        let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
+        let (Some(_picture), Some(layer)) = (self.picture(), self.layer()) else {
             return false;
         };
         let arena = cx.world.current();
@@ -167,7 +167,7 @@ impl SuePaint {
     }
 
     pub(crate) fn move_layer_to(&mut self, cx: &mut AppletContext<'_>, index: usize) {
-        let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
+        let (Some(_picture), Some(layer)) = (self.picture(), self.layer()) else {
             return;
         };
         if let Some(relate) = doc::reorder(cx.world.current(), layer, index) {
@@ -196,7 +196,7 @@ impl SuePaint {
 
     /// The current layer and the layers picked with it, bottom first.
     pub(crate) fn picked_layers(&self, arena: &sue_core::Document) -> Vec<EntityId> {
-        let (Some(picture), Some(doc)) = (self.picture(), self.doc()) else {
+        let (Some(_picture), Some(doc)) = (self.picture(), self.doc()) else {
             return Vec::new();
         };
         doc::layers(arena)

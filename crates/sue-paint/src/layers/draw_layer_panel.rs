@@ -564,7 +564,7 @@ impl SuePaint {
         ];
         let (body, tab) = self.torn_header(ui, rect, &tabs, self.layer_tab, theme);
         self.layer_tab = tab;
-        let Some(picture_id) = self.picture() else {
+        let Some(_picture_id) = self.picture() else {
             ui.painter().text(
                 body.center(),
                 Align2::CENTER_CENTER,
@@ -659,7 +659,7 @@ impl SuePaint {
         if !self.layer_palette.ruler_menu {
             return;
         }
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let mut open = true;

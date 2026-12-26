@@ -1,4 +1,4 @@
-//! # sue-io: the codecs behind `.suepaint` work
+//! # sue-io: the codecs behind `.auropaint` work
 //!
 //! [`sniff_stream`] tells formats apart by content. PNG and JPEG decode with
 //! `zune`, JPEG XL through [`JxlPipeline`], other pictures through the `image`

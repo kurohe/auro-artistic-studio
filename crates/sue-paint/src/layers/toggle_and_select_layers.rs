@@ -1,6 +1,5 @@
 //! Commands that toggle, select and group layers.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 /// Set as Mask Layer: the current layer's pixels mask the layers below
@@ -59,7 +58,7 @@ pub(super) fn properties(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Cal
 /// Clip Studio Paint's Select all layers: every layer picked with the
 /// current one (for merging or correcting them all); or none.
 pub(super) fn pick_layers(paint: &mut SuePaint, cx: &mut AppletContext<'_>, all: bool) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let current = paint.layer();
@@ -89,7 +88,7 @@ pub(super) fn select_none(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
 /// The layer above (or below) the current one becomes current; with no
 /// current layer, the top one.
 pub(super) fn select_next(paint: &mut SuePaint, cx: &mut AppletContext<'_>, above: bool) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let stack = doc::layers(cx.world.current());
@@ -132,7 +131,7 @@ pub(super) fn folder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, insert: b
 pub(super) fn folder_insert(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let picked = paint.picked_layers(cx.world.current());
     if picked.len() > 1
-        && let Some(picture) = paint.picture()
+        && let Some(_picture) = paint.picture()
         && let Some((edit, folder)) = doc::folder_insert(cx.world.current(), &picked)
     {
         apply_and_pick(paint, cx, edit, folder);
@@ -149,7 +148,7 @@ pub(super) fn new_folder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 }
 
 pub(super) fn reorder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, order: Order) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let stack = doc::layers(cx.world.current());
@@ -192,7 +191,7 @@ pub(super) fn order_back(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 }
 
 pub(super) fn merge_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) {
+    if let (Some(_picture), Some(layer)) = (paint.picture(), paint.layer()) {
         match doc::merge_down(cx.world.current(), layer) {
             Ok((edit, into)) => apply_and_pick(paint, cx, edit, into),
             Err(error) => cx.fail(error),
@@ -203,7 +202,7 @@ pub(super) fn merge_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 /// Ungroup Layer Folder: its layers go where it was; then it goes, and
 /// an animation folder's track with it.
 pub(super) fn ungroup(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let (Some(picture), Some(folder)) = (paint.picture(), paint.layer()) else {
+    let (Some(_picture), Some(folder)) = (paint.picture(), paint.layer()) else {
         return;
     };
     let arena = cx.world.current();
@@ -231,7 +230,7 @@ pub(super) fn ungroup(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<
 /// Deletes the raster layers that are empty, or (`hidden`) the hidden
 /// ones; one layer always stays.
 pub(super) fn delete_some(paint: &mut SuePaint, cx: &mut AppletContext<'_>, hidden: bool) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let arena = cx.world.current();
@@ -284,7 +283,7 @@ pub(super) fn delete_hidden(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _:
 }
 
 pub(super) fn hide_drafts(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let mut edit = doc::Edit::new(tr!("hide-all-visible-draft-layers"));
@@ -311,7 +310,7 @@ pub(super) fn rename(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'
 /// Merge Visible Layers: the visible layers become one, the hidden ones
 /// stay.
 pub(super) fn merge_visible_here(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let arena = cx.world.current();
@@ -330,7 +329,7 @@ pub(super) fn merge_visible_here(paint: &mut SuePaint, cx: &mut AppletContext<'_
 }
 
 pub(super) fn transfer_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) {
+    if let (Some(_picture), Some(layer)) = (paint.picture(), paint.layer()) {
         match doc::transfer_down(cx.world.current(), layer) {
             Ok((edit, _)) => {
                 SuePaint::apply(cx, edit);
@@ -343,7 +342,7 @@ pub(super) fn transfer_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _:
 /// The visible layers merged onto a new layer, or (`flatten`) every
 /// layer merged into one.
 pub(super) fn merge_all(paint: &mut SuePaint, cx: &mut AppletContext<'_>, flatten: bool) {
-    if let Some(picture) = paint.picture() {
+    if let Some(_picture) = paint.picture() {
         match doc::merge_visible(cx.world.current(), flatten) {
             Ok((edit, id)) => apply_and_pick(paint, cx, edit, id),
             Err(error) => cx.fail(error),

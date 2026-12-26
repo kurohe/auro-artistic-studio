@@ -278,7 +278,7 @@ impl SuePaint {
     /// on (locked, hidden, vector, text) is left as it is.
     pub(super) fn transform_targets(&self, cx: &AppletContext<'_>) -> Result<Vec<doc::LayerInfo>, String> {
         let arena = cx.world.current();
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return Err(tr!("pick-layer-draw-first"));
         };
         let current = self.layer_info(arena).ok_or(tr!("pick-layer-draw-first"))?;

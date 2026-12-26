@@ -1,6 +1,6 @@
 //! The binary codec every backbone encoding uses: little-endian fixed-width
 //! numbers, LEB128 variable-length integers, length-prefixed strings and
-//! byte runs. It has no dependencies, so the `.sue` format never depends on
+//! byte runs. It has no dependencies, so the `.auro` format never depends on
 //! a third-party serializer's stability.
 
 use std::fmt;

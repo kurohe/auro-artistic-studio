@@ -99,7 +99,7 @@ fn from_selection_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> Ite
 /// holds).
 fn merge_down_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     let arena = facts.document;
-    let picture = paint.picture().unwrap_or_default();
+    let _picture = paint.picture().unwrap_or_default();
     let below_raster = paint.layer_info(arena).is_some_and(|info| {
         if info.kind == LayerKind::Paper {
             return false;
@@ -192,12 +192,12 @@ fn delete_ruler_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemS
     when(
         paint
             .doc()
-            .is_some_and(|doc| !crate::rulers::Rulers::of(facts.document).is_empty()),
+            .is_some_and(|_doc| !crate::rulers::Rulers::of(facts.document).is_empty()),
     )
 }
 
 fn link_ruler_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    paint.doc().map_or(ItemState::off(), |doc| {
+    paint.doc().map_or(ItemState::off(), |_doc| {
         flag(crate::rulers::layer_linked(facts.document))
     })
 }
@@ -208,7 +208,7 @@ fn link_ruler_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemSta
 /// (the current layer when they belong to none), or no longer do. One
 /// undo step.
 fn link_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let on = !crate::rulers::layer_linked(cx.world.current());
@@ -291,7 +291,7 @@ fn new_balloon(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// A correction layer of `filter` over the current layer, then its
 /// settings (Reverse Gradient has none).
 fn correction(paint: &mut SuePaint, cx: &mut AppletContext<'_>, filter: Filter) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let text = filter.to_text().unwrap_or_default();
@@ -416,7 +416,7 @@ fn delete_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// A new raster layer over the current one: empty, or filled with the
 /// drawing color.
 fn new_raster(paint: &mut SuePaint, cx: &mut AppletContext<'_>, filled: bool) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     let arena = cx.world.current();
@@ -449,14 +449,14 @@ fn new_vector(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 }
 
 fn new_paper(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(picture) = paint.picture() {
+    if let Some(_picture) = paint.picture() {
         let (spawn, _) = doc::add_paper(sue_core::Color::srgb8(255, 255, 255));
         SuePaint::apply(cx, spawn);
     }
 }
 
 fn duplicate(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) else {
+    let (Some(_picture), Some(layer)) = (paint.picture(), paint.layer()) else {
         return;
     };
     // Every picked layer is copied, as one step; the copies are picked.
@@ -500,7 +500,7 @@ fn comps(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
 
 
 fn rasterize(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) else {
+    let (Some(_picture), Some(layer)) = (paint.picture(), paint.layer()) else {
         return;
     };
     // A File Object layer keeps the file's pixels as they are and is a

@@ -16,8 +16,8 @@ fn temp(tag: &str) -> PathBuf {
 fn files_come_back_newest_first_and_survive_a_restart() {
     let root = temp("recent");
     let picture = root.join("cat.png");
-    let story = root.join("story.sue");
-    let album = root.join("Album.sue");
+    let story = root.join("story.auro");
+    let album = root.join("Album.auro");
     for file in [&picture, &story, &album] {
         sue_platform::fs::write(file, b"x").unwrap();
     }
@@ -57,7 +57,7 @@ fn files_come_back_newest_first_and_survive_a_restart() {
 #[test]
 fn kept_work_shows_in_other_runs_until_saved_or_discarded() {
     let root = temp("autosave");
-    let project = root.join("story.sue");
+    let project = root.join("story.auro");
     let writer = AppletId::new("sue-writer").unwrap();
     let mut first = WorkList::open(root.join("work"));
     first
@@ -109,7 +109,7 @@ fn kept_work_shows_in_other_runs_until_saved_or_discarded() {
 #[test]
 fn a_list_without_a_folder_writes_nothing() {
     let mut list = WorkList::default();
-    list.remember(Path::new("/nowhere/a.sue"), true, None, 5)
+    list.remember(Path::new("/nowhere/a.auro"), true, None, 5)
         .unwrap();
     list.keep(b"x", None, "", None, 5).unwrap();
     assert_eq!(list.recent().count(), 1);

@@ -11,7 +11,7 @@
 //! the confirmation is taken back and drawing goes on. The selection layer
 //! is never listed in the Layer palette.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use egui::{Align2, Id, Rect, Ui, Vec2};
 use sue_core::{EntityId, NodeId, RasterTile2D};
 use sue_wm::ui::{Elevation, Layer, Radius, Space};
@@ -90,7 +90,7 @@ impl SuePaint {
     pub(crate) fn begin_selection(&mut self, cx: &mut AppletContext<'_>) {
         self.toolbox.pick(Tool::Pictor);
         let selected = self.picked_layers(cx.world.current());
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let (spawn, layer) = match crate::doc::add_raster_layer(cx.world.current(), self.layer(), tr!("selection-layer-name"), None) {

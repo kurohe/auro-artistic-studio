@@ -1,6 +1,5 @@
 //! Row menus, dragging, deleting and thumbnails.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 impl SuePaint {
@@ -139,7 +138,7 @@ impl SuePaint {
                 doc.picked.push(before);
             }
         }
-        if let Some((track, frame)) = events.cel {
+        if let Some((track, _frame)) = events.cel {
             if let Some(doc) = self.doc_mut() {
                 doc.track = track;
             }
@@ -286,7 +285,7 @@ impl SuePaint {
         {
             let recorded = cx.history.len();
             let unkeyed = self.unkeyed_cels(cx.world.current());
-            let from = self.picture().and_then(|picture| {
+            let from = self.picture().and_then(|_picture| {
                 doc::layers(cx.world.current())
                     .iter()
                     .position(|info| info.id == dragged)

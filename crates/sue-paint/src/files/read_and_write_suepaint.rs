@@ -1,4 +1,4 @@
-//! The `.suepaint` file: a Sue Paint document and its layer tree.
+//! The `.auropaint` file: a Sue Paint document and its layer tree.
 
 use sue_core::codec::{CodecError, Reader, Writer};
 use sue_core::{
@@ -6,7 +6,7 @@ use sue_core::{
 };
 
 /// The file extension of a Sue Paint document.
-pub const EXTENSION: &str = "suepaint";
+pub const EXTENSION: &str = "auropaint";
 
 const MAGIC: &[u8] = b"SUEPAINT";
 /// Version 2 added what selection layers keep.
@@ -21,7 +21,7 @@ const TEXT: u8 = 2;
 const FOLDER: u8 = 3;
 const PAPER: u8 = 4;
 
-/// The bytes of `document` as a `.suepaint` file.
+/// The bytes of `document` as a `.auropaint` file.
 #[must_use]
 pub fn write(document: &Document) -> Vec<u8> {
     let mut out = Writer::new();
@@ -32,18 +32,18 @@ pub fn write(document: &Document) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// The document in a `.suepaint` file.
+/// The document in a `.auropaint` file.
 ///
 /// # Errors
-/// If the bytes are not a `.suepaint` file of this version, or are damaged.
+/// If the bytes are not a `.auropaint` file of this version, or are damaged.
 pub fn read(bytes: &[u8]) -> Result<Document, CodecError> {
     let mut input = Reader::new(bytes);
     if input.raw(MAGIC.len())? != MAGIC {
-        return Err(input.error("not a .suepaint file"));
+        return Err(input.error("not a .auropaint file"));
     }
     let version = input.u32()?;
     if !(1..=VERSION).contains(&version) {
-        return Err(input.error("unknown .suepaint version"));
+        return Err(input.error("unknown .auropaint version"));
     }
     let properties = Properties::decode(&mut input)?;
     let layers = read_layers(&mut input, version, 0)?;

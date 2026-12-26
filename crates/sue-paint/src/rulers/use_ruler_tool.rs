@@ -77,7 +77,7 @@ impl SuePaint {
                 points: vec![[p.x, p.y]],
             });
         } else {
-            let picture = doc.picture;
+            let _picture = doc.picture;
             let rulers = crate::rulers::Rulers::of(cx.world.current());
             let reach = 9.0 / doc.view.zoom.max(0.01);
             let hit = doc
@@ -117,7 +117,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
     ) {
         use crate::rulers::{self, Rulers};
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let (dx, dy) = (to.x - from.x, to.y - from.y);
@@ -224,7 +224,7 @@ impl SuePaint {
         let p = doc.view.to_picture(viewport, size, pos);
         // Within 12 screen pixels of another vanishing point, one snaps onto it.
         let snap = 12.0 / doc.view.zoom.max(0.01);
-        let picture = doc.picture;
+        let _picture = doc.picture;
         let key = handle.key();
         let base = crate::rulers::Rulers::from_key_text(key, before.as_deref())
             .shifted(crate::rulers::link_shift(cx.world.current()));

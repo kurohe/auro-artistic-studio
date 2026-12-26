@@ -423,7 +423,7 @@ impl SuePaint {
     /// The topmost layer of class `class` in the current picture: the
     /// current layer if it is one.
     fn layer_of_class(&self, arena: &sue_core::Document, class: &str) -> Option<EntityId> {
-        let picture = self.picture()?;
+        let _picture = self.picture()?;
         let is = |id: EntityId| {
             arena
                 .find_layer(id)
@@ -543,7 +543,7 @@ impl SuePaint {
         let mut edit = Edit::new(label);
         // A frame folder's mask shows its panels as they are now.
         if key == manga::PANELS
-            && let Some(picture) = self.picture()
+            && let Some(_picture) = self.picture()
             && let Some(mask) = Some(())
                 .and_then(|()| doc::folder_of(cx.world.current(), layer))
                 .filter(|folder| is_frame_folder(cx.world.current(), *folder))

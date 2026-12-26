@@ -58,6 +58,7 @@ pub fn last_stroke() -> Option<StrokeSeen> {
 }
 
 /// Notes `seen` as what the canvas shows of an animation now.
+#[allow(dead_code)]
 pub(crate) fn saw_view(seen: ViewSeen) {
     LAST_VIEW.with(|last| *last.borrow_mut() = Some(seen));
 }
@@ -151,7 +152,7 @@ impl SuePaint {
 
     /// The current layer's panel facts.
     pub(crate) fn layer_info(&self, arena: &Document) -> Option<doc::LayerInfo> {
-        let (picture, layer) = (self.picture()?, self.layer()?);
+        let (_picture, layer) = (self.picture()?, self.layer()?);
         doc::layers(arena)
             .into_iter()
             .find(|info| info.id == layer)

@@ -1,7 +1,7 @@
 //! What is drawn over the picture: selections, shape previews, the
 //! brush outline, grids and rulers.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use std::hash::{Hash, Hasher};
 
 use super::draw::{dotted_line, vector_line};
@@ -17,6 +17,7 @@ use crate::tools::Tool;
 
 /// How much of the output frame the title-safe area takes, per side (as
 /// New's preview shows it).
+#[allow(dead_code)]
 const TITLE_SAFE: f32 = 0.8;
 
 impl SuePaint {

@@ -13,7 +13,7 @@ impl SuePaint {
         path: crate::rulers::Path,
         label: &str,
     ) {
-        let Some(picture) = self.picture() else {
+        let Some(_picture) = self.picture() else {
             return;
         };
         let mut rulers = crate::rulers::Rulers::of(cx.world.current());

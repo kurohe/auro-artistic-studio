@@ -7,7 +7,7 @@
 //! click can put them back), and Edit timeline steps through the frames
 //! by a click or a drag, as their Tool Property says.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use egui::{Modifiers, Pos2};
 use sue_core::EntityId;
 use sue_wm::AppletContext;
@@ -15,7 +15,7 @@ use sue_wm::AppletContext;
 use super::Press;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{
-    OPERATION_EDIT_TIMELINE, OPERATION_LIGHT_TABLE, PICKS_CAMERA, PICKS_COMIC, PICKS_RASTER,
+    OPERATION_EDIT_TIMELINE, OPERATION_LIGHT_TABLE, PICKS_COMIC, PICKS_RASTER,
     SubTool, Tool,
 };
 
@@ -25,6 +25,7 @@ const CLICK: f32 = 4.0;
 
 /// Edit timeline's click: 0 steps to the next frame, 1 back (its Tool
 /// Property).
+#[allow(dead_code)]
 pub(crate) const TIMELINE_BACK: u8 = 1;
 
 /// The Light table sub tool's drag: 0 moves the light table's layers, 1
@@ -40,12 +41,12 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
     ) {
         let Press {
-            pos, p, modifiers, ..
+            pos: _, p, modifiers, ..
         } = *press;
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        let (zoom, frame) = (doc.view.zoom, doc.frame);
+        let (zoom, _frame) = (doc.view.zoom, doc.frame);
         match sub.mode {
             1 => {
                 self.gesture = Some(Gesture::Shape {

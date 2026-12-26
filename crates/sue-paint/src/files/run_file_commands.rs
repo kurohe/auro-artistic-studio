@@ -250,7 +250,7 @@ fn export_vectors(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>)
 
 /// Clip Studio Paint's Export layer comp: each comp a picture.
 fn export_layer_comps(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
+    let Some(_picture) = paint.picture() else {
         return;
     };
     if crate::comps::read(cx.world.current()).is_empty() {

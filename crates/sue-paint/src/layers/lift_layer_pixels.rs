@@ -6,6 +6,7 @@ use sue_core::{Document, EntityId, RasterTile2D};
 use crate::doc;
 
 /// A copy of `layer`'s pixels, taken before a drag changes them.
+#[allow(dead_code)]
 pub(crate) fn lift(arena: &Document, layer: EntityId) -> Option<Vec<u8>> {
     doc::raster(arena, layer)
         .and_then(|raster| raster.bytes())

@@ -4,7 +4,7 @@
 //! launcher under the current layer's drawing while the Operation tool is
 //! out. View turns each of them on and off.
 
-use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use crate::find_layers::FindLayer as _;
 use egui::{Id, Pos2, Rect, Ui, Vec2, pos2, vec2};
 use sue_wm::icons::Icon;
 use sue_wm::ui::{Density, Elevation, Radius, Space, Tip};
@@ -71,6 +71,7 @@ fn palette_marks() -> Id {
 /// Notes a mark a palette drew at `at` this frame that a drag can take (a
 /// keyframe on the Timeline), by its id (`mark.<what>`), for
 /// [`shown_buttons`].
+#[allow(dead_code)]
 pub(crate) fn note_palette_mark(ctx: &egui::Context, id: &str, at: Pos2) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|data| {

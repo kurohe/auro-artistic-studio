@@ -63,7 +63,7 @@ fn civil_date(days: u64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
-/// A file name as people read it: `story.sue` gives `story`.
+/// A file name as people read it: `story.auro` gives `story`.
 fn title_of(path: &Path) -> String {
     path.file_stem().or_else(|| path.file_name()).map_or_else(
         || path.display().to_string(),
@@ -91,12 +91,12 @@ impl RecentFile {
         self.opened.max(self.saved)
     }
 
-    /// `true` for a Sue project (`.sue`).
+    /// `true` for a Sue project (`.auro`).
     #[must_use]
     pub fn is_project(&self) -> bool {
         self.path
             .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("sue"))
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("auro"))
     }
 
     /// Its name without the extension, e.g. `story`.
@@ -476,7 +476,7 @@ impl WorkList {
                 let Some(id) = note.file_stem().and_then(|stem| stem.to_str()) else {
                     continue;
                 };
-                let file = note.with_extension("sue");
+                let file = note.with_extension("auro");
                 if !sue_platform::fs::is_file(&file) {
                     continue;
                 }
@@ -656,7 +656,7 @@ impl WorkList {
         self.revision += 1;
     }
 
-    /// Keeps `bytes` (a `.sue` project) as this run's work, with what it
+    /// Keeps `bytes` (a `.auro` project) as this run's work, with what it
     /// holds; `project` is the file it belongs to, if saved somewhere.
     ///
     /// # Errors
@@ -702,7 +702,7 @@ impl WorkList {
         let id = self.own_id(now);
         let dir = self.autosave_dir()?;
         Some(Autosave {
-            file: dir.join(format!("{id}.sue")),
+            file: dir.join(format!("{id}.auro")),
             id,
             project: project.map(Path::to_path_buf),
             at: now,
