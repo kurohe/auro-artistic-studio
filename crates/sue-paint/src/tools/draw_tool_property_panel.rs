@@ -9,8 +9,6 @@
 
 #[path = "../filters/edit_effect_tool_properties.rs"]
 mod effect;
-#[path = "../three_d/edit_figure3d_tool_properties.rs"]
-mod figure3d;
 #[path = "edit_fill_tool_properties.rs"]
 mod fill;
 #[path = "edit_operation_tool_properties.rs"]
@@ -25,8 +23,6 @@ pub(super) mod size_opacity;
 mod ruler;
 #[path = "../text/edit_text_tool_properties.rs"]
 mod text;
-#[path = "../three_d/edit_three_tool_properties.rs"]
-mod three;
 #[path = "../transform/edit_transform_tool_properties.rs"]
 mod transform;
 
@@ -487,6 +483,7 @@ impl<'h> Rows<'h> {
 
     /// A check box row that is grayed out unless `on` (and the sub tool's
     /// settings may be changed). Returns `true` when it flipped.
+    #[expect(clippy::too_many_arguments, reason = "a check row and whether it is on")]
     pub(crate) fn check_when(
         &mut self,
         ui: &mut Ui,
@@ -775,36 +772,19 @@ impl SuePaint {
         command
     }
 
-    /// The gradient layer Tool Property edits instead of the sub tool:
-    /// the current layer, when it is one and the Gradient tool (but for
-    /// Contour line fill) or the Object tool is on.
-
     /// The settings of the current sub tool, and a command they ask for:
     /// Tool Property's body.
     pub(super) fn tool_properties(
         &mut self,
         ui: &mut Ui,
         tool: Tool,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         theme: &Theme,
     ) -> Option<&'static str> {
         // A transform open: its settings, whatever the tool (not Move
         // layer's drag of selected pixels, which lifts them the same way).
         if self.transforming() {
             self.transform_properties(ui, theme);
-            return None;
-        }
-        if tool == Tool::Operation
-            && let Some(folder) = self.camera_folder(arena)
-        {
-            return self.camera_properties(ui, folder, arena, theme);
-        }
-        if tool == Tool::Operation
-            && let Some(layer) = self
-                .layer()
-                .filter(|layer| crate::three::is_3d(arena, *layer))
-        {
-            self.view3d_properties(ui, layer, arena, theme);
             return None;
         }
         if tool == Tool::Operation

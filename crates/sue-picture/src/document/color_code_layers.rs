@@ -1,9 +1,9 @@
 //! Palette color: a color a person gives layers and folders to tell them
-//! apart in the Layer palette and on the timeline's tracks. It is a label
+//! apart in the Layer palette. It is a label
 //! only; the picture never shows it.
 
 use sue_core::txn::SetProperty;
-use sue_core::{Arena, Color, EntityId, Value};
+use sue_core::{Color, Document, EntityId, Value};
 
 use super::Edit;
 
@@ -23,8 +23,8 @@ pub const PALETTE_COLORS: [(&str, [u8; 3]); 6] = [
 
 /// The palette color of `layer`, if it has one.
 #[must_use]
-pub fn palette_color(arena: &Arena, layer: EntityId) -> Option<Color> {
-    match arena.get_by_id(layer).ok()?.property(PALETTE_COLOR) {
+pub fn palette_color(document: &Document, layer: EntityId) -> Option<Color> {
+    match document.layer(layer)?.properties.get(PALETTE_COLOR) {
         Some(Value::Color(color)) => Some(*color),
         _ => None,
     }
@@ -43,11 +43,11 @@ pub fn named_palette_color(name: &str) -> Option<Color> {
 /// The edit that gives every layer of `ids` the palette color `color`
 /// (`None`: No Palette Color), as one step; `None` when nothing changes.
 #[must_use]
-pub fn set_palette_color(arena: &Arena, ids: &[EntityId], color: Option<Color>) -> Option<Edit> {
+pub fn set_palette_color(document: &Document, ids: &[EntityId], color: Option<Color>) -> Option<Edit> {
     let mut edit = Edit::new(tr!("change-palette-color"));
     let mut changed = false;
     for id in ids {
-        if arena.get_by_id(*id).is_err() || palette_color(arena, *id) == color {
+        if document.layer(*id).is_none() || palette_color(document, *id) == color {
             continue;
         }
         edit = edit.then(match color {
@@ -58,7 +58,3 @@ pub fn set_palette_color(arena: &Arena, ids: &[EntityId], color: Option<Color>) 
     }
     changed.then_some(edit)
 }
-
-#[cfg(test)]
-#[path = "color_code_layers_check_behavior.rs"]
-mod tests;

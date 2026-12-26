@@ -197,7 +197,7 @@ fn compare_pictures(
     let width = size_before[0].max(1);
     let mut pixels = 0_u64;
     let mut bounds = [u32::MAX, u32::MAX, 0, 0];
-    for (index, (p, q)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
+    for (index, (p, q)) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).enumerate() {
         if p != q {
             pixels += 1;
             let x = index as u32 % width;
@@ -224,12 +224,6 @@ fn compare_pictures(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_io::encode_png_rgba;
-
-    fn write(dir: &Path, name: &str, width: u32, height: u32, pixels: &[u8]) {
-        let png = encode_png_rgba(width, height, pixels).unwrap();
-        std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
-    }
 
     #[test]
     fn patterns_name_a_scene_or_the_start_of_several() {

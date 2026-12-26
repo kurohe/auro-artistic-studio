@@ -7,6 +7,7 @@
 //! click can put them back), and Edit timeline steps through the frames
 //! by a click or a drag, as their Tool Property says.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Modifiers, Pos2};
 use sue_core::EntityId;
 use sue_wm::AppletContext;
@@ -14,8 +15,8 @@ use sue_wm::AppletContext;
 use super::Press;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{
-    OPERATION_EDIT_TIMELINE, OPERATION_LIGHT_TABLE, PICKS_3D, PICKS_CAMERA, PICKS_COMIC,
-    PICKS_RASTER, SubTool, Tool,
+    OPERATION_EDIT_TIMELINE, OPERATION_LIGHT_TABLE, PICKS_CAMERA, PICKS_COMIC, PICKS_RASTER,
+    SubTool, Tool,
 };
 
 /// How far a Select layer drag may wander, in screen points, and still be
@@ -65,17 +66,7 @@ impl SuePaint {
                 }
             }
             OPERATION_EDIT_TIMELINE => {
-                if self.timeline_here(&cx.world.arena).is_none() {
-                    cx.notify(tr!("edit-timeline-needs-a-timeline"));
-                    return;
-                }
-                self.gesture = Some(Gesture::Scrub {
-                    tool: Tool::Operation,
-                    sub: Box::new(sub.clone()),
-                    start: pos,
-                    base: frame as f32,
-                    moved: false,
-                });
+                cx.notify(tr!("edit-timeline-needs-a-timeline"));
             }
             _ => self.object_press(press, sub, zoom, cx),
         }
@@ -92,31 +83,14 @@ impl SuePaint {
     ) {
         let Press { p, modifiers, .. } = *press;
         let picks = |bit: u8| sub.objects & bit != 0;
-        if picks(PICKS_COMIC) && self.on_comic_layer(&cx.world.arena) {
+        if picks(PICKS_COMIC) && self.on_comic_layer(cx.world.current()) {
             // Frame borders and effect lines: their panels, corners and
             // ends move.
             let reach = 10.0 / zoom.max(0.01);
-            self.gesture = self.comic_object_at(p, reach, modifiers.shift, &cx.world.arena);
+            self.gesture = self.comic_object_at(p, reach, modifiers.shift, cx.world.current());
             return;
         }
-        if picks(PICKS_3D)
-            && self
-                .layer()
-                .is_some_and(|layer| crate::three::is_3d(&cx.world.arena, layer))
-        {
-            self.three_press(press, cx);
-            return;
-        }
-        if picks(PICKS_CAMERA) && self.camera_folder(&cx.world.arena).is_some() {
-            self.camera_press(press, cx);
-            return;
-        }
-        if self.keyed_box(&cx.world.arena).is_some() {
-            // A layer whose keyframes are on: its box's handles key it.
-            self.keyed_press(press, cx);
-            return;
-        }
-        let Some(info) = self.layer_info(&cx.world.arena) else {
+        let Some(info) = self.layer_info(cx.world.current()) else {
             return;
         };
         if picks(PICKS_RASTER) && info.kind == sue_model::picture::LayerKind::Raster {
@@ -138,7 +112,7 @@ impl SuePaint {
     ) {
         let painted = self
             .layers_painted_in(
-                &cx.world.arena,
+                cx.world.current(),
                 [[press.p.x.floor() as i64, press.p.y.floor() as i64]; 2],
                 crate::fill::Exclude {
                     drafts: false,
@@ -176,11 +150,11 @@ impl SuePaint {
     ) {
         let zoom = self.doc().map_or(1.0, |doc| doc.view.zoom);
         if from.distance(to) * zoom <= CLICK {
-            self.pick_layer_at(&cx.world.arena, from, sub.exclude);
+            self.pick_layer_at(cx.world.current(), from, sub.exclude);
             return;
         }
         let corner = |p: Pos2| [p.x.floor() as i64, p.y.floor() as i64];
-        let hits = self.layers_painted_in(&cx.world.arena, [corner(from), corner(to)], sub.exclude);
+        let hits = self.layers_painted_in(cx.world.current(), [corner(from), corner(to)], sub.exclude);
         if let Some((first, rest)) = hits.split_first()
             && let Some(doc) = self.doc_mut()
         {
@@ -197,10 +171,9 @@ impl SuePaint {
             return;
         };
         let still = layers.iter().all(|(layer, before, _)| {
-            cx.world
-                .arena
-                .get_by_id(*layer)
-                .is_ok_and(|entity| crate::anim::Place::of(entity) == *before)
+            cx.world.current()
+                .find_layer(*layer)
+                .is_ok_and(|entity| crate::light_table::Place::of(entity) == *before)
         });
         let sub = self.toolbox.current();
         let resets = self.toolbox.tool() == Tool::Operation
@@ -214,13 +187,8 @@ impl SuePaint {
     }
 
     /// Edit timeline's click: one frame on, or back, as it says.
-    pub(super) fn timeline_click(&mut self, sub: &SubTool, cx: &mut AppletContext<'_>) {
-        let Some(frame) = self.doc().map(|doc| i64::from(doc.frame)) else {
-            return;
-        };
-        let step = if sub.kind == TIMELINE_BACK { -1 } else { 1 };
-        self.go_to_frame(&cx.world.arena, frame + step);
+    pub(super) fn timeline_click(&mut self, _sub: &SubTool, _cx: &mut AppletContext<'_>) {
+        // There is no timeline to step through.
     }
-
 
 }

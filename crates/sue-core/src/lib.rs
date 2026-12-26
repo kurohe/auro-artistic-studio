@@ -19,36 +19,30 @@
 //!
 //! The full specification is in `HUMANZ.md` §1.
 
-#[path = "entities/store_entities_in_arena.rs"]
-mod arena;
 #[path = "storage/read_and_write_bytes.rs"]
 pub mod codec;
 #[path = "values/manage_colors.rs"]
 mod color;
 #[path = "components/define_data_buffers.rs"]
 mod component;
+#[path = "document/hold_layer_tree.rs"]
+mod document;
 #[path = "errors/list_core_errors.rs"]
 mod error;
-#[path = "storage/save_and_load_sue_files.rs"]
-pub mod file;
 #[path = "storage/register_file_formats.rs"]
 mod format;
 #[path = "entities/name_entities_for_good.rs"]
 mod id;
 #[path = "jobs/run_background_jobs.rs"]
 mod jobs;
-#[path = "storage/append_saves_to_journal.rs"]
-pub mod journal;
 #[path = "editing/register_actions_and_presets.rs"]
 mod operator;
-#[path = "storage/store_pixel_tiles.rs"]
+#[path = "storage/define_tile_size.rs"]
 pub mod pixels;
 #[path = "entities/list_entity_projections.rs"]
 mod projection;
 #[path = "components/register_extension_components.rs"]
 mod registry;
-#[path = "entities/link_entities_together.rs"]
-mod relation;
 #[path = "components/share_buffers_until_written.rs"]
 mod shared;
 #[path = "values/keep_one_clock.rs"]
@@ -62,14 +56,13 @@ mod units;
 #[path = "values/define_setting_values.rs"]
 mod value;
 
-pub use arena::{Arena, AssetHandle, Entity};
 pub use color::{Color, ColorSpace, Transfer};
 pub use component::{
     ASTNode, ComponentData, ComponentKind, FLICKS_PER_SECOND, MeshBuffer3D, PCMFloat1D,
     PixelFormat, PixelStorage, RasterTile2D, StringBuffer, TimeSpan, VectorSpline2D,
 };
+pub use document::{Absorbed, Document, Layer, LayerContent};
 pub use error::CoreError;
-pub use file::{Chunk, SueFile};
 pub use format::{Bundle, FormatError, FormatHandler, FormatInfo, FormatRegistry, InsertBundle};
 pub use id::{EntityId, seed_entity_ids};
 pub use jobs::{JobContext, JobError, JobHandle, JobPool};
@@ -78,7 +71,6 @@ pub use projection::{Projection, ProjectionMask};
 pub use registry::{
     Component, ComponentRegistry, ComponentType, OpaqueComponent, components_equal,
 };
-pub use relation::{CHILD, OrderKey, REF, Relation, RelationError, RelationStore};
 pub use shared::Shared;
 pub use shared::copies as shared_copies;
 pub use time::{Rate, Time, Timecode};

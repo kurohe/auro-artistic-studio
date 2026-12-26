@@ -258,7 +258,7 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
 mod tests {
     use super::*;
 
-    use sue_core::{Arena, UndoStack};
+    use sue_core::{Document, UndoStack};
     use sue_rice::RiceSchema;
     use sue_wm::World;
 

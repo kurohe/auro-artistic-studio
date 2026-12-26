@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Rect, Response, Sense, Ui};
-use sue_core::{Arena, EntityId, ReversibleTransaction, TxnError};
+use sue_core::{Document, EntityId, ReversibleTransaction, TxnError};
 use sue_model::BlendMode;
 use sue_wm::ui::{Radius, Space, Tip, dropdown, focus_ring, form_grid, radio, slider, text_field};
 use sue_wm::{AppletContext, Theme};
@@ -743,21 +743,6 @@ fn expressions() -> Vec<String> {
         .collect()
 }
 
-/// New 3D Layer: which shape.
-pub(super) fn shape_3d_ui(ui: &mut Ui, kind: &mut usize, theme: &Theme) -> Outcome {
-    let options: Vec<(usize, String)> = crate::three::SHAPES
-        .iter()
-        .enumerate()
-        .map(|(index, name)| (index, crate::localize(name)))
-        .collect();
-    form_grid(ui, "sue-paint-shape-3d", theme, |form| {
-        form.row(&bare(tr!("shape")), |ui| {
-            ui.vertical(|ui| radios(ui, "sue-paint-shape-3d", kind, &options, theme));
-        });
-    });
-    note(ui, &tr!("file-import-3d-data-brings-models"), theme);
-    Outcome::Open
-}
 
 /// A step made of a first edit and a second one worked out from the
 /// picture as the first left it, undone and redone as one. The second is
@@ -770,15 +755,15 @@ struct Then<F> {
     second: Option<Edit>,
 }
 
-impl<F> ReversibleTransaction<Arena> for Then<F>
+impl<F> ReversibleTransaction<Document> for Then<F>
 where
-    F: FnOnce(&Arena) -> Result<Edit, String> + Send,
+    F: FnOnce(&Document) -> Result<Edit, String> + Send,
 {
     fn label(&self) -> String {
         self.label.clone()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn apply(&mut self, arena: &mut Document) -> Result<(), TxnError> {
         self.first.apply(arena)?;
         if self.second.is_none()
             && let Some(then) = self.then.take()
@@ -800,7 +785,7 @@ where
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn revert(&mut self, arena: &mut Document) -> Result<(), TxnError> {
         if let Some(second) = &mut self.second {
             second.revert(arena)?;
         }

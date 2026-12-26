@@ -1,5 +1,6 @@
 //! Row menus, dragging, deleting and thumbnails.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 impl SuePaint {
@@ -142,7 +143,6 @@ impl SuePaint {
             if let Some(doc) = self.doc_mut() {
                 doc.track = track;
             }
-            self.go_to_frame(&cx.world.arena, i64::from(frame));
         }
         if let Some(id) = events.also
             && let Some(doc) = self.doc_mut()
@@ -155,7 +155,7 @@ impl SuePaint {
             }
         }
         if let Some(id) = events.range {
-            self.pick_range(id, stack, &cx.world.arena);
+            self.pick_range(id, stack, cx.world.current());
         }
         if let Some(id) = events.select_from {
             if let Some(doc) = self.doc_mut() {
@@ -166,13 +166,13 @@ impl SuePaint {
         }
         if let Some((id, visible)) = events.toggle {
             // The eye of a picked layer shows or hides every picked one.
-            let picked = self.picked_layers(&cx.world.arena);
+            let picked = self.picked_layers(cx.world.current());
             let ids = if picked.contains(&id) {
                 picked
             } else {
                 vec![id]
             };
-            if let Some(edit) = doc::set_layers(&cx.world.arena, &ids, picture::VISIBLE, visible) {
+            if let Some(edit) = doc::set_layers(cx.world.current(), &ids, picture::VISIBLE, visible) {
                 Self::apply(cx, edit);
             }
         }
@@ -193,29 +193,29 @@ impl SuePaint {
                     doc.layer = Some(id);
                 }
             }
-            self.open_palette_color_settings(&cx.world.arena);
+            self.open_palette_color_settings(cx.world.current());
         }
         if let Some((id, locked)) = events.lock {
             // The lock of a picked layer locks or unlocks every picked one.
-            let picked = self.picked_layers(&cx.world.arena);
+            let picked = self.picked_layers(cx.world.current());
             let ids = if picked.contains(&id) {
                 picked
             } else {
                 vec![id]
             };
-            if let Some(edit) = doc::set_layers(&cx.world.arena, &ids, picture::LOCKED, locked) {
+            if let Some(edit) = doc::set_layers(cx.world.current(), &ids, picture::LOCKED, locked) {
                 Self::apply(cx, edit);
             }
         }
         if let Some((id, mode)) = events.mode {
             // The mode of a picked layer goes to every picked one.
-            let picked = self.picked_layers(&cx.world.arena);
+            let picked = self.picked_layers(cx.world.current());
             let ids = if picked.contains(&id) {
                 picked
             } else {
                 vec![id]
             };
-            if let Some(edit) = mode.edit(&cx.world.arena, &ids)
+            if let Some(edit) = mode.edit(cx.world.current(), &ids)
                 && Self::apply(cx, edit)
                 && mode == LayerMode::Selection
             {
@@ -242,7 +242,7 @@ impl SuePaint {
                 visible,
                 old: Vec::new(),
             });
-            let picked = self.picked_layers(&cx.world.arena);
+            let picked = self.picked_layers(cx.world.current());
             swept = if picked.contains(&id) {
                 picked
             } else {
@@ -254,14 +254,14 @@ impl SuePaint {
                 if sweep.old.iter().any(|(known, _)| *known == id) {
                     continue;
                 }
-                let Ok(entity) = cx.world.arena.get_by_id_mut(id) else {
+                let Ok(entity) = cx.world.current_mut().find_layer_mut(id) else {
                     continue;
                 };
                 sweep
                     .old
                     .push((id, entity.property(picture::VISIBLE).cloned()));
                 entity
-                    .properties_mut()
+                    .properties
                     .set(picture::VISIBLE, Value::Bool(sweep.visible));
             }
         }
@@ -285,9 +285,9 @@ impl SuePaint {
             && self.layer_drag.take() == Some(dragged)
         {
             let recorded = cx.history.len();
-            let unkeyed = self.unkeyed_cels(&cx.world.arena);
+            let unkeyed = self.unkeyed_cels(cx.world.current());
             let from = self.picture().and_then(|picture| {
-                doc::layers(&cx.world.arena, picture)
+                doc::layers(cx.world.current())
                     .iter()
                     .position(|info| info.id == dragged)
             });
@@ -303,11 +303,10 @@ impl SuePaint {
             if let Some(from) = from
                 && cx.history.len() != recorded
             {
-                self.record_layer_move(&cx.world.arena, dragged, from);
+                self.record_layer_move(cx.world.current(), dragged, from);
             }
             // A layer dragged out of an animation folder gets a track,
             // and one dragged into one a cel on its timeline.
-            self.track_new_layers(cx, recorded);
             self.cel_new_layers(cx, unkeyed.as_deref(), recorded);
         }
         if let Some((id, filter, text)) = events.reopen {
@@ -316,10 +315,8 @@ impl SuePaint {
         if let Some((id, name, cancelled)) = events.rename {
             self.renaming = None;
             let name = name.trim().to_owned();
-            let old = cx
-                .world
-                .arena
-                .get_by_id(id)
+            let old = cx.world.current()
+                .find_layer(id)
                 .map(|entity| entity.name().to_owned())
                 .unwrap_or_default();
             if !cancelled && !name.is_empty() && name != old {
@@ -382,7 +379,7 @@ impl SuePaint {
 
     /// Shift+click: every shown layer from the current one to `to` is
     /// picked.
-    pub(super) fn pick_range(&mut self, to: EntityId, stack: &[doc::LayerInfo], arena: &sue_core::Arena) {
+    pub(super) fn pick_range(&mut self, to: EntityId, stack: &[doc::LayerInfo], arena: &sue_core::Document) {
         let search = self
             .layer_palette
             .search
@@ -425,14 +422,11 @@ impl SuePaint {
     /// The palette colors of the layers inside `folder`, each once, in
     /// the order they stand from the top, with their names.
     pub(crate) fn palette_colors_inside(
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         folder: EntityId,
     ) -> Vec<(String, Color32)> {
-        let Some(picture) = sue_model::picture::picture_of(arena, folder) else {
-            return Vec::new();
-        };
         let mut out: Vec<(String, Color32)> = Vec::new();
-        for info in doc::layers(arena, picture).into_iter().rev() {
+        for info in doc::layers(arena).into_iter().rev() {
             if !doc::folders_around(arena, info.id).contains(&folder) {
                 continue;
             }
@@ -459,13 +453,6 @@ impl SuePaint {
         at: Option<Pos2>,
         cx: &mut AppletContext<'_>,
     ) {
-        // Let go over a light table of the Animation Cels palette: it is
-        // registered there.
-        if let Some(at) = at
-            && self.register_dropped(dragged, at, cx)
-        {
-            return;
-        }
         let target = at.and_then(|at| {
             self.layer_palette
                 .drop_targets
@@ -474,7 +461,7 @@ impl SuePaint {
                 .map(|(_, command)| *command)
         });
         // A picked layer brings every picked layer with it.
-        let picked = self.picked_layers(&cx.world.arena);
+        let picked = self.picked_layers(cx.world.current());
         let several = picked.len() > 1 && picked.contains(&dragged);
         match target {
             Some(command) => {
@@ -497,12 +484,12 @@ impl SuePaint {
                 };
                 let (onto, place) = onto;
                 let moving = if several {
-                    Self::outermost(&cx.world.arena, &picked)
+                    Self::outermost(cx.world.current(), &picked)
                 } else {
                     vec![dragged]
                 };
                 if let Some(edit) =
-                    Self::drop_several(&cx.world.arena, picture, &moving, onto, place)
+                    Self::drop_several(cx.world.current(), picture, &moving, onto, place)
                 {
                     Self::apply(cx, edit);
                 }
@@ -527,12 +514,15 @@ impl SuePaint {
                 None => sue_core::txn::SetProperty::remove(id, picture::VISIBLE),
             });
         }
-        cx.record(sue_wm::ArenaEdit(edit));
+        cx.record(sue_wm::DocumentEdit {
+            document: cx.world.current.unwrap_or_default(),
+            edit: edit,
+        });
     }
 
     /// The layers of `ids` (bottom first) that are not inside another of
     /// them: a picked folder goes with what it holds.
-    pub(super) fn outermost(arena: &sue_core::Arena, ids: &[EntityId]) -> Vec<EntityId> {
+    pub(super) fn outermost(arena: &sue_core::Document, ids: &[EntityId]) -> Vec<EntityId> {
         ids.iter()
             .copied()
             .filter(|id| {
@@ -549,15 +539,15 @@ impl SuePaint {
     /// copy of the arena (its pixels are shared, not copied) after the
     /// moves before it.
     pub(super) fn drop_several(
-        arena: &sue_core::Arena,
-        picture: EntityId,
+        arena: &sue_core::Document,
+        _picture: EntityId,
         moving: &[EntityId],
         onto: EntityId,
         place: DropPlace,
     ) -> Option<doc::Edit> {
         use sue_core::ReversibleTransaction;
         if let [only] = moving {
-            return crate::anim::drop_layer_at(arena, picture, *only, onto, place);
+            return drop_layer_at(arena, *only, onto, place);
         }
         // Above a row the top one goes first, so each next one lands
         // under it; below a layer and into a folder the bottom one goes
@@ -571,8 +561,8 @@ impl SuePaint {
         let mut any = false;
         for layer in order {
             let (Some(mut tried), Some(step)) = (
-                crate::anim::drop_layer_at(&scratch, picture, layer, onto, place),
-                crate::anim::drop_layer_at(&scratch, picture, layer, onto, place),
+                drop_layer_at(&scratch, layer, onto, place),
+                drop_layer_at(&scratch, layer, onto, place),
             ) else {
                 continue;
             };
@@ -599,7 +589,7 @@ impl SuePaint {
             .thumbs
             .get(&id)
             .is_none_or(|(known, _, _)| *known != revision)
-            && let Some((pixels, size)) = crate::composite::thumbnail(&cx.world.arena, id, [96, 72])
+            && let Some((pixels, size)) = crate::composite::thumbnail(cx.world.current(), id, [96, 72])
         {
             self.thumbs.insert(id, (revision, pixels, size));
         }
@@ -628,4 +618,37 @@ impl SuePaint {
                 .rect_stroke(image, 0.0, theme.hairline(), StrokeKind::Outside);
         }
     }
+}
+
+/// The edit that moves `layer` above, below or into the layer `onto`.
+fn drop_layer_at(
+    document: &sue_core::Document,
+    layer: EntityId,
+    onto: EntityId,
+    place: DropPlace,
+) -> Option<doc::Edit> {
+    if layer == onto || doc::folders_around(document, onto).contains(&layer) {
+        return None;
+    }
+    if place == DropPlace::Into {
+        return doc::set_folder(document, layer, Some(onto));
+    }
+    let moved = document.layer(layer)?.clone();
+    let (from_parent, from) = document.position(layer)?;
+    let (parent, mut index) = document.position(onto)?;
+    // Taking the layer out first shifts the rows over it down by one.
+    if from_parent == parent && from < index {
+        index -= 1;
+    }
+    if place == DropPlace::Above {
+        index += 1;
+    }
+    if from_parent == parent && from == index {
+        return None;
+    }
+    Some(
+        doc::Edit::new(tr!("move-layer"))
+            .then(sue_core::txn::RemoveLayer::new(layer))
+            .then(sue_core::txn::AddLayer::new(parent, index, moved)),
+    )
 }

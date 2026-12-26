@@ -112,7 +112,7 @@ impl SuePaint {
             return;
         }
         let pixels = warp.bend(&settings);
-        if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, warp.layer)
+        if let Some(bytes) = doc::raster_mut(cx.world.current_mut(), warp.layer)
             .and_then(RasterTile2D::bytes_mut)
             .filter(|bytes| bytes.len() == pixels.len())
         {
@@ -137,7 +137,7 @@ impl SuePaint {
         warp.shown_settings = Some(settings);
         if let Some(doc) = self.docs.get_mut(self.active) {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 

@@ -629,7 +629,7 @@ impl SuePaint {
             Palette::ColorSet => self.color_set_panel(ui, rect, cx, theme),
             Palette::Navigator => self.navigator(ui, rect, cx, theme),
             Palette::Layer => self.layer_panel(ui, rect, cx, theme),
-            Palette::Timeline => self.timeline_panel(ui, rect, cx, theme),
+            Palette::Timeline => {}
             other => self.single_palette(ui, other, rect, cx, theme),
         }
         ui.ctx().data_mut(|data| data.remove::<bool>(flag));

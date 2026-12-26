@@ -124,7 +124,7 @@ pub(super) fn overlays(tour: &mut Tour<'_>) -> Result<(), String> {
         .runtime
         .applets
         .get(&tour.paint)
-        .map(|applet| applet.unsaved(&tour.runtime.engine.world.arena))
+        .map(|applet| applet.unsaved(&tour.runtime.engine.world))
         .unwrap_or_default();
     if unsaved.is_empty() {
         return Err("Auro Artistic Studio Paint has no work to ask about".to_owned());

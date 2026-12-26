@@ -234,10 +234,9 @@ impl SuePaint {
                         PointerButton::Middle => {
                             self.press_mouse_button(Input::Middle, pos, viewport, size, cx);
                         }
-                        PointerButton::Secondary => {
-                            if !self.roll_press(pos, viewport, size, cx) {
-                                self.press_mouse_button(Input::Right, pos, viewport, size, cx);
-                            }
+                        PointerButton::Secondary =>
+                        {
+                            self.press_mouse_button(Input::Right, pos, viewport, size, cx);
                         }
                         _ => {}
                     }
@@ -246,14 +245,7 @@ impl SuePaint {
                     self.clock.0 += f64::from(self.clock.1);
                     // A 3D drag renders the whole figure: once a frame,
                     // at the latest position, is enough.
-                    if matches!(
-                        self.gesture,
-                        Some(Gesture::Pose { .. } | Gesture::Orbit { .. })
-                    ) {
-                        latest_3d = Some(pos);
-                    } else {
-                        self.drag(pos, viewport, size, cx);
-                    }
+                    self.drag(pos, viewport, size, cx);
                 }
                 Event::PointerButton {
                     pos,

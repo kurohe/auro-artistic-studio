@@ -3307,6 +3307,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sue-3d"
+version = "0.0.93"
+dependencies = [
+ "serde_json",
+ "sue-core",
+ "sue-io",
+ "sue-model",
+]
+
+[[package]]
 name = "sue-addon"
 version = "0.0.93"
 dependencies = [
@@ -3328,13 +3338,6 @@ dependencies = [
 [[package]]
 name = "sue-core"
 version = "0.0.93"
-dependencies = [
- "jxl-oxide",
- "miniz_oxide 0.8.9",
- "sha2",
- "zune-core",
- "zune-jpegxl",
-]
 
 [[package]]
 name = "sue-draw"
@@ -3395,6 +3398,7 @@ name = "sue-paint"
 version = "0.0.93"
 dependencies = [
  "egui",
+ "sue-3d",
  "sue-core",
  "sue-draw",
  "sue-io",

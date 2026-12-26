@@ -6,7 +6,7 @@
 //! [`AreaTarget`]: the editing layer, and the transparent color clears
 //! instead of painting.
 
-use sue_core::{Arena, EntityId};
+use sue_core::{Document, EntityId};
 use sue_wm::AppletContext;
 
 use crate::color;
@@ -55,7 +55,7 @@ fn like(reference: &[u8], a: usize, b: usize, tolerance: f32) -> bool {
 impl SuePaint {
     /// Where a fill lays its color now, or why it cannot: the editing
     /// layer.
-    pub(crate) fn area_target(&self, arena: &Arena) -> Result<AreaTarget, String> {
+    pub(crate) fn area_target(&self, arena: &Document) -> Result<AreaTarget, String> {
         let info = self.paintable(arena)?;
         let clear = self.transparent;
         Ok(AreaTarget {
@@ -69,13 +69,8 @@ impl SuePaint {
     /// What the frame shown shows of an animation (its cels, and the
     /// layers its keyframes move or fade), while the timeline is on;
     /// `None` for a still picture.
-    pub(crate) fn frame_view(&self, arena: &Arena) -> Option<FrameView> {
-        let (picture, sequence, _) = self.timeline_here(arena).filter(|_| self.timeline_on)?;
-        let frame = self.doc()?.frame;
-        let mut view = crate::anim::view_in(arena, picture, &sequence, frame, None);
-        // The camera frames what is shown; a fill works in the picture.
-        view.cameras.clear();
-        Some(view)
+    pub(crate) fn frame_view(&self, _arena: &Document) -> Option<FrameView> {
+        None
     }
 
     /// What Fill and Auto Select look at, as straight RGBA8 picture
@@ -85,7 +80,7 @@ impl SuePaint {
         &self,
         sub: &SubTool,
         size: [u32; 2],
-        arena: &Arena,
+        arena: &Document,
     ) -> Option<Vec<u8>> {
         let picture_id = self.picture()?;
         match sub.referred() {
@@ -93,16 +88,7 @@ impl SuePaint {
             // Fill up to vector path: vector layers as their lines' paths.
             refer => {
                 let picked = self.doc().map(|doc| doc.picked.clone()).unwrap_or_default();
-                fill::reference_in(
-                    arena,
-                    picture_id,
-                    size,
-                    self.layer(),
-                    &picked,
-                    refer,
-                    sub.exclude,
-                    self.frame_view(arena).as_ref(),
-                )
+                fill::reference_in(arena, size, self.layer(), &picked, refer, sub.exclude, self.frame_view(arena).as_ref())
             }
         }
     }
@@ -116,7 +102,7 @@ impl SuePaint {
         seeds: &[[f32; 2]],
         sub: &SubTool,
         size: [u32; 2],
-        arena: &Arena,
+        arena: &Document,
         clip: bool,
     ) -> Option<Vec<u8>> {
         let inside = |p: &&[f32; 2]| {
@@ -185,7 +171,7 @@ impl SuePaint {
             color,
             alpha_lock,
         } = target;
-        match doc::rewrite(&cx.world.arena, id, label, |pixels, width, height| match color {
+        match doc::rewrite(cx.world.current(), id, label, |pixels, width, height| match color {
             // A blending mode other than Normal is the one thing the
             // Pictor's engine does not lay.
             Some(rgb) if blend != sue_model::BlendMode::Normal => fill::paint_blended(
@@ -231,7 +217,7 @@ impl SuePaint {
     ) {
         // Taken before the wand adds its layer, so it looks at the picture
         // as clicked.
-        let Some(mask) = self.flood_mask(seeds, sub, size, &cx.world.arena, true) else {
+        let Some(mask) = self.flood_mask(seeds, sub, size, cx.world.current(), true) else {
             return;
         };
         // The wand fills a selection layer of its own, then confirms it.
@@ -242,7 +228,7 @@ impl SuePaint {
                 return;
             }
         }
-        let mut target = match self.area_target(&cx.world.arena) {
+        let mut target = match self.area_target(cx.world.current()) {
             Ok(target) => target,
             Err(error) => {
                 cx.fail(error);
@@ -276,7 +262,7 @@ impl SuePaint {
         if points.len() < 3 {
             return;
         }
-        let Ok(target) = self.area_target(&cx.world.arena) else {
+        let Ok(target) = self.area_target(cx.world.current()) else {
             return;
         };
         let Some(picture_id) = self.picture() else {
@@ -296,18 +282,12 @@ impl SuePaint {
             })
             .collect();
         let mask = if close {
-            let reference = composite::render_view(
-                &cx.world.arena,
-                picture_id,
-                [0, 0, size[0], size[1]],
-                RenderOptions {
+            let reference = composite::render_view(cx.world.current(), [0, 0, size[0], size[1]], RenderOptions {
                     paper: false,
                     drafts: true,
-                },
-                self.frame_view(&cx.world.arena).as_ref(),
-            );
+                }, self.frame_view(cx.world.current()).as_ref());
             if sub.mode == crate::tools::PAINT_UNPAINTED {
-                let Some(layer) = self.layer_on_picture(&cx.world.arena, size) else {
+                let Some(layer) = self.layer_on_picture(cx.world.current(), size) else {
                     return;
                 };
                 fill::unpainted(&layer, &reference, size, &lasso)
@@ -318,25 +298,16 @@ impl SuePaint {
                 // pixels the editing layer has in that color fill.
                 let others = (sub.close_target != fill::Target::All)
                     .then(|| {
-                        fill::reference_in(
-                            &cx.world.arena,
-                            picture_id,
-                            size,
-                            self.layer(),
-                            &[],
-                            fill::Refer::All,
-                            fill::Exclude {
+                        fill::reference_in(cx.world.current(), size, self.layer(), &[], fill::Refer::All, fill::Exclude {
                                 editing: true,
                                 ..fill::Exclude::default()
-                            },
-                            self.frame_view(&cx.world.arena).as_ref(),
-                        )
+                            }, self.frame_view(cx.world.current()).as_ref())
                     })
                     .flatten();
                 let mut enclosed =
                     fill::enclosed(others.as_ref().unwrap_or(&reference), size, &lasso);
                 if sub.close_target != fill::Target::All {
-                    let Some(layer) = self.layer_on_picture(&cx.world.arena, size) else {
+                    let Some(layer) = self.layer_on_picture(cx.world.current(), size) else {
                         return;
                     };
                     for (index, value) in enclosed.iter_mut().enumerate() {
@@ -429,14 +400,14 @@ pub(in crate::canvas) mod tests {
         .expect("a picture");
         assert!(SuePaint::apply(&mut cx, edit));
         let mut ids = Vec::new();
-        let mut below = doc::layers(&cx.world.arena, picture)
+        let mut below = doc::layers(cx.world.current())
             .last()
             .map(|info| info.id);
         for (index, (pixels, draft)) in layers.into_iter().enumerate() {
             let raster =
                 RasterTile2D::from_bytes(SIZE[0], SIZE[1], PixelFormat::Rgba8, pixels).unwrap();
             let (spawn, id) =
-                doc::add_layer_pixels(&cx.world.arena, picture, below, format!("{index}"), raster)
+                doc::add_layer_pixels(cx.world.current(), below, format!("{index}"), raster)
                     .unwrap();
             assert!(SuePaint::apply(&mut cx, spawn));
             if draft {
@@ -447,7 +418,7 @@ pub(in crate::canvas) mod tests {
             ids.push(id);
         }
         let mut paint = SuePaint::default();
-        paint.sync_docs(&cx.world.arena);
+        paint.sync_docs(&cx.world);
         if let Some(doc) = paint.doc_mut() {
             doc.layer = ids.last().copied();
         }
@@ -473,7 +444,7 @@ pub(in crate::canvas) mod tests {
 
     /// The alpha of `layer` at picture pixel `(x, 10)`.
     fn alpha(cx: &AppletContext<'_>, layer: EntityId, x: u32) -> u8 {
-        doc::raster(&cx.world.arena, layer)
+        doc::raster(cx.world.current(), layer)
             .and_then(|raster| {
                 raster
                     .bytes()
@@ -489,7 +460,7 @@ pub(in crate::canvas) mod tests {
         with_layers(vec![(wall, false)], |paint, cx, ids| {
             let mut fill = sub(Tool::Fill, 0);
             fill.connected_only = false;
-            let before = doc::raster(&cx.world.arena, ids[0])
+            let before = doc::raster(cx.world.current(), ids[0])
                 .and_then(|raster| raster.bytes().map(<[u8]>::to_vec))
                 .unwrap();
             let depth = cx.history.depth();
@@ -498,7 +469,7 @@ pub(in crate::canvas) mod tests {
             assert_eq!(alpha(cx, ids[0], 70), 255, "both sides filled");
             assert_eq!(cx.history.depth(), depth + 1);
             assert!(cx.history.undo(cx.world).is_ok());
-            let undone = doc::raster(&cx.world.arena, ids[0])
+            let undone = doc::raster(cx.world.current(), ids[0])
                 .and_then(|raster| raster.bytes().map(<[u8]>::to_vec))
                 .unwrap();
             assert_eq!(undone, before);
@@ -527,7 +498,7 @@ pub(in crate::canvas) mod tests {
 
     /// The pixel of `layer` at picture pixel `(x, 10)`.
     fn pixel(cx: &AppletContext<'_>, layer: EntityId, x: u32) -> [u8; 4] {
-        let bytes = doc::raster(&cx.world.arena, layer)
+        let bytes = doc::raster(cx.world.current(), layer)
             .and_then(|raster| raster.bytes().map(<[u8]>::to_vec))
             .unwrap();
         let at = ((10 * SIZE[0] + x) * 4) as usize;

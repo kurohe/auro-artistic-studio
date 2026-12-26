@@ -3,7 +3,7 @@
 //! animated picture, cels) and Audio Clip Settings. The dialogs draw them
 //! (`dialogs/anim.rs`); the timeline acts on them when they are kept.
 
-use sue_core::{Arena, EntityId};
+use sue_core::{Document, EntityId};
 
 use crate::anim;
 
@@ -85,7 +85,7 @@ impl TimelineForm {
     /// New Timeline's answers before anything is changed: the next name,
     /// 24 frames a second, 24 frames.
     #[must_use]
-    pub(crate) fn new_timeline(arena: &Arena, picture: EntityId) -> Self {
+    pub(crate) fn new_timeline(arena: &Document, picture: EntityId) -> Self {
         let count = anim::setup::timelines(arena, picture).len();
         Self {
             new: true,
@@ -102,7 +102,7 @@ impl TimelineForm {
 
     /// Change Settings as `picture`'s timeline is now.
     #[must_use]
-    pub(crate) fn of(arena: &Arena, picture: EntityId) -> Option<Self> {
+    pub(crate) fn of(arena: &Document, picture: EntityId) -> Option<Self> {
         let sequence = anim::timeline(arena, picture)?;
         let length = anim::length(arena, picture);
         let settings = anim::setup::Settings::of(arena, picture);

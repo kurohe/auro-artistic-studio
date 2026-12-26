@@ -6,6 +6,7 @@
 //! height, head to body ratio and the body shape chart) and pose. Also
 //! the Object tool's settings for a 2D camera folder.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Rect, Sense, Ui, Vec2, pos2, vec2};
 use sue_wm::Theme;
 use sue_wm::icons::Icon;
@@ -235,10 +236,10 @@ impl SuePaint {
         &mut self,
         ui: &mut Ui,
         layer: sue_core::EntityId,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         theme: &Theme,
     ) {
-        let Ok(entity) = arena.get_by_id(layer) else {
+        let Ok(entity) = arena.find_layer(layer) else {
             return;
         };
         let gap = theme.space(Space::S4);
@@ -247,7 +248,7 @@ impl SuePaint {
         let mut view = now;
         let mut slid = Slid::default();
         let model =
-            crate::three::model_of(arena, layer).and_then(|model| arena.get_by_id(model).ok());
+            crate::three::model_of(arena, layer).and_then(|model| arena.find_layer(model).ok());
         let place_now = model.map(crate::three::Placement::of);
         let mut place = place_now;
         if let Some(place) = place.as_mut() {

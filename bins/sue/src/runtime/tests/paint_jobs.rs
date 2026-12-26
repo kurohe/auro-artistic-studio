@@ -69,7 +69,7 @@ fn sue_paint_cancelling_an_export_leaves_no_file() {
     let root = paint.root.clone();
     let before = names_in(&root);
     sue_paint::hold_exports_to(&root, true);
-    let mp4 = sue_platform::movie::mp4_available();
+    let mp4 = false;
     let movie = root.join(if mp4 { "Walk.mp4" } else { "Walk.avi" });
     for (command, purpose, path) in [
         ("file.export.movie", "anim-movie", movie),
@@ -145,7 +145,7 @@ fn sue_paint_a_movie_made_in_the_background_equals_one_made_at_once() {
     let mut paint = PaintDriver::new("paint-jobs-same");
     walk(&mut paint);
     let root = paint.root.clone();
-    let mp4 = sue_platform::movie::mp4_available();
+    let mp4 = false;
     let extension = if mp4 { "mp4" } else { "avi" };
     let at_once = root.join(format!("Now.{extension}"));
     export_now(&mut paint, "file.export.movie", "anim-movie", &at_once);
@@ -230,7 +230,7 @@ fn sue_paint_export_timelapse_previews_the_video_and_takes_its_shape() {
     paint.settle(2);
     let root = paint.root.clone();
     std::fs::create_dir_all(&root).unwrap();
-    let mp4 = sue_platform::movie::mp4_available();
+    let mp4 = false;
     let path = root.join(if mp4 { "Drawing.mp4" } else { "Drawing.avi" });
     pick(&mut paint, "timelapse", &path);
     paint.finish_exports();

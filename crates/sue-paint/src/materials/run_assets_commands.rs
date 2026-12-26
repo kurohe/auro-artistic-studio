@@ -37,11 +37,8 @@ fn register_template(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'
         cx.fail(tr!("open-make-canvas-first"));
         return;
     };
-    let name = cx
-        .world
-        .arena
-        .get_by_id(picture)
-        .map_or_else(|_| tr!("template"), |entity| entity.name().to_owned());
+    let name = sue_model::picture::name(cx.world.current())
+        .map_or_else(|| tr!("template"), str::to_owned);
     paint.dialog = Some(Dialog::Template(name));
 }
 
@@ -59,7 +56,7 @@ fn on_file_object(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState
     when(
         paint
             .layer()
-            .is_some_and(|layer| SuePaint::is_file_object(facts.arena, layer)),
+            .is_some_and(|layer| SuePaint::is_file_object(facts.document, layer)),
     )
 }
 

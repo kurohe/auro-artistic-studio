@@ -2,11 +2,11 @@
 //! figure's body part, and the current layer's pixels placed on the
 //! picture for the fills that look at it.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Pos2, Rect};
 use sue_core::EntityId;
 use sue_wm::AppletContext;
 
-use super::overlays::segment_distance;
 use crate::doc;
 use crate::fill::{Exclude, Refer};
 use crate::studio::SuePaint;
@@ -27,7 +27,7 @@ impl SuePaint {
     /// what `exclude` leaves out (Select layer's Exclude row).
     pub(crate) fn layer_painted_at(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         p: Pos2,
         exclude: Exclude,
     ) -> Option<EntityId> {
@@ -42,7 +42,7 @@ impl SuePaint {
     /// leaves out.
     pub(crate) fn layers_painted_in(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         area: [[i64; 2]; 2],
         exclude: Exclude,
     ) -> Vec<EntityId> {
@@ -51,7 +51,7 @@ impl SuePaint {
         };
         let (left, right) = (area[0][0].min(area[1][0]), area[0][0].max(area[1][0]));
         let (top, bottom) = (area[0][1].min(area[1][1]), area[0][1].max(area[1][1]));
-        doc::layers(arena, doc.picture)
+        doc::layers(arena)
             .into_iter()
             .rev()
             .filter(|info| {
@@ -61,8 +61,8 @@ impl SuePaint {
                     && !(exclude.paper && info.kind == sue_model::picture::LayerKind::Paper)
                     && !(exclude.text
                         && arena
-                            .get_by_id(info.id)
-                            .is_ok_and(|entity| entity.class() == doc::TEXT))
+                            .find_layer(info.id)
+                            .is_ok_and(|entity| crate::doc::live_kind(entity) == Some(doc::TEXT)))
             })
             .filter(|info| {
                 let Some(raster) = doc::raster(arena, info.id) else {
@@ -90,7 +90,7 @@ impl SuePaint {
     /// Makes the topmost shown layer with paint under picture point `p`
     /// the current layer (Ctrl, Shift and click; Select layer), less what
     /// `exclude` leaves out.
-    pub(super) fn pick_layer_at(&mut self, arena: &sue_core::Arena, p: Pos2, exclude: Exclude) {
+    pub(super) fn pick_layer_at(&mut self, arena: &sue_core::Document, p: Pos2, exclude: Exclude) {
         if let Some(hit) = self.layer_painted_at(arena, p, exclude)
             && let Some(doc) = self.docs.get_mut(self.active)
         {
@@ -129,8 +129,8 @@ impl SuePaint {
                 // What is shown, less the layers its Exclude row leaves
                 // out; nothing shown there picks nothing.
                 Some(exclude) => {
-                    let arena = &cx.world.arena;
-                    let layers = crate::fill::ReferLayer::of_picture(arena, doc.picture);
+                    let arena = cx.world.current();
+                    let layers = crate::fill::ReferLayer::of_picture(arena);
                     let keep =
                         crate::fill::referred(&layers, doc.layer, &doc.picked, Refer::All, exclude);
                     let mut view = self.frame_view(arena).unwrap_or_default();
@@ -142,16 +142,10 @@ impl SuePaint {
                             .filter(|layer| !layer.folder && !keep.contains(&layer.id))
                             .map(|layer| layer.id),
                     );
-                    let pixel = crate::composite::render_view(
-                        arena,
-                        doc.picture,
-                        [x, y, x + 1, y + 1],
-                        crate::composite::RenderOptions {
+                    let pixel = crate::composite::render_view(arena, [x, y, x + 1, y + 1], crate::composite::RenderOptions {
                             paper: !exclude.paper,
                             drafts: !exclude.drafts,
-                        },
-                        Some(&view),
-                    );
+                        }, Some(&view));
                     pixel
                         .get(..4)
                         .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
@@ -161,7 +155,7 @@ impl SuePaint {
             }
         } else {
             let sub = self.toolbox.of(Tool::Eyedropper);
-            let arena = &cx.world.arena;
+            let arena = cx.world.current();
             match sub.referred() {
                 Refer::Editing => self.layer_info(arena).map(|info| {
                     doc::raster(arena, info.id)
@@ -184,7 +178,7 @@ impl SuePaint {
                         .unwrap_or([0; 4])
                 }),
                 refer => {
-                    let layers = crate::fill::ReferLayer::of_picture(arena, doc.picture);
+                    let layers = crate::fill::ReferLayer::of_picture(arena);
                     let keep =
                         crate::fill::referred(&layers, doc.layer, &doc.picked, refer, sub.exclude);
                     let view = crate::composite::FrameView {
@@ -195,16 +189,10 @@ impl SuePaint {
                             .collect(),
                         ..crate::composite::FrameView::default()
                     };
-                    let pixel = crate::composite::render_view(
-                        arena,
-                        doc.picture,
-                        [x, y, x + 1, y + 1],
-                        crate::composite::RenderOptions {
+                    let pixel = crate::composite::render_view(arena, [x, y, x + 1, y + 1], crate::composite::RenderOptions {
                             paper: !sub.exclude.paper,
                             drafts: !sub.exclude.drafts,
-                        },
-                        Some(&view),
-                    );
+                        }, Some(&view));
                     pixel
                         .get(..4)
                         .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
@@ -227,7 +215,7 @@ impl SuePaint {
     /// (straight RGBA8), for fills that look at it.
     pub(crate) fn layer_on_picture(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         size: [u32; 2],
     ) -> Option<Vec<u8>> {
         let info = self.layer_info(arena)?;
@@ -252,43 +240,5 @@ impl SuePaint {
             }
         }
         Some(placed)
-    }
-
-    /// The drawing figure's body part (its joint) under picture point `p`
-    /// on 3D layer `layer`, if there is one near enough.
-    pub(crate) fn figure_part_at(
-        &self,
-        arena: &sue_core::Arena,
-        layer: sue_core::EntityId,
-        p: Pos2,
-        size: [u32; 2],
-    ) -> Option<usize> {
-        let model = arena
-            .get_by_id(crate::figure::of_layer(arena, layer)?)
-            .ok()?;
-        let (pose, body) = (
-            crate::figure::Pose::of(model),
-            crate::figure::Body::of(model),
-        );
-        let view = crate::three::View3D::of(arena.get_by_id(layer).ok()?);
-        let raster = doc::raster(arena, layer)?;
-        let lens =
-            crate::three::Camera::new(&view, [raster.width(), raster.height()], body.frame());
-        let offset = self
-            .layer_info(arena)
-            .map_or([0, 0], |info| info.style.offset);
-        let local = [p.x - offset[0] as f32, p.y - offset[1] as f32];
-        let zoom = self.doc().map_or(1.0, |doc| doc.view.zoom).max(0.01);
-        let reach = (16.0 / zoom).max(size[0].min(size[1]) as f32 * 0.004);
-        crate::figure::bones(&pose, &body)
-            .iter()
-            .enumerate()
-            .filter_map(|(joint, (start, end))| {
-                let (a, b) = (lens.project(*start)?, lens.project(*end)?);
-                let distance = segment_distance(local, a, b);
-                (distance <= reach).then_some((joint, distance))
-            })
-            .min_by(|x, y| x.1.total_cmp(&y.1))
-            .map(|(joint, _)| joint)
     }
 }

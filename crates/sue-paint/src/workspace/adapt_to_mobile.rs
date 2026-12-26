@@ -43,8 +43,7 @@ impl SuePaint {
             height: 1080,
             ..crate::doc::NewPicture::default()
         };
-        let defaults = crate::dialogs::NewDialog::new(&spec);
-        self.make_animation(cx, &spec, defaults.frames, defaults.fps);
+        self.make_picture(cx, &spec);
         self.import_file(cx, "import-movie", path);
         self.new_canvas.category = None;
     }

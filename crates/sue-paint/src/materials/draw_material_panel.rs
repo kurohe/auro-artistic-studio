@@ -101,9 +101,7 @@ pub(crate) fn matches(entry: &Entry, folder: &Node, search: &str) -> bool {
 pub(crate) fn material_thumb(material: &crate::materials::Material, side: u32) -> Vec<u8> {
     let tile = match material.placement {
         crate::materials::Placement::Fit => crate::materials::layer(material, [side, side], [0; 3]),
-        crate::materials::Placement::Cover
-        | crate::materials::Placement::Layers
-        | crate::materials::Placement::Model => {
+        crate::materials::Placement::Cover | crate::materials::Placement::Layers => {
             crate::materials::picture(material, [side, side], [0; 3])
         }
     };

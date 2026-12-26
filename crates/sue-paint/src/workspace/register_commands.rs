@@ -8,14 +8,12 @@
 
 use std::sync::OnceLock;
 
-use sue_core::Arena;
+use sue_core::Document;
 use sue_model::picture::LayerKind;
 use sue_wm::{AppletContext, Call, CommandRegistry, Facts, ItemState};
 
 use crate::studio::{KEYS_SECTION, SuePaint};
 
-#[path = "../animation/run_anim_commands.rs"]
-mod anim;
 #[path = "../materials/run_assets_commands.rs"]
 mod assets;
 #[path = "../canvas/run_canvas_commands.rs"]
@@ -26,8 +24,6 @@ mod color;
 mod edit;
 #[path = "run_extras_commands.rs"]
 mod extras;
-#[path = "../three_d/run_figure_commands.rs"]
-mod figure;
 #[path = "../files/run_file_commands.rs"]
 mod file;
 #[path = "../filters/run_filter_commands.rs"]
@@ -76,7 +72,6 @@ pub fn registry() -> &'static CommandRegistry<SuePaint> {
         let mut registry = CommandRegistry::new("paint", KEYS_SECTION);
         registry.add(file::COMMANDS);
         registry.add(edit::COMMANDS);
-        registry.add(anim::COMMANDS);
         registry.add(layer::COMMANDS);
         registry.add(select::COMMANDS);
         registry.add(view::COMMANDS);
@@ -84,7 +79,6 @@ pub fn registry() -> &'static CommandRegistry<SuePaint> {
         registry.add(window::COMMANDS);
         registry.add(help::COMMANDS);
         registry.add(canvas::COMMANDS);
-        registry.add(figure::COMMANDS);
         registry.add(tool::COMMANDS);
         registry.add(extras::COMMANDS);
         registry.add(subtool::COMMANDS);
@@ -136,9 +130,6 @@ impl SuePaint {
             return;
         }
         self.record_auto(command);
-        if command.starts_with("anim.") && self.anim_command(command, cx) {
-            return;
-        }
         if !self.state(command, &Facts::of(cx)).enabled {
             return;
         }
@@ -155,33 +146,8 @@ impl SuePaint {
         {
             self.auto.dialog_step = Some(action.steps.len() - 1);
         }
-        self.track_new_layers(cx, recorded);
     }
 
-    /// A layer made while the picture has a timeline gets a track of its
-    /// own in the same undo step, as Clip Studio Paint's timeline lists
-    /// every layer at once (A25V-5). `recorded` is how many steps the
-    /// history held before: nothing is done unless a step was added.
-    pub(crate) fn track_new_layers(&self, cx: &mut AppletContext<'_>, recorded: usize) {
-        if cx.history.len() == recorded {
-            return;
-        }
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let Some(tracks) = crate::anim::setup::give_every_layer_a_track(&cx.world.arena, picture)
-        else {
-            return;
-        };
-        let last = cx.history.cursor();
-        let Some(before) = cx.history.parent(last) else {
-            return;
-        };
-        let label = cx.history.label(last).unwrap_or_default().to_owned();
-        if Self::apply(cx, tracks) {
-            fold_since(cx, before, label);
-        }
-    }
 
     /// How a menu item for `command` looks right now: grayed when it is
     /// not a command of the studio.
@@ -257,14 +223,13 @@ impl SuePaint {
 impl SuePaint {
     /// Keeps Window, Canvas listing the open canvases by the names their
     /// tabs show; the list's keys are written again when it changed.
-    pub(crate) fn follow_canvases(&mut self, arena: &Arena) {
+    pub(crate) fn follow_canvases(&mut self, arena: &Document) {
         let names: Vec<String> = self
             .docs
             .iter()
             .map(|doc| {
-                arena
-                    .get_by_id(doc.picture)
-                    .map_or_else(|_| tr!("picture"), |entity| entity.name().to_owned())
+                sue_model::picture::name(arena)
+                    .map_or_else(|| tr!("picture"), str::to_owned)
             })
             .collect();
         if crate::menus::set_canvases(&mut self.menus, &names) {
@@ -285,7 +250,7 @@ pub(super) struct Basis {
 
 impl SuePaint {
     /// The [`Basis`] of every command's state now.
-    pub(super) fn basis(&self, arena: &Arena) -> Basis {
+    pub(super) fn basis(&self, arena: &Document) -> Basis {
         let has_doc = self.doc().is_some();
         let info = self.layer_info(arena);
         let raster = info

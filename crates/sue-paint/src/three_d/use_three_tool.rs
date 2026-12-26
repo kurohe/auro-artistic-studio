@@ -2,6 +2,7 @@
 //! it, Ctrl comes nearer or goes further), and on a drawing figure the
 //! picked joint's sphere is dragged to pose it (right-drag rolls it).
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::Pos2;
 use sue_wm::AppletContext;
 
@@ -49,19 +50,17 @@ impl SuePaint {
         };
         // A drawing figure: the picked joint's sphere, or a body part, goes
         // where it is dragged (a limb following it).
-        if let Some(sight) = self.figure_sight(&cx.world.arena, layer) {
+        if let Some(sight) = self.figure_sight(cx.world.current(), layer) {
             let local = [p.x - sight.offset[0], p.y - sight.offset[1]];
             let part = self
                 .sphere_at(&sight, local)
                 .or_else(|| {
-                    self.figure_part_at(&cx.world.arena, layer, p, size)
+                    self.figure_part_at(cx.world.current(), layer, p, size)
                         .map(|joint| crate::figure::tip_of(&sight.body, joint))
                 });
-            let before = crate::studio::lift::lift(&cx.world.arena, layer);
-            let stood = cx
-                .world
-                .arena
-                .get_by_id(sight.model)
+            let before = crate::studio::lift::lift(cx.world.current(), layer);
+            let stood = cx.world.current()
+                .find_layer(sight.model)
                 .map_or([None; 3], |model| {
                     [
                         crate::three::OBJECT_X,
@@ -100,12 +99,11 @@ impl SuePaint {
             }
         }
         let (Some(base), Some(before)) = (
-            cx.world
-                .arena
-                .get_by_id(layer)
+            cx.world.current()
+                .find_layer(layer)
                 .ok()
                 .map(crate::three::View3D::of),
-            crate::studio::lift::lift(&cx.world.arena, layer),
+            crate::studio::lift::lift(cx.world.current(), layer),
         ) else {
             return;
         };
@@ -150,7 +148,7 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return false;
         };
-        let Some(sight) = self.figure_sight(&cx.world.arena, layer) else {
+        let Some(sight) = self.figure_sight(cx.world.current(), layer) else {
             return false;
         };
         let Some(p) = self
@@ -164,7 +162,7 @@ impl SuePaint {
             return false;
         };
         let (Some(before), Some(like)) = (
-            crate::studio::lift::lift(&cx.world.arena, layer),
+            crate::studio::lift::lift(cx.world.current(), layer),
             crate::figure::handle_at(&sight.pose, &sight.body, joint),
         ) else {
             return false;
@@ -216,7 +214,7 @@ impl SuePaint {
         if pose.0.len() <= joint {
             return;
         }
-        let Some(sight) = self.figure_sight(&cx.world.arena, layer) else {
+        let Some(sight) = self.figure_sight(cx.world.current(), layer) else {
             return;
         };
         // The body as it stood when the drag began: the previews since
@@ -224,10 +222,8 @@ impl SuePaint {
         let mut body = sight.body;
         body.place.position = stood.map(|value| value.unwrap_or(0.0));
         let keep = self.figure_limits;
-        let pinned: Vec<usize> = cx
-            .world
-            .arena
-            .get_by_id(sight.model)
+        let pinned: Vec<usize> = cx.world.current()
+            .find_layer(sight.model)
             .map(crate::figure::pins_of)
             .unwrap_or_default();
         let mut stands = None;
@@ -278,13 +274,12 @@ impl SuePaint {
             (MOVE_ROOT, Some(local)) => {
                 // The whole body, as far from the camera as it was.
                 let lens = crate::three::Camera::new(
-                    &cx.world
-                        .arena
-                        .get_by_id(layer)
+                    cx.world.current()
+                        .find_layer(layer)
                         .ok()
                         .map(crate::three::View3D::of)
                         .unwrap_or_default(),
-                    self.figure_canvas(&cx.world.arena, layer),
+                    self.figure_canvas(cx.world.current(), layer),
                     body.frame(),
                 );
                 let Some(from) = lens.project(like) else {
@@ -316,7 +311,7 @@ impl SuePaint {
     }
 
     /// The size of 3D layer `layer`'s picture.
-    fn figure_canvas(&self, arena: &sue_core::Arena, layer: sue_core::EntityId) -> [u32; 2] {
+    fn figure_canvas(&self, arena: &sue_core::Document, layer: sue_core::EntityId) -> [u32; 2] {
         doc::raster(arena, layer).map_or([1, 1], |raster| [raster.width(), raster.height()])
     }
 
@@ -324,23 +319,23 @@ impl SuePaint {
     /// where the layer sits on the picture, and its model, pose and body.
     pub(crate) fn figure_sight(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         layer: sue_core::EntityId,
     ) -> Option<FigureSight> {
         let model = crate::figure::of_layer(arena, layer)?;
-        let entity = arena.get_by_id(model).ok()?;
+        let entity = arena.find_layer(model).ok()?;
         let (pose, body) = (
             crate::figure::Pose::of(entity),
             crate::figure::Body::of(entity),
         );
-        let view = crate::three::View3D::of(arena.get_by_id(layer).ok()?);
+        let view = crate::three::View3D::of(arena.find_layer(layer).ok()?);
         let raster = doc::raster(arena, layer)?;
         let lens =
             crate::three::Camera::new(&view, [raster.width(), raster.height()], body.frame());
         let offset = self
             .doc()
             .and_then(|doc| {
-                doc::layers(arena, doc.picture)
+                doc::layers(arena)
                     .into_iter()
                     .find(|info| info.id == layer)
             })

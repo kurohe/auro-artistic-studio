@@ -236,11 +236,11 @@ impl Shell {
             .as_ref()
             .and_then(|page| io.applets.get(page))
             .and_then(|applet| applet.focus());
-        let focus = focus_id.and_then(|id| io.world.arena.get_by_id(id).ok());
-        if let (Some(id), Some(entity)) = (focus_id, focus) {
+        let focus = focus_id.and_then(|id| io.world.layer(id));
+        if let (Some(id), Some(layer)) = (focus_id, focus) {
             for (manifest, applet) in io.applets.iter() {
                 let current = self.page.as_ref() == Some(&manifest.id);
-                if manifest.role.is_page() && !current && applet.accepts(entity) {
+                if manifest.role.is_page() && !current && applet.accepts(layer) {
                     let item = sue_item(
                         run,
                         manifest.title(),

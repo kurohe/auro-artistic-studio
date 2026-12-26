@@ -1,5 +1,6 @@
 //! The filter window: preview, OK and Cancel.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 // ----- Gradient Map ------------------------------------------------------------
@@ -315,15 +316,15 @@ impl SuePaint {
     /// Shows a correction layer's setting live while its dialog is open.
     pub(in super::super) fn show_correction(cx: &mut AppletContext<'_>, layer: EntityId, filter: &Filter) {
         if let Some(text) = filter.to_text()
-            && let Ok(entity) = cx.world.arena.get_by_id(layer)
+            && let Ok(entity) = cx.world.current().find_layer(layer)
             && entity
                 .property(doc::CORRECTION_FILTER)
                 .and_then(sue_core::Value::as_str)
                 != Some(text.as_str())
-            && let Ok(entity) = cx.world.arena.get_by_id_mut(layer)
+            && let Ok(entity) = cx.world.current_mut().find_layer_mut(layer)
         {
             // The setting shows live while the dialog is open.
-            entity.properties_mut().set(doc::CORRECTION_FILTER, text);
+            entity.properties.set(doc::CORRECTION_FILTER, text);
         }
     }
 
@@ -379,9 +380,9 @@ impl SuePaint {
     /// The setting shows live while the dialog is open: writes `text`
     /// on the layer in place (a preview, not history).
     pub(super) fn set_correction(cx: &mut AppletContext<'_>, layer: EntityId, text: &str) {
-        if let Ok(entity) = cx.world.arena.get_by_id_mut(layer) {
+        if let Ok(entity) = cx.world.current_mut().find_layer_mut(layer) {
             entity
-                .properties_mut()
+                .properties
                 .set(doc::CORRECTION_FILTER, text.to_owned());
         }
     }

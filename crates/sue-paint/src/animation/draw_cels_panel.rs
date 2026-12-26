@@ -10,6 +10,7 @@
 //! color mode. A layer dragged from the Layer palette and let go over a
 //! table is registered to it.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Align2, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 use sue_core::EntityId;
 use sue_wm::ui::{self as wm_ui, Density, Space, TextRole};
@@ -106,10 +107,10 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) {
-        let cel = self.editing_cel(&cx.world.arena);
+        let cel = self.editing_cel(cx.world.current());
         let has = cel.is_some();
         let registered = cel.zip(self.layer()).is_some_and(|(cel, layer)| {
-            crate::anim::light_table(&cx.world.arena, cel).contains(&layer)
+            crate::anim::light_table(cx.world.current(), cel).contains(&layer)
         });
         let gap = theme.space(Space::S1);
         let edge = theme.space(Space::S3);
@@ -287,9 +288,7 @@ impl SuePaint {
         // general one.
         let picked = self.anim_ui.cels.picked.filter(|(table, layer)| {
             (table.general || Some(table.from) == cel)
-                && cx
-                    .world
-                    .arena
+                && cx.world.current()
                     .relations()
                     .get(table.from, table.kind(), *layer)
                     .is_some()
@@ -333,7 +332,7 @@ impl SuePaint {
                     };
                     let top = ui.cursor().top();
                     self.editing_row(ui, cel, cx, theme);
-                    let layers = anim::light_table(&cx.world.arena, cel);
+                    let layers = anim::light_table(cx.world.current(), cel);
                     if layers.is_empty() {
                         self.caption(ui, &tr!("drag-layer-here-to-trace-it"), theme);
                     }
@@ -355,7 +354,7 @@ impl SuePaint {
                 ui.add_space(theme.space(Space::S3));
                 let top = ui.cursor().top();
                 self.caption(ui, &tr!("general-light-table"), theme);
-                for layer in anim::general_light_table(&cx.world.arena, picture) {
+                for layer in anim::general_light_table(cx.world.current(), picture) {
                     let done = self.light_table_entry(ui, table, layer, cx, theme);
                     if done != Did::Nothing {
                         did = Some((table, layer, done));
@@ -381,7 +380,7 @@ impl SuePaint {
             let foot = Rect::from_min_max(pos2(body.left(), list.bottom()), body.max);
             ui.painter()
                 .hline(foot.x_range(), foot.top(), theme.hairline());
-            let entry = anim::entry(&cx.world.arena, table.from, table.kind(), layer);
+            let entry = anim::entry(cx.world.current(), table.from, table.kind(), layer);
             let shown = self.anim_ui.cels.opacity(table, layer, entry.opacity);
             let mut strip = child(ui, foot.shrink(pad), "cels-entry-settings");
             if let Some(set) = self.entry_settings(&mut strip, table, layer, entry, shown, theme) {
@@ -414,7 +413,7 @@ impl SuePaint {
             }
             Some((table, layer, Did::Set(entry))) => {
                 if let Some(edit) =
-                    anim::set_entry(&cx.world.arena, table.from, table.kind(), layer, entry)
+                    anim::set_entry(cx.world.current(), table.from, table.kind(), layer, entry)
                 {
                     Self::apply(cx, edit);
                 }
@@ -488,9 +487,8 @@ impl SuePaint {
 
     /// The name of `id`, or "Layer" when it is gone.
     fn entity_name(&self, cx: &AppletContext<'_>, id: EntityId) -> String {
-        cx.world
-            .arena
-            .get_by_id(id)
+        cx.world.current()
+            .find_layer(id)
             .map_or_else(|_| tr!("layer-2"), |entity| entity.name().to_owned())
     }
 
@@ -551,7 +549,7 @@ impl SuePaint {
         let density = Density::of(ui);
         let side = density.row();
         let edge = theme.space(Space::S3);
-        let entry = anim::entry(&cx.world.arena, table.from, table.kind(), layer);
+        let entry = anim::entry(cx.world.current(), table.from, table.kind(), layer);
         let opacity = self.anim_ui.cels.opacity(table, layer, entry.opacity);
         let picked = self.anim_ui.cels.picked == Some((table, layer));
         let name = self.entity_name(cx, layer);
@@ -754,13 +752,13 @@ impl SuePaint {
         else {
             return false;
         };
-        let picked = self.picked_layers(&cx.world.arena);
+        let picked = self.picked_layers(cx.world.current());
         let layers: Vec<EntityId> = if picked.len() > 1 && picked.contains(&dragged) {
             picked
         } else {
             vec![dragged]
         };
-        let relations = cx.world.arena.relations();
+        let relations = cx.world.current().relations();
         let on = relations.targets(table.from, table.kind());
         // Last on the table, in their order, after the layers on it.
         let mut order = relations.next_order(table.from, table.kind());

@@ -109,10 +109,6 @@ fn sue_paint_a_stroke_reaches_where_the_button_is_let_go() {
     );
 }
 
-/// One frame of a sheet stroke: how far the pen moves in it (points) and
-/// how hard it presses.
-type Leg = (egui::Vec2, f32);
-
 /// Sue Paint with a bigger G-pen, so a line's width can be read. The
 /// brush engine draws it: it is what Sue Paint paints with.
 fn new_engine(tag: &str) -> Paint {
@@ -329,11 +325,6 @@ fn sue_paint_a_layer_with_keyframes_on_refuses_strokes() {
         paint.notice()
     );
 }
-
-/// One stroke of the strokes sheet: its frames (how far the pen moves in
-/// each, in points, and how hard it presses) and how long it rests before
-/// it lifts.
-type SheetStroke = (&'static str, Vec<(egui::Vec2, f32)>);
 
 /// With the layer's transparent pixels locked, a stroke across a line
 /// recolors the line where it crosses (and adds nothing off it).

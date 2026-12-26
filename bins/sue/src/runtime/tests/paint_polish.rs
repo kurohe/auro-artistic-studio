@@ -134,15 +134,6 @@ fn sue_paint_timeline_opens_tall_and_keeps_the_height_dragged() {
     );
 }
 
-/// Lets a held export go when dropped.
-struct Release(std::path::PathBuf);
-
-impl Drop for Release {
-    fn drop(&mut self) {
-        sue_paint::hold_export_starts(&self.0, false);
-    }
-}
-
 #[test]
 fn sue_paint_sub_tool_palette_cuts_no_row_in_half() {
     let mut paint = PaintDriver::fresh("paint-polish-sub-tools");
@@ -485,11 +476,4 @@ fn sue_paint_show_animation_cels_has_its_five_entries_and_they_work() {
 /// The whole arena, as bytes.
 fn arena_bytes(paint: &PaintDriver) -> Vec<u8> {
     super::arena_bytes(paint)
-}
-
-/// The bytes of `id`'s pixels.
-fn pixels(paint: &PaintDriver, id: sue_core::EntityId) -> Vec<u8> {
-    sue_paint::doc::raster(&paint.runtime.engine.world.arena, id)
-        .and_then(|raster| raster.bytes().map(<[u8]>::to_vec))
-        .expect("pixels")
 }

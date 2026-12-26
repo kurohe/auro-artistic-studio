@@ -75,7 +75,7 @@ fn cropped(tile: &RasterTile2D, [x, y, width, height]: [i64; 4]) -> Option<Raste
 /// them ([`SuePaint::export_frames`]).
 pub(crate) struct Frames {
     /// The document as it was when the export began.
-    arena: sue_core::Arena,
+    arena: sue_core::Document,
     picture: EntityId,
     /// The timeline frames written (from 0).
     frames: std::ops::Range<u32>,
@@ -105,7 +105,7 @@ impl Frames {
             drafts: false,
         };
         let view = anim::frame_view(&self.arena, self.picture, frame, None, Some(self.camera))?;
-        let tile = composite::flatten_view(&self.arena, self.picture, options, Some(&view))?;
+        let tile = composite::flatten_view(&self.arena, options, Some(&view))?;
         match self.output {
             Some(rect) => cropped(&tile, rect),
             None => Some(tile),
@@ -155,16 +155,13 @@ pub(crate) fn animated_bytes(
 impl SuePaint {
     /// The size an export starts from: the output frame's, else the
     /// canvas's.
-    pub(crate) fn export_size(&self, arena: &sue_core::Arena) -> [u32; 2] {
+    pub(crate) fn export_size(&self, arena: &sue_core::Document) -> [u32; 2] {
         let Some(picture) = self.picture() else {
             return [1, 1];
         };
         anim::setup::OutputFrame::of(arena, picture).map_or_else(
             || {
-                arena
-                    .get_by_id(picture)
-                    .ok()
-                    .and_then(sue_model::picture::size)
+                sue_model::picture::size(arena)
                     .unwrap_or([1, 1])
             },
             |frame| frame.size,
@@ -174,11 +171,11 @@ impl SuePaint {
     /// Asks for an animation export's settings: an animated GIF,
     /// PNG or WebP, the cels, or a picture sequence (any other command).
     pub(crate) fn ask_export_animation(&mut self, cx: &mut AppletContext<'_>, command: &str) {
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let size = self.export_size(arena);
         let fps = anim::fps(&sequence).round().max(1.0) as u32;
         let range = {
@@ -220,8 +217,8 @@ impl SuePaint {
     ) {
         let name = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .map_or_else(|| tr!("animation"), |entity| entity.name().to_owned());
+            .and_then(|_| sue_model::picture::name(cx.world.current()))
+            .map_or_else(|| tr!("animation"), str::to_owned);
         cx.request(ShellRequest::PickFile(
             FilePick::save(
                 Some(sue_wm::AppletId::new(crate::ID).expect("a valid id")),
@@ -284,7 +281,7 @@ impl SuePaint {
     /// made from them never sees what is drawn meanwhile.
     pub(crate) fn export_frames(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         range: Range,
         camera: bool,
     ) -> Option<Frames> {
@@ -332,7 +329,7 @@ impl SuePaint {
         let (range, camera) = form
             .as_ref()
             .map_or((Range::All, true), |form| (form.range, form.camera));
-        let Some(frames) = self.export_frames(&cx.world.arena, range, camera) else {
+        let Some(frames) = self.export_frames(cx.world.current(), range, camera) else {
             return;
         };
         let size = form.as_ref().map(|form| form.size);
@@ -354,7 +351,7 @@ impl SuePaint {
     /// is made, and none does when the export stops early.
     fn export_sequence(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
         let form = self.anim_ui.pending.sequence.take().unwrap_or_default();
-        let Some(frames) = self.export_frames(&cx.world.arena, form.range, form.camera) else {
+        let Some(frames) = self.export_frames(cx.world.current(), form.range, form.camera) else {
             return;
         };
         let extension = path.extension().map_or_else(
@@ -406,7 +403,7 @@ impl SuePaint {
     /// The cels each animation folder of the timeline shows, by folder:
     /// the folder's name and its cels (folder cels included), in timeline
     /// order with no cel twice.
-    pub(crate) fn cels_by_folder(&self, arena: &sue_core::Arena) -> Vec<(String, Vec<EntityId>)> {
+    pub(crate) fn cels_by_folder(&self, arena: &sue_core::Document) -> Vec<(String, Vec<EntityId>)> {
         let Some((_, sequence, _)) = self.timeline_here(arena) else {
             return Vec::new();
         };

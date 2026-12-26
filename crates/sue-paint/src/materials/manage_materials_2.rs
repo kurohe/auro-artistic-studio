@@ -24,12 +24,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return false;
         };
-        let Some(size) = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(sue_model::picture::size)
+        let Some(size) = sue_model::picture::size(cx.world.current())
         else {
             return false;
         };
@@ -37,13 +32,7 @@ impl SuePaint {
             cx.fail(tr!("cannot-read-the-material", name = name));
             return false;
         };
-        match doc::add_layer_pixels(
-            &cx.world.arena,
-            picture,
-            self.layer(),
-            name.to_owned(),
-            raster,
-        ) {
+        match doc::add_layer_pixels(cx.world.current(), self.layer(), name.to_owned(), raster) {
             Ok((spawn, id)) => {
                 let added =
                     Self::apply(cx, doc::Edit::new(tr!("paste-2", name = name)).then(spawn));
@@ -73,7 +62,7 @@ impl SuePaint {
         let (Some(folder), Some(layer)) = (crate::materials::location(cx), self.layer()) else {
             return;
         };
-        let Some(raster) = doc::raster(&cx.world.arena, layer) else {
+        let Some(raster) = doc::raster(cx.world.current(), layer) else {
             return;
         };
         let name = form.name.trim();
@@ -188,7 +177,7 @@ impl SuePaint {
     /// selection) becomes a brush tip shape, kept in Sue Paint's data
     /// folder, and a new Brush sub tool paints with it.
     pub(crate) fn make_brush_tip(&mut self, cx: &mut AppletContext<'_>) {
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let (Some(layer), Some(selection)) = (self.layer(), self.selection_or_all(arena)) else {
             return;
         };

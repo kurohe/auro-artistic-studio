@@ -218,13 +218,6 @@ impl SuePaint {
                 let zoom = base * 2_f32.powf(across / SCRUB_DOUBLES);
                 doc.view.set_zoom_at(viewport, size, start, zoom);
             }
-        } else {
-            // A scrub stops at the timeline's ends; it does not go round.
-            let last = self
-                .timeline_here(&cx.world.arena)
-                .map_or(0, |(_, _, length)| i64::from(length) - 1);
-            let frame = (base as i64 + (across / SCRUB_FRAME).round() as i64).clamp(0, last.max(0));
-            self.go_to_frame(&cx.world.arena, frame);
         }
     }
 

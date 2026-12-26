@@ -173,7 +173,7 @@ fn bank_keep_layer(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>
 }
 
 fn bank_layer_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(paint.layer_has_pixels(facts.arena))
+    when(paint.layer_has_pixels(facts.document))
 }
 
 // ----- Auto Action -------------------------------------------------------------

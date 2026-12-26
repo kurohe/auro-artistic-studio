@@ -2,6 +2,7 @@
 //! drawn by the GPU as flat triangles over the picture: no pixels are
 //! rasterized or composited until it is let go.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Color32, Pos2};
 use sue_wm::AppletContext;
 
@@ -23,7 +24,7 @@ impl SuePaint {
             return false;
         }
         if self.live_3d != Some(layer)
-            && let Some(raster) = doc::raster(&cx.world.arena, layer)
+            && let Some(raster) = doc::raster(cx.world.current(), layer)
         {
             let (w, h) = (raster.width(), raster.height());
             let clear = vec![0; w as usize * h as usize * 4];
@@ -46,20 +47,18 @@ impl SuePaint {
         let Some(layer) = self.live_3d.take() else {
             return;
         };
-        let Some(view) = cx
-            .world
-            .arena
-            .get_by_id(layer)
+        let Some(view) = cx.world.current()
+            .find_layer(layer)
             .ok()
             .map(crate::three::View3D::of)
         else {
             return;
         };
-        let Some(raster) = doc::raster(&cx.world.arena, layer) else {
+        let Some(raster) = doc::raster(cx.world.current(), layer) else {
             return;
         };
         let size = [raster.width(), raster.height()];
-        if let Some(drawn) = crate::three::buffers_of(&cx.world.arena, layer, &view, size)
+        if let Some(drawn) = crate::three::buffers_of(cx.world.current(), layer, &view, size)
             .and_then(|buffers| crate::three::draw(&buffers, &view))
         {
             self.show_drawn(cx, layer, &drawn);
@@ -70,7 +69,7 @@ impl SuePaint {
     pub(crate) fn paint_live_3d(
         &self,
         painter: &egui::Painter,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         screen: &dyn Fn([f32; 2]) -> Pos2,
     ) {
         let Some(layer) = self.live_3d.filter(|_| self.dragging_3d()) else {
@@ -78,20 +77,20 @@ impl SuePaint {
         };
         let (Some(raster), Ok(entity), Some(model), Some(doc)) = (
             doc::raster(arena, layer),
-            arena.get_by_id(layer),
+            arena.find_layer(layer),
             crate::three::model_of(arena, layer),
             self.doc(),
         ) else {
             return;
         };
-        let Ok(model) = arena.get_by_id(model) else {
+        let Ok(model) = arena.find_layer(model) else {
             return;
         };
         let place = crate::three::Placement::of(model);
         let Some((surface, frame, _)) = crate::three::surface_for(model, &place) else {
             return;
         };
-        let offset = doc::layers(arena, doc.picture)
+        let offset = doc::layers(arena)
             .into_iter()
             .find(|info| info.id == layer)
             .map_or([0.0; 2], |info| info.style.offset.map(|v| v as f32));

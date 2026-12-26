@@ -1,5 +1,6 @@
 //! Rows, keys, cels and waveforms of the timeline.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 /// The kind of `track`.
@@ -203,7 +204,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) {
-        let Ok(entity) = cx.world.arena.get_by_id(id) else {
+        let Ok(entity) = cx.world.current().find_layer(id) else {
             return;
         };
         let revision = entity.revision();
@@ -216,7 +217,7 @@ impl SuePaint {
             .get(&id)
             .is_none_or(|(had, _, _)| *had != revision)
             && let Some((pixels, size)) =
-                composite::thumbnail(&cx.world.arena, id, pixels_wanted.map(|side| side.max(96)))
+                composite::thumbnail(cx.world.current(), id, pixels_wanted.map(|side| side.max(96)))
         {
             self.thumbs.insert(id, (revision, pixels, size));
         }
@@ -267,7 +268,7 @@ impl SuePaint {
         cx: &AppletContext<'_>,
         ink: egui::Color32,
     ) {
-        let Ok(entity) = cx.world.arena.get_by_id(source) else {
+        let Ok(entity) = cx.world.current().find_layer(source) else {
             return;
         };
         let revision = entity.revision();
@@ -316,7 +317,7 @@ impl SuePaint {
                 .unwrap_or_else(|| command.to_owned());
             MenuItem::action(label, command).key(crate::key_lookup::all_chords(&cx.world.rice, command))
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let mut items = Vec::new();
         match row.kind {
             Kind::Audio => {
@@ -330,7 +331,7 @@ impl SuePaint {
             Kind::Cels => {
                 if let Some(folder) = anim::track_folder(&sequence.tracks[row.track]) {
                     for cel in anim::cels(arena, picture, folder).into_iter().rev() {
-                        if let Ok(entity) = arena.get_by_id(cel) {
+                        if let Ok(entity) = arena.find_layer(cel) {
                             items.push(MenuItem::action(
                                 entity.name().to_owned(),
                                 format!("anim.cel.show.{cel}"),
@@ -345,7 +346,7 @@ impl SuePaint {
                 // Place Layer Here: a layer from outside the folder
                 // becomes its cel, shown from this frame on.
                 let folder = anim::track_folder(&sequence.tracks[row.track]);
-                let outside: Vec<MenuItem> = crate::doc::layers(arena, picture)
+                let outside: Vec<MenuItem> = crate::doc::layers(arena)
                     .into_iter()
                     .rev()
                     .filter(|info| {
@@ -372,7 +373,7 @@ impl SuePaint {
         // animation folder's whose keyframes are on.
         let keyed = row.kind != Kind::Cels
             || anim::track_folder(&sequence.tracks[row.track])
-                .and_then(|folder| arena.get_by_id(folder).ok())
+                .and_then(|folder| arena.find_layer(folder).ok())
                 .is_some_and(anim::motion::keyframes_on);
         if keyed {
             items.push(item("anim.key.layer"));

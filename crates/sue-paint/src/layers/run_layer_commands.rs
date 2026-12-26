@@ -1,8 +1,9 @@
 //! The Layer menu's commands: one entry each, with what it does and how
 //! its item looks.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_core::txn::SetProperty;
-use sue_core::{Arena, EntityId, ReversibleTransaction};
+use sue_core::{Document, EntityId, ReversibleTransaction};
 use sue_model::picture::{self, LayerKind};
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 
@@ -51,7 +52,7 @@ use toggle_and_select_layers::c;
 /// The current layer is a raster layer.
 fn raster(paint: &SuePaint, facts: &Facts<'_>) -> bool {
     paint
-        .layer_info(facts.arena)
+        .layer_info(facts.document)
         .is_some_and(|info| info.kind == LayerKind::Raster)
 }
 
@@ -71,11 +72,11 @@ fn on_raster(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
 fn merge_selected_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     let folder = paint
         .layer()
-        .is_some_and(|layer| doc::is_folder(facts.arena, layer));
+        .is_some_and(|layer| doc::is_folder(facts.document, layer));
     when(
         paint.doc().is_some_and(|doc| !doc.picked.is_empty())
             || folder
-            || folder_cel_around(paint, facts.arena).is_some(),
+            || folder_cel_around(paint, facts.document).is_some(),
     )
 }
 
@@ -84,17 +85,9 @@ fn merge_selected_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> Ite
 /// (TR-1), and Merge Selected Layers then merges that cel, as an auto
 /// action that merges each cel and steps on expects (the 2025 tutorial,
 /// V26).
-fn folder_cel_around(paint: &SuePaint, arena: &Arena) -> Option<EntityId> {
-    let doc = paint.doc()?;
-    if !doc.picked.is_empty() {
-        return None;
-    }
-    let layer = doc.layer?;
-    if doc::is_folder(arena, layer) {
-        return None;
-    }
-    let cel = doc::folder_of(arena, layer)?;
-    crate::anim::cel_folder(arena, cel).map(|_| cel)
+fn folder_cel_around(_paint: &SuePaint, _arena: &Document) -> Option<EntityId> {
+    // Animation cels are switched off.
+    None
 }
 
 fn from_selection_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
@@ -105,14 +98,14 @@ fn from_selection_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> Ite
 /// it holds, onto a raster layer right under it (under all a folder
 /// holds).
 fn merge_down_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let arena = facts.arena;
+    let arena = facts.document;
     let picture = paint.picture().unwrap_or_default();
     let below_raster = paint.layer_info(arena).is_some_and(|info| {
         if info.kind == LayerKind::Paper {
             return false;
         }
-        let stack = doc::layers(arena, picture);
-        let block = doc::with_members(arena, picture, &[info.id]);
+        let stack = doc::layers(arena);
+        let block = doc::with_members(arena, &[info.id]);
         stack
             .iter()
             .position(|layer| block.contains(&layer.id))
@@ -127,7 +120,7 @@ fn merge_down_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemSta
 fn new_paper_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     when(
         paint.doc().is_some()
-            && !doc::layers(facts.arena, paint.picture().unwrap_or_default())
+            && !doc::layers(facts.document)
                 .iter()
                 .any(|layer| layer.kind == LayerKind::Paper),
     )
@@ -135,25 +128,25 @@ fn new_paper_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemStat
 
 fn visible_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
-        .layer_info(facts.arena)
+        .layer_info(facts.document)
         .map_or(ItemState::off(), |info| flag(info.style.visible))
 }
 
 fn clip_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
-        .layer_info(facts.arena)
+        .layer_info(facts.document)
         .map_or(ItemState::off(), |info| flag(info.style.clip))
 }
 
 fn draft_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
-        .layer_info(facts.arena)
+        .layer_info(facts.document)
         .map_or(ItemState::off(), |info| flag(info.style.draft))
 }
 
 fn lock_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
-        .layer_info(facts.arena)
+        .layer_info(facts.document)
         .map_or(ItemState::off(), |info| flag(info.locked))
 }
 
@@ -162,8 +155,8 @@ fn layer_color_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemSt
     paint.layer().map_or(ItemState::off(), |layer| {
         flag(
             facts
-                .arena
-                .get_by_id(layer)
+                .document
+                .find_layer(layer)
                 .ok()
                 .and_then(|entity| entity.property(crate::effects::COLOR))
                 .and_then(sue_core::Value::as_bool)
@@ -174,9 +167,9 @@ fn layer_color_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemSt
 
 fn reference_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
-        .layer_info(facts.arena)
+        .layer_info(facts.document)
         .map_or(ItemState::off(), |info| {
-            flag(doc::is_reference(facts.arena, info.id))
+            flag(doc::is_reference(facts.document, info.id))
         })
 }
 
@@ -184,8 +177,8 @@ fn reference_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemStat
 /// or frame layer, a raster layer with effects on).
 fn rasterize_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     when(paint.layer().is_some_and(|layer| {
-        doc::rasterizes(facts.arena, layer)
-            || SuePaint::is_file_object(facts.arena, layer)
+        doc::rasterizes(facts.document, layer)
+            || SuePaint::is_file_object(facts.document, layer)
     }))
 }
 
@@ -199,13 +192,13 @@ fn delete_ruler_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemS
     when(
         paint
             .doc()
-            .is_some_and(|doc| !crate::rulers::Rulers::of(facts.arena, doc.picture).is_empty()),
+            .is_some_and(|doc| !crate::rulers::Rulers::of(facts.document).is_empty()),
     )
 }
 
 fn link_ruler_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint.doc().map_or(ItemState::off(), |doc| {
-        flag(crate::rulers::layer_linked(facts.arena, doc.picture))
+        flag(crate::rulers::layer_linked(facts.document))
     })
 }
 
@@ -218,9 +211,9 @@ fn link_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let Some(picture) = paint.picture() else {
         return;
     };
-    let on = !crate::rulers::layer_linked(&cx.world.arena, picture);
+    let on = !crate::rulers::layer_linked(cx.world.current());
     let label = tr!("link-ruler-to-layer");
-    match crate::rulers::link_layer_edit(&cx.world.arena, picture, on, paint.layer(), &label) {
+    match crate::rulers::link_layer_edit(cx.world.current(), on, paint.layer(), &label) {
         Some(edit) => {
             SuePaint::apply(cx, edit);
         }
@@ -232,7 +225,7 @@ fn link_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 fn apply_and_pick(
     paint: &mut SuePaint,
     cx: &mut AppletContext<'_>,
-    edit: impl ReversibleTransaction<Arena> + 'static,
+    edit: impl ReversibleTransaction<Document> + 'static,
     id: EntityId,
 ) {
     if SuePaint::apply(cx, edit)
@@ -282,7 +275,7 @@ fn combine_frames(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>)
 /// border layer, Combine Frames with two or more.
 fn frame_picked_state(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
     let picked = paint
-        .picked_panels(facts.arena)
+        .picked_panels(facts.document)
         .map_or(0, |(_, picked)| picked.len());
     when(if call.name == "layer.frame.combine" {
         picked >= 2
@@ -302,13 +295,14 @@ fn correction(paint: &mut SuePaint, cx: &mut AppletContext<'_>, filter: Filter) 
         return;
     };
     let text = filter.to_text().unwrap_or_default();
-    let (edit, layer) = doc::new_correction(
-        &cx.world.arena,
-        picture,
-        paint.layer(),
-        &filter.label(),
-        &text,
-    );
+    let made = doc::new_correction(cx.world.current(), paint.layer(), &filter.label(), &text);
+    let (edit, layer) = match made {
+        Ok(made) => made,
+        Err(error) => {
+            cx.fail(error);
+            return;
+        }
+    };
     if SuePaint::apply(cx, edit) {
         if let Some(doc) = paint.doc_mut() {
             doc.layer = Some(layer);
@@ -390,8 +384,7 @@ fn correction_gradient_map(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: 
 fn new_text(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let middle = paint
         .picture()
-        .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-        .and_then(picture::size)
+        .and_then(|_| picture::size(cx.world.current()))
         .map_or([0.0, 0.0], |[w, h]| [w as f32 / 2.0, h as f32 / 2.0]);
     let mut lettering = crate::lettering::Lettering::new(middle, paint.drawing_color());
     lettering.center = true;
@@ -408,7 +401,7 @@ fn delete_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let Some(picture) = paint.picture() else {
         return;
     };
-    let rulers = crate::rulers::Rulers::of(&cx.world.arena, picture);
+    let rulers = crate::rulers::Rulers::of(cx.world.current());
     let mut edit = doc::Edit::new(tr!("delete-ruler"));
     for key in crate::rulers::ALL {
         if rulers.text(key).is_some() {
@@ -426,17 +419,17 @@ fn new_raster(paint: &mut SuePaint, cx: &mut AppletContext<'_>, filled: bool) {
     let Some(picture) = paint.picture() else {
         return;
     };
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     let name = if filled {
         tr!("fill")
     } else {
-        doc::new_layer_name(arena, picture)
+        doc::new_layer_name(arena)
     };
     let fill = filled.then(|| {
         let rgb = paint.drawing_color();
         [rgb[0], rgb[1], rgb[2], 255]
     });
-    match doc::add_raster_layer(arena, picture, paint.layer(), name, fill) {
+    match doc::add_raster_layer(arena, paint.layer(), name, fill) {
         Ok((spawn, id)) => apply_and_pick(paint, cx, spawn, id),
         Err(error) => cx.fail(error),
     }
@@ -457,11 +450,7 @@ fn new_vector(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 fn new_paper(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(picture) = paint.picture() {
-        let (spawn, _) = doc::add_paper(
-            &cx.world.arena,
-            picture,
-            sue_core::Color::srgb8(255, 255, 255),
-        );
+        let (spawn, _) = doc::add_paper(sue_core::Color::srgb8(255, 255, 255));
         SuePaint::apply(cx, spawn);
     }
 }
@@ -471,9 +460,9 @@ fn duplicate(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         return;
     };
     // Every picked layer is copied, as one step; the copies are picked.
-    let picked = paint.picked_layers(&cx.world.arena);
+    let picked = paint.picked_layers(cx.world.current());
     if picked.len() > 1 {
-        match doc::duplicate_layers(&cx.world.arena, picture, &picked) {
+        match doc::duplicate_layers(cx.world.current(), &picked) {
             Ok((edit, copies)) => {
                 if SuePaint::apply(cx, edit)
                     && let Some(doc) = paint.doc_mut()
@@ -487,7 +476,7 @@ fn duplicate(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         }
         return;
     }
-    match doc::duplicate(&cx.world.arena, picture, layer) {
+    match doc::duplicate(cx.world.current(), layer) {
         Ok((spawn, id)) => apply_and_pick(paint, cx, spawn, id),
         Err(error) => cx.fail(error),
     }
@@ -509,11 +498,6 @@ fn comps(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
     }
 }
 
-fn new_3d(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.picture().is_some() {
-        paint.dialog = Some(Dialog::Shape3D(0));
-    }
-}
 
 fn rasterize(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) else {
@@ -521,7 +505,7 @@ fn rasterize(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     };
     // A File Object layer keeps the file's pixels as they are and is a
     // raster layer from then on.
-    if SuePaint::is_file_object(&cx.world.arena, layer) {
+    if SuePaint::is_file_object(cx.world.current(), layer) {
         SuePaint::apply(
             cx,
             doc::Edit::new(tr!("rasterize"))
@@ -529,7 +513,7 @@ fn rasterize(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         );
         return;
     }
-    match doc::rasterize(&cx.world.arena, picture, layer) {
+    match doc::rasterize(cx.world.current(), layer) {
         Ok((edit, id)) => apply_and_pick(paint, cx, edit, id),
         Err(error) => cx.fail(error),
     }
@@ -537,7 +521,7 @@ fn rasterize(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 fn toggle_reference(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(layer) = paint.layer() {
-        let on = doc::is_reference(&cx.world.arena, layer);
+        let on = doc::is_reference(cx.world.current(), layer);
         SuePaint::apply(cx, doc::set(layer, doc::REFERENCE, !on));
     }
 }
@@ -549,10 +533,10 @@ fn toggle_clip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// Checked while the current layer is a mask layer.
 fn mask_layer_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     paint
-        .layer_info(facts.arena)
-        .filter(|info| info.kind == LayerKind::Raster && !doc::is_folder(facts.arena, info.id))
+        .layer_info(facts.document)
+        .filter(|info| info.kind == LayerKind::Raster && !doc::is_folder(facts.document, info.id))
         .map_or(ItemState::off(), |info| {
-            flag(doc::is_masking(facts.arena, info.id))
+            flag(doc::is_masking(facts.document, info.id))
         })
 }
 
@@ -579,7 +563,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     c("layer.new.paper", "paper-2", new_paper)
         .icon("layer-paper")
         .state(new_paper_state),
-    c("layer.new.3d", "n-3d-layer", new_3d).icon("cube"),
     c("layer.new.frame", "frame-border-folder-ellipsis", new_frame).icon("tool-frame"),
     c(
         "layer.correction.brightness",

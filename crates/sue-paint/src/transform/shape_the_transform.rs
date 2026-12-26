@@ -277,7 +277,7 @@ impl SuePaint {
     /// it (Ctrl+click in the Layer palette). A layer that cannot be drawn
     /// on (locked, hidden, vector, text) is left as it is.
     pub(super) fn transform_targets(&self, cx: &AppletContext<'_>) -> Result<Vec<doc::LayerInfo>, String> {
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let Some(picture) = self.picture() else {
             return Err(tr!("pick-layer-draw-first"));
         };
@@ -293,7 +293,7 @@ impl SuePaint {
         let mut wanted = Vec::new();
         for id in ids {
             if doc::is_folder(arena, id) {
-                wanted.extend(doc::members(arena, picture, id));
+                wanted.extend(doc::members(arena, id));
             } else {
                 wanted.push(id);
             }
@@ -302,7 +302,7 @@ impl SuePaint {
             // One layer: say why it cannot be, as a stroke would.
             return self.paintable(arena).map(|info| vec![info]);
         }
-        let layers = doc::layers(arena, picture);
+        let layers = doc::layers(arena);
         let found: Vec<doc::LayerInfo> = layers
             .into_iter()
             .filter(|info| wanted.contains(&info.id))
@@ -336,24 +336,6 @@ impl SuePaint {
         if self.transform.is_some() || self.warp.is_some() {
             return;
         }
-        // A 3D layer becomes a flat plane of pixels first: drawn again
-        // from its model, it would lose the transform.
-        if let (Some(picture), Some(layer)) = (self.picture(), self.layer())
-            && crate::three::is_3d(&cx.world.arena, layer)
-        {
-            match doc::rasterize(&cx.world.arena, picture, layer) {
-                Ok((edit, id)) => {
-                    if !Self::apply(cx, edit) {
-                        return;
-                    }
-                    if let Some(doc) = self.doc_mut() {
-                        doc.layer = Some(id);
-                        doc.picked.retain(|picked| *picked != layer);
-                    }
-                }
-                Err(error) => return cx.fail(error),
-            }
-        }
         let targets = match self.transform_targets(cx) {
             Ok(targets) => targets,
             Err(error) => {
@@ -364,7 +346,7 @@ impl SuePaint {
         let selection = self.doc().and_then(|doc| doc.selection.clone());
         let mut parts = Vec::new();
         for info in targets {
-            let Some(raster) = doc::raster(&cx.world.arena, info.id) else {
+            let Some(raster) = doc::raster(cx.world.current(), info.id) else {
                 continue;
             };
             let Some(before) = raster.bytes().map(<[u8]>::to_vec) else {
@@ -665,7 +647,7 @@ impl SuePaint {
         session.lod = lod;
         if before.is_none_or(|(was, _)| was != keep) {
             for part in &session.parts {
-                if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, part.layer)
+                if let Some(bytes) = doc::raster_mut(cx.world.current_mut(), part.layer)
                     .and_then(RasterTile2D::bytes_mut)
                     .filter(|bytes| bytes.len() == part.before.len())
                 {
@@ -674,7 +656,7 @@ impl SuePaint {
             }
             if let Some(doc) = self.docs.get_mut(self.active) {
                 doc.compositor
-                    .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                    .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
             }
         }
         if let Some(session) = self.transform.as_mut() {

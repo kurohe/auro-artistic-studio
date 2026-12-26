@@ -4,27 +4,26 @@
 
 use std::collections::HashMap;
 
-use sue_core::txn::{DespawnEntity, Relate, SetExtension, SetProperty, SpawnEntity, Unrelate};
-use sue_core::{Arena, CHILD, EntityId, PixelFormat, RasterTile2D, Relation, Value};
+use sue_core::txn::{AddLayer, RemoveLayer, SetPixels, SetProperty};
+use sue_core::{Document, EntityId, Layer, LayerContent, PixelFormat, RasterTile2D, Value};
+use sue_model::BlendMode;
 use sue_model::picture::{self, LayerKind, LayerStyle};
-use sue_model::{BlendMode, Sequence, class};
 
-use super::{
-    Edit, MEMBER, folder_of, folders_around, is_folder, keys_above, label, layers,
-    new_folder, size_of,
-};
+use super::folders::fresh_folder;
+use super::order::siblings;
+use super::{Edit, folder_of, folders_around, is_folder, label, layers, live_kind, size_of};
 use crate::composite::{RenderOptions, render};
 
 /// `ids` without the ones inside a folder that is picked too (the folder
 /// speaks for them), in stacking order, bottom first.
 #[must_use]
-pub fn outermost(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Vec<EntityId> {
-    layers(arena, picture)
+pub fn outermost(document: &Document, ids: &[EntityId]) -> Vec<EntityId> {
+    layers(document)
         .into_iter()
         .map(|info| info.id)
         .filter(|id| ids.contains(id))
         .filter(|id| {
-            !folders_around(arena, *id)
+            !folders_around(document, *id)
                 .iter()
                 .any(|folder| ids.contains(folder))
         })
@@ -33,13 +32,13 @@ pub fn outermost(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Vec<Enti
 
 /// `ids` with everything in the picked folders, in stacking order.
 #[must_use]
-pub fn with_members(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Vec<EntityId> {
-    layers(arena, picture)
+pub fn with_members(document: &Document, ids: &[EntityId]) -> Vec<EntityId> {
+    layers(document)
         .into_iter()
         .map(|info| info.id)
         .filter(|id| {
             ids.contains(id)
-                || folders_around(arena, *id)
+                || folders_around(document, *id)
                     .iter()
                     .any(|folder| ids.contains(folder))
         })
@@ -51,7 +50,7 @@ pub fn with_members(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Vec<E
 /// nothing.
 #[must_use]
 pub fn set_layers(
-    arena: &Arena,
+    document: &Document,
     ids: &[EntityId],
     key: &str,
     value: impl Into<Value>,
@@ -60,10 +59,10 @@ pub fn set_layers(
     let mut edit = Edit::new(label(key, &value));
     let mut changed = false;
     for id in ids {
-        let Ok(entity) = arena.get_by_id(*id) else {
+        let Some(layer) = document.layer(*id) else {
             continue;
         };
-        if entity.property(key) != Some(&value) {
+        if layer.properties.get(key) != Some(&value) {
             edit = edit.then(SetProperty::new(*id, key, value.clone()));
             changed = true;
         }
@@ -76,14 +75,14 @@ pub fn set_layers(
 ///
 /// # Errors
 /// If nothing would be left of the picture.
-pub fn delete_layers(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Result<Edit, String> {
-    let gone = with_members(arena, picture, ids);
+pub fn delete_layers(document: &Document, ids: &[EntityId]) -> Result<Edit, String> {
+    let gone = with_members(document, ids);
     if gone.is_empty() {
         return Err(tr!("layer-not-picture"));
     }
-    let left = layers(arena, picture)
+    let left = layers(document)
         .iter()
-        .filter(|info| !gone.contains(&info.id) && !is_folder(arena, info.id))
+        .filter(|info| !gone.contains(&info.id) && !is_folder(document, info.id))
         .count();
     if left == 0 {
         return Err(tr!("picture-keeps-least-one-layer"));
@@ -93,129 +92,84 @@ pub fn delete_layers(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Resu
     } else {
         tr!("delete-layers")
     });
-    // The top first, so undo puts them back from the bottom.
+    // Selection layers give back what they took first.
     for id in gone.iter().rev() {
-        // A selection layer gives back what it took first.
-        if let Some(release) = super::release(arena, *id) {
+        if let Some(release) = super::release(document, *id) {
             edit = edit.then(release);
         }
-        for attached in attached(arena, *id) {
-            edit = edit.then(DespawnEntity::new(attached));
-        }
-        edit = edit.then(DespawnEntity::new(*id));
+    }
+    // The top first, so undo puts them back from the bottom.
+    for id in outermost(document, ids).into_iter().rev() {
+        edit = edit.then(RemoveLayer::new(id));
     }
     Ok(edit)
 }
 
+/// `layer` and everything in it, under new ids; `map` takes each old id to
+/// its new one.
+fn copy_of(layer: &Layer, map: &mut HashMap<EntityId, EntityId>) -> Layer {
+    let mut copy = layer.clone();
+    copy.id = EntityId::new();
+    map.insert(layer.id, copy.id);
+    if let LayerContent::Folder(inside) = &mut copy.content {
+        *inside = inside.iter().map(|layer| copy_of(layer, map)).collect();
+    }
+    copy
+}
+
+/// Points what `layer` and its contents say about copied layers at the
+/// copies.
+fn retarget(layer: &mut Layer, map: &HashMap<EntityId, EntityId>) {
+    let moved: Vec<(String, EntityId)> = layer
+        .properties
+        .iter()
+        .filter_map(|(key, value)| Some((key.to_owned(), *map.get(&value.as_entity()?)?)))
+        .collect();
+    for (key, id) in moved {
+        layer.properties.set(key, Value::Entity(id));
+    }
+    for piece in &mut layer.absorbed {
+        piece.from = map.get(&piece.from).copied().unwrap_or(piece.from);
+    }
+    if let LayerContent::Folder(inside) = &mut layer.content {
+        for layer in inside {
+            retarget(layer, map);
+        }
+    }
+}
+
 /// The edit that copies every picked layer right above itself, a folder
-/// with all it holds (and an animation folder with its track), each copy
-/// in the folder its original is in and with a copy of its mask. Answers
+/// with all it holds, each copy in the folder its original is in. Answers
 /// the copies of the picked layers, bottom first.
 ///
 /// # Errors
 /// If a picked layer is not in the picture.
 pub fn duplicate_layers(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     ids: &[EntityId],
 ) -> Result<(Edit, Vec<EntityId>), String> {
-    let picked = outermost(arena, picture, ids);
+    let picked = outermost(document, ids);
     if picked.is_empty() {
         return Err(tr!("layer-not-picture"));
     }
     let mut edit = Edit::new(tr!("duplicate-layer"));
     let mut copies = Vec::new();
-    let mut timeline = crate::anim::timeline(arena, picture).cloned();
+    // Copies already added to each folder, which move the later places up.
+    let mut added: HashMap<Option<EntityId>, usize> = HashMap::new();
     for top in picked {
-        let block = with_members(arena, picture, &[top]);
-        let keys = keys_above(arena, picture, Some(top), block.len());
-        let mut map: HashMap<EntityId, EntityId> = HashMap::new();
-        for id in &block {
-            map.insert(*id, EntityId::new());
-            for attached in attached(arena, *id) {
-                map.insert(attached, EntityId::new());
-            }
-        }
-        for (id, order) in block.iter().zip(keys) {
-            let source = arena.get_by_id(*id).map_err(|error| error.to_string())?;
-            let new = map[id];
-            let mut copy = source.clone().with_id(new);
-            if *id == top {
-                copy.set_name(tr!("copy", source = source.name()));
-            }
-            edit = edit.then(
-                SpawnEntity::new(copy)
-                    .with_relation(Relation::new(picture, CHILD, new).ordered(order)),
-            );
-            for (kind, attached) in attachments(arena, *id) {
-                let source = arena
-                    .get_by_id(attached)
-                    .map_err(|error| error.to_string())?;
-                edit = edit.then(
-                    SpawnEntity::new(source.clone().with_id(map[&attached]))
-                        .with_relation(Relation::new(new, kind, map[&attached])),
-                );
-            }
-        }
-        // Once every copy is there: each in the folder its original is in
-        // (the copied folder inside the block, the original's own outside
-        // it), with the other ties of its original (a light table, a
-        // reference).
-        for id in &block {
-            let new = map[id];
-            if let Some(folder) = folder_of(arena, *id) {
-                edit = edit.then(Relate::new(Relation::new(
-                    map.get(&folder).copied().unwrap_or(folder),
-                    MEMBER,
-                    new,
-                )));
-            }
-            for relation in arena.relations().involving(*id) {
-                if relation.from != *id
-                    || [CHILD, MEMBER, super::MATERIAL_IMAGE]
-                        .contains(&relation.kind.as_str())
-                {
-                    continue;
-                }
-                let mut tie = relation.clone();
-                tie.from = new;
-                tie.to = map.get(&relation.to).copied().unwrap_or(relation.to);
-                edit = edit.then(Relate::new(tie));
-            }
-        }
-        if let Some(sequence) = &mut timeline {
-            copy_tracks(sequence, &block, &map);
-        }
-        copies.push(map[&top]);
-    }
-    if let Some(sequence) = timeline
-        && crate::anim::timeline(arena, picture) != Some(&sequence)
-    {
-        edit = edit.then(SetExtension::set(picture, sequence));
+        let missing = || tr!("layer-not-picture");
+        let source = document.layer(top).ok_or_else(missing)?;
+        let (parent, index) = document.position(top).ok_or_else(missing)?;
+        let mut map = HashMap::new();
+        let mut copy = copy_of(source, &mut map);
+        retarget(&mut copy, &map);
+        copy.name = tr!("copy", source = source.name.as_str());
+        copies.push(copy.id);
+        let before = added.entry(parent).or_default();
+        edit = edit.then(AddLayer::new(parent, index + 1 + *before, copy));
+        *before += 1;
     }
     Ok((edit, copies))
-}
-
-/// Adds to `sequence`, right after each, a copy of the track of every
-/// animation folder of `block`, standing for that folder's copy and
-/// showing the copies of its cels (`map` takes each original to its copy).
-fn copy_tracks(sequence: &mut Sequence, block: &[EntityId], map: &HashMap<EntityId, EntityId>) {
-    for folder in block {
-        let Some(index) = crate::anim::track_of(sequence, *folder) else {
-            continue;
-        };
-        let mut track = sequence.tracks[index].clone();
-        track
-            .properties
-            .set(crate::anim::TRACK_FOLDER, Value::Entity(map[folder]));
-        let clips: Vec<sue_model::Clip> = track.clips().to_vec();
-        while track.remove(0).is_some() {}
-        for mut clip in clips {
-            clip.source = map.get(&clip.source).copied().unwrap_or(clip.source);
-            track.insert(clip);
-        }
-        sequence.tracks.insert(index + 1, track);
-    }
 }
 
 /// The edit that moves every picked layer by `by` picture pixels (Move
@@ -223,8 +177,7 @@ fn copy_tracks(sequence: &mut Sequence, block: &[EntityId], map: &HashMap<Entity
 /// layer stays. `None` when nothing moves.
 #[must_use]
 pub fn move_layers(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     ids: &[EntityId],
     by: [i64; 2],
 ) -> Option<Edit> {
@@ -233,14 +186,14 @@ pub fn move_layers(
     }
     let mut edit = Edit::new(tr!("move-layer"));
     let mut any = false;
-    for id in with_members(arena, picture, ids) {
-        let Ok(entity) = arena.get_by_id(id) else {
+    for id in with_members(document, ids) {
+        let Some(layer) = document.layer(id) else {
             continue;
         };
-        if is_folder(arena, id) || LayerKind::of(entity) != LayerKind::Raster {
+        if is_folder(document, id) || LayerKind::of(layer) != LayerKind::Raster {
             continue;
         }
-        let at = LayerStyle::of(entity).offset;
+        let at = LayerStyle::of(layer).offset;
         edit = edit
             .then(SetProperty::new(id, picture::X, at[0] + by[0]))
             .then(SetProperty::new(id, picture::Y, at[1] + by[1]));
@@ -254,61 +207,45 @@ pub fn move_layers(
 /// their order (Create Folder and Insert Layer); a picked folder goes in
 /// with what it holds. Answers the new folder.
 #[must_use]
-pub fn folder_insert(
-    arena: &Arena,
-    picture: EntityId,
-    ids: &[EntityId],
-) -> Option<(Edit, EntityId)> {
-    let picked = outermost(arena, picture, ids);
+pub fn folder_insert(document: &Document, ids: &[EntityId]) -> Option<(Edit, EntityId)> {
+    let picked = outermost(document, ids);
     let top = *picked.last()?;
-    let block = with_members(arena, picture, &picked);
-    // The folder right above the top one, in its folder (where New Layer
-    // Folder puts it with that one picked).
-    let stack = layers(arena, picture);
-    let folder_key = keys_above(arena, picture, Some(top), 1).pop()?;
-    let (mut edit, folder) = new_folder(arena, picture, Some(top), false);
-    // The picked layers right under it, in their order, above the last
-    // layer under the top one that is not picked.
-    let at = stack.iter().position(|info| info.id == top)?;
-    let mut low = stack[..at]
+    let (parent, at) = document.position(top)?;
+    // Where the folder goes once the picked layers are out.
+    let index = siblings(document, parent)[..at]
         .iter()
-        .rev()
-        .find(|info| !block.contains(&info.id))
-        .map(|info| info.order.clone());
-    for info in stack.iter().filter(|info| block.contains(&info.id)) {
-        let key = sue_core::OrderKey::between(low.as_ref(), Some(&folder_key));
-        edit = edit.then(Relate::new(
-            Relation::new(picture, CHILD, info.id).ordered(key.clone()),
-        ));
-        low = Some(key);
+        .filter(|layer| !picked.contains(&layer.id))
+        .count();
+    let mut folder = fresh_folder(document);
+    folder.content = LayerContent::Folder(
+        picked
+            .iter()
+            .filter_map(|id| document.layer(*id).cloned())
+            .collect(),
+    );
+    let id = folder.id;
+    let mut edit = Edit::new(tr!("create-folder-and-insert-layer"));
+    for layer in &picked {
+        edit = edit.then(RemoveLayer::new(*layer));
     }
-    for id in picked {
-        if let Some(outer) = folder_of(arena, id) {
-            edit = edit.then(Unrelate::new(outer, MEMBER, id));
-        }
-        edit = edit.then(Relate::new(Relation::new(folder, MEMBER, id)));
-    }
-    Some((
-        Edit::new(tr!("create-folder-and-insert-layer")).then(edit),
-        folder,
-    ))
+    Some((edit.then(AddLayer::new(parent, index, folder)), id))
 }
 
 /// `true` if `layer` is clipped to a layer below it that is not among
 /// `merged`: the nearest unclipped layer under it in its folder.
-fn clipped_outside(arena: &Arena, picture: EntityId, layer: EntityId, merged: &[EntityId]) -> bool {
-    let stack = layers(arena, picture);
+fn clipped_outside(document: &Document, layer: EntityId, merged: &[EntityId]) -> bool {
+    let stack = layers(document);
     let Some(at) = stack.iter().position(|info| info.id == layer) else {
         return false;
     };
     if !stack[at].style.clip {
         return false;
     }
-    let folder = folder_of(arena, layer);
+    let folder = folder_of(document, layer);
     stack[..at]
         .iter()
         .rev()
-        .filter(|info| folder_of(arena, info.id) == folder)
+        .filter(|info| folder_of(document, info.id) == folder)
         .find(|info| !info.style.clip)
         .is_some_and(|base| !merged.contains(&base.id))
 }
@@ -316,45 +253,35 @@ fn clipped_outside(arena: &Arena, picture: EntityId, layer: EntityId, merged: &[
 /// What the picked layers show together, as the picture shows them
 /// without the folders around them: a full-size raster, every effect,
 /// mask, mode and folder in it baked.
-fn composite_of(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Option<RasterTile2D> {
-    let [width, height] = size_of(arena, picture).ok()?;
-    let shown = with_members(arena, picture, ids);
-    let picked = outermost(arena, picture, ids);
-    // A copy of the picture costs no pixels (they are shared): in it,
-    // everything else hides and the picked layers leave their folders.
-    let mut alone = arena.clone();
-    for info in layers(arena, picture) {
-        if !shown.contains(&info.id) {
-            let mut hide = SetProperty::new(info.id, picture::VISIBLE, false);
-            sue_core::ReversibleTransaction::apply(&mut hide, &mut alone).ok()?;
-        }
-    }
+fn composite_of(document: &Document, ids: &[EntityId]) -> Option<RasterTile2D> {
+    let [width, height] = size_of(document).ok()?;
+    let shown = with_members(document, ids);
+    let picked = outermost(document, ids);
+    // A picture of only the picked layers, out of their folders; copying
+    // costs no pixels (they are shared).
+    let mut alone = Document {
+        properties: document.properties.clone(),
+        layers: Vec::new(),
+    };
     for id in &picked {
-        if let Some(outer) = folder_of(arena, *id) {
-            alone.unrelate(outer, MEMBER, *id);
-        }
+        let mut layer = document.layer(*id)?.clone();
         // Clipped to a layer that is not merged: its own pixels go in
         // whole, and the merged layer keeps the clip (`merge_picked`).
-        if clipped_outside(arena, picture, *id, &shown) {
-            let mut unclip = SetProperty::new(*id, picture::CLIP, false);
-            sue_core::ReversibleTransaction::apply(&mut unclip, &mut alone).ok()?;
+        if clipped_outside(document, *id, &shown) {
+            layer.properties.set(picture::CLIP, false);
         }
+        alone.layers.push(layer);
     }
-    let pixels = render(
-        &alone,
-        picture,
-        [0, 0, width, height],
-        RenderOptions::default(),
-    );
+    let pixels = render(&alone, [0, 0, width, height], RenderOptions::default());
     RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels).ok()
 }
 
 /// The properties a raster layer made from others keeps of the one it
 /// stands for: its name, flags and color, not how it was laid on (the
 /// pixels have that baked in) nor its effects.
-fn kept_properties(source: &sue_core::Entity) -> Vec<(String, Value)> {
+fn kept_properties(source: &Layer) -> Vec<(String, Value)> {
     source
-        .properties()
+        .properties
         .iter()
         .filter(|(key, _)| {
             !key.starts_with("effect.")
@@ -383,43 +310,39 @@ fn kept_properties(source: &sue_core::Entity) -> Vec<(String, Value)> {
 /// If fewer than two layers are picked and none is a folder, or one is
 /// locked.
 pub fn merge_picked(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     ids: &[EntityId],
 ) -> Result<(Edit, EntityId), String> {
-    let picked = outermost(arena, picture, ids);
-    let folders = picked.iter().any(|id| is_folder(arena, *id));
+    let picked = outermost(document, ids);
+    let folders = picked.iter().any(|id| is_folder(document, *id));
     if picked.len() < 2 && !folders {
         return Err(tr!("pick-two-more-raster-layers-merge"));
     }
-    let all = with_members(arena, picture, &picked);
+    let all = with_members(document, &picked);
     if let Some(locked) = all
         .iter()
-        .filter_map(|id| arena.get_by_id(*id).ok())
-        .find(|entity| picture::is_locked(entity))
+        .filter_map(|id| document.layer(*id))
+        .find(|layer| picture::is_locked(layer))
     {
-        return Err(tr!("is-locked", name = locked.name()));
+        return Err(tr!("is-locked", name = locked.name.as_str()));
     }
-    let tile = composite_of(arena, picture, &picked).ok_or(tr!("the-picture-has-no-size"))?;
+    let tile = composite_of(document, &picked).ok_or(tr!("the-picture-has-no-size"))?;
     // The lowest picked layer clipped to one that is not merged: the
     // merged layer stays clipped to it, as the lowest one was.
     let keep_clip = picked
         .first()
-        .is_some_and(|lowest| clipped_outside(arena, picture, *lowest, &all));
+        .is_some_and(|lowest| clipped_outside(document, *lowest, &all));
     let label = tr!("merge-selected-layers");
     // A plain raster layer at the bottom takes the pixels in; else a new
     // layer does, in the topmost picked one's place.
-    let lowest = picked.first().copied().filter(|id| {
-        !folders
-            && arena
-                .get_by_id(*id)
-                .is_ok_and(|entity| entity.class() == class::LAYER)
-            && super::raster(arena, *id).is_some()
-    });
+    let lowest = picked
+        .first()
+        .copied()
+        .filter(|id| !folders && super::raster(document, *id).is_some());
     let (mut edit, into) = match lowest {
         Some(into) => {
             let edit = Edit::new(&label)
-                .then(sue_core::txn::ReplaceComponent::new(into, tile, &label))
+                .then(SetPixels::new(into, tile, label.as_str()))
                 .then(SetProperty::new(into, picture::X, 0_i64))
                 .then(SetProperty::new(into, picture::Y, 0_i64))
                 .then(SetProperty::new(into, picture::OPACITY, 1.0))
@@ -431,82 +354,76 @@ pub fn merge_picked(
                 .then(SetProperty::new(into, picture::VISIBLE, true))
                 .then(SetProperty::new(into, picture::CLIP, keep_clip));
             // Its effects are in the pixels now.
-            let effects: Vec<String> = arena
-                .get_by_id(into)
-                .map(|entity| {
-                    entity
-                        .properties()
-                        .iter()
-                        .filter(|(key, _)| key.starts_with("effect."))
-                        .map(|(key, _)| key.to_owned())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let edit = effects
-                .into_iter()
-                .fold(edit, |edit, key| edit.then(SetProperty::remove(into, key)));
-            (edit, into)
+            (without_effects(document, into, edit), into)
         }
         None => {
             let top = *picked.last().ok_or(tr!("layer-not-picture"))?;
-            let (mut edit, id) = raster_in_place_of(arena, picture, top, tile, &label)?;
+            let mut fresh = raster_from(document, top, tile)?;
             if keep_clip {
-                edit = edit.then(SetProperty::new(id, picture::CLIP, true));
+                fresh.properties.set(picture::CLIP, true);
             }
-            (edit, id)
+            let id = fresh.id;
+            (put_above(document, top, fresh, &label)?, id)
         }
     };
-    for id in all.iter().rev() {
-        if *id == into {
-            continue;
+    for id in picked.iter().rev() {
+        if *id != into {
+            edit = edit.then(RemoveLayer::new(*id));
         }
-        for attached in attached(arena, *id) {
-            edit = edit.then(DespawnEntity::new(attached));
-        }
-        edit = edit.then(DespawnEntity::new(*id));
     }
     Ok((edit, into))
 }
 
-/// The edit that spawns a raster layer holding `tile` right above `layer`,
-/// in its folder, with the properties `layer` keeps (see
-/// [`kept_properties`]); the caller removes `layer`.
-fn raster_in_place_of(
-    arena: &Arena,
-    picture: EntityId,
-    layer: EntityId,
-    tile: RasterTile2D,
-    label: &str,
-) -> Result<(Edit, EntityId), String> {
-    let source = arena.get_by_id(layer).map_err(|error| error.to_string())?;
-    let mut fresh = sue_core::Entity::new(source.name(), tile).with_class(class::LAYER);
+/// `edit` followed by taking every effect off `layer`.
+fn without_effects(document: &Document, layer: EntityId, edit: Edit) -> Edit {
+    let Some(entry) = document.layer(layer) else {
+        return edit;
+    };
+    entry
+        .properties
+        .iter()
+        .filter(|(key, _)| key.starts_with("effect."))
+        .fold(edit, |edit, (key, _)| {
+            edit.then(SetProperty::remove(layer, key))
+        })
+}
+
+/// A new raster layer holding `tile`, with the properties `layer` keeps
+/// (see [`kept_properties`]).
+fn raster_from(document: &Document, layer: EntityId, tile: RasterTile2D) -> Result<Layer, String> {
+    let source = document.layer(layer).ok_or(tr!("layer-not-picture"))?;
+    let mut fresh = Layer::new(source.name.clone(), LayerContent::Raster(tile));
     for (key, value) in kept_properties(source) {
-        fresh = fresh.with_property(&key, value);
+        fresh.properties.set(key, value);
     }
-    let id = fresh.id();
-    let order = super::key_above(arena, picture, Some(layer));
-    let mut spawn =
-        SpawnEntity::new(fresh).with_relation(Relation::new(picture, CHILD, id).ordered(order));
-    if let Some(folder) = folder_of(arena, layer) {
-        spawn = spawn.with_relation(Relation::new(folder, MEMBER, id));
-    }
-    Ok((Edit::new(label).then(spawn), id))
+    Ok(fresh)
+}
+
+/// The edit that adds `fresh` right above `layer`, in its folder; the
+/// caller removes `layer`.
+fn put_above(
+    document: &Document,
+    layer: EntityId,
+    fresh: Layer,
+    label: &str,
+) -> Result<Edit, String> {
+    let (parent, index) = document.position(layer).ok_or(tr!("layer-not-picture"))?;
+    Ok(Edit::new(label).then(AddLayer::new(parent, index + 1, fresh)))
 }
 
 /// `true` if Rasterize makes a difference to `layer`: anything but a
 /// plain raster layer with no effect on (a folder, a vector, text, frame,
 /// 3D or paper layer, or a raster layer whose effects it bakes).
 #[must_use]
-pub fn rasterizes(arena: &Arena, layer: EntityId) -> bool {
-    let Ok(entity) = arena.get_by_id(layer) else {
+pub fn rasterizes(document: &Document, layer: EntityId) -> bool {
+    let Some(entry) = document.layer(layer) else {
         return false;
     };
-    if entity.class() == super::CORRECTION {
+    if live_kind(entry) == Some(super::CORRECTION) {
         return false;
     }
-    is_folder(arena, layer)
-        || entity.class() != class::LAYER
-        || !crate::effects::Effects::of(entity, 72.0).is_plain()
+    super::raster(document, layer).is_none()
+        || !crate::effects::Effects::of(entry, 72.0).is_plain()
 }
 
 /// The edit that turns `layer` into a plain raster layer in its place
@@ -517,49 +434,37 @@ pub fn rasterizes(arena: &Arena, layer: EntityId) -> bool {
 /// # Errors
 /// If there is nothing to rasterize (see [`rasterizes`]) or the layer is
 /// locked.
-pub fn rasterize_any(
-    arena: &Arena,
-    picture: EntityId,
-    layer: EntityId,
-) -> Result<(Edit, EntityId), String> {
-    if !rasterizes(arena, layer) {
+pub fn rasterize_any(document: &Document, layer: EntityId) -> Result<(Edit, EntityId), String> {
+    if !rasterizes(document, layer) {
         return Err(tr!("only-vector-layers-rasterize"));
     }
-    let entity = arena.get_by_id(layer).map_err(|error| error.to_string())?;
-    if picture::is_locked(entity) {
-        return Err(tr!("is-locked", name = entity.name()));
+    let entry = document.layer(layer).ok_or(tr!("layer-not-picture"))?;
+    if picture::is_locked(entry) {
+        return Err(tr!("is-locked", name = entry.name.as_str()));
     }
-    let folder = is_folder(arena, layer);
+    let folder = is_folder(document, layer);
     // What the layer itself shows, laid on plainly: its opacity and mode
-    // stay properties, its mask stays a mask.
-    let mut alone = arena.clone();
-    for (key, value) in [
-        (picture::OPACITY, Value::from(1.0)),
-        (picture::BLEND, Value::from(BlendMode::Normal.name())),
-        (picture::VISIBLE, Value::from(true)),
-        (picture::CLIP, Value::from(false)),
-    ] {
-        if folder && key == picture::BLEND {
-            continue;
-        }
-        let mut step = SetProperty::new(layer, key, value);
-        sue_core::ReversibleTransaction::apply(&mut step, &mut alone)
-            .map_err(|error| error.to_string())?;
+    // stay properties, its mask stays a mask. A folder's own mode is how
+    // its composite is laid on, unless that is Through.
+    let through = folder && super::folder_blend(document, layer) == BlendMode::Through;
+    let mut alone = document.clone();
+    let plain = alone.layer_mut(layer).ok_or(tr!("layer-not-picture"))?;
+    plain.mask = None;
+    plain.properties.set(picture::OPACITY, 1.0);
+    plain.properties.set(picture::VISIBLE, true);
+    plain.properties.set(picture::CLIP, false);
+    if !through {
+        plain
+            .properties
+            .set(picture::BLEND, BlendMode::Normal.name());
     }
-    if folder && super::folder_blend(arena, layer) != BlendMode::Through {
-        // The folder's own mode is how its composite is laid on: kept as
-        // the new layer's, and left out of what it shows.
-        let mut step = SetProperty::new(layer, picture::BLEND, BlendMode::Normal.name());
-        sue_core::ReversibleTransaction::apply(&mut step, &mut alone)
-            .map_err(|error| error.to_string())?;
-    }
-    let tile = composite_of(&alone, picture, &[layer]).ok_or(tr!("the-picture-has-no-size"))?;
-    let label = tr!("rasterize");
-    let (mut edit, id) = raster_in_place_of(arena, picture, layer, tile, &label)?;
+    let tile = composite_of(&alone, &[layer]).ok_or(tr!("the-picture-has-no-size"))?;
+    let mut fresh = raster_from(document, layer, tile)?;
+    fresh.mask.clone_from(&entry.mask);
     // How it was laid on, kept.
-    let style = LayerStyle::of(entity);
+    let style = LayerStyle::of(entry);
     let blend = if folder {
-        super::folder_blend(arena, layer)
+        super::folder_blend(document, layer)
     } else {
         style.blend
     };
@@ -568,31 +473,25 @@ pub fn rasterize_any(
     } else {
         blend
     };
-    edit = edit
-        .then(SetProperty::new(
-            id,
-            picture::OPACITY,
-            f64::from(style.opacity),
-        ))
-        .then(SetProperty::new(id, picture::BLEND, blend.name()))
-        .then(SetProperty::new(id, picture::VISIBLE, style.visible))
-        .then(SetProperty::new(id, picture::CLIP, style.clip));
-    for id in with_members(arena, picture, &[layer]).iter().rev() {
-        for attached in attached(arena, *id) {
-            edit = edit.then(DespawnEntity::new(attached));
-        }
-        edit = edit.then(DespawnEntity::new(*id));
-    }
-    Ok((edit, id))
+    fresh
+        .properties
+        .set(picture::OPACITY, f64::from(style.opacity));
+    fresh.properties.set(picture::BLEND, blend.name());
+    fresh.properties.set(picture::VISIBLE, style.visible);
+    fresh.properties.set(picture::CLIP, style.clip);
+    let id = fresh.id;
+    let edit = put_above(document, layer, fresh, &tr!("rasterize"))?;
+    Ok((edit.then(RemoveLayer::new(layer)), id))
 }
 
 /// `true` when Merge Down can lay `layer` on the layer below as plain
 /// pixels: a raster layer of 8-bit color with no mask and no effect.
-pub(super) fn merges_plainly(arena: &Arena, layer: EntityId) -> bool {
-    arena.get_by_id(layer).is_ok_and(|entity| {
-        !is_folder(arena, layer)
-            && crate::effects::Effects::of(entity, 72.0).is_plain()
-            && super::raster(arena, layer).is_some_and(|tile| tile.format() == PixelFormat::Rgba8)
+pub(super) fn merges_plainly(document: &Document, layer: EntityId) -> bool {
+    document.layer(layer).is_some_and(|entry| {
+        entry.mask.is_none()
+            && crate::effects::Effects::of(entry, 72.0).is_plain()
+            && super::raster(document, layer)
+                .is_some_and(|tile| tile.format() == PixelFormat::Rgba8)
     })
 }
 
@@ -605,68 +504,31 @@ pub(super) fn merges_plainly(arena: &Arena, layer: EntityId) -> bool {
 /// # Errors
 /// If `below` is locked or the picture has no size.
 pub(super) fn merge_down_baked(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     layer: EntityId,
     below: EntityId,
 ) -> Result<Edit, String> {
-    let entity = arena.get_by_id(below).map_err(|error| error.to_string())?;
-    if picture::is_locked(entity) {
-        return Err(tr!("is-locked", name = entity.name()));
+    let entry = document.layer(below).ok_or(tr!("layer-not-picture"))?;
+    if picture::is_locked(entry) {
+        return Err(tr!("is-locked", name = entry.name.as_str()));
     }
-    let mut alone = arena.clone();
-    for (key, value) in [
-        (picture::OPACITY, Value::from(1.0)),
-        (picture::BLEND, Value::from(BlendMode::Normal.name())),
-        (picture::VISIBLE, Value::from(true)),
-        (picture::CLIP, Value::from(false)),
-    ] {
-        let mut step = SetProperty::new(below, key, value);
-        sue_core::ReversibleTransaction::apply(&mut step, &mut alone)
-            .map_err(|error| error.to_string())?;
-    }
-    let tile =
-        composite_of(&alone, picture, &[below, layer]).ok_or(tr!("the-picture-has-no-size"))?;
-    let name = arena
-        .get_by_id(layer)
-        .map(|entity| entity.name().to_owned())
+    let mut alone = document.clone();
+    let plain = alone.layer_mut(below).ok_or(tr!("layer-not-picture"))?;
+    plain.mask = None;
+    plain.properties.set(picture::OPACITY, 1.0);
+    plain
+        .properties
+        .set(picture::BLEND, BlendMode::Normal.name());
+    plain.properties.set(picture::VISIBLE, true);
+    plain.properties.set(picture::CLIP, false);
+    let tile = composite_of(&alone, &[below, layer]).ok_or(tr!("the-picture-has-no-size"))?;
+    let name = document
+        .layer(layer)
+        .map(|layer| layer.name.clone())
         .unwrap_or_default();
-    let mut edit = Edit::new(tr!("merge", name = name))
-        .then(sue_core::txn::ReplaceComponent::new(
-            below,
-            tile,
-            tr!("merge-2"),
-        ))
+    let edit = Edit::new(tr!("merge", name = name))
+        .then(SetPixels::new(below, tile, tr!("merge-2")))
         .then(SetProperty::new(below, picture::X, 0_i64))
         .then(SetProperty::new(below, picture::Y, 0_i64));
-    for (key, _) in entity.properties().iter() {
-        if key.starts_with("effect.") {
-            edit = edit.then(SetProperty::remove(below, key));
-        }
-    }
-    for id in with_members(arena, picture, &[layer]).iter().rev() {
-        for attached in attached(arena, *id) {
-            edit = edit.then(DespawnEntity::new(attached));
-        }
-        edit = edit.then(DespawnEntity::new(*id));
-    }
-    Ok(edit)
-}
-
-/// The entities that belong to `layer` alone and go where it goes (its
-/// mask, an image material's image), with the relation that ties each.
-fn attachments(arena: &Arena, layer: EntityId) -> Vec<(&'static str, EntityId)> {
-    let mut out: Vec<(&'static str, EntityId)> = Vec::new();
-    for image in arena.relations().targets(layer, super::MATERIAL_IMAGE) {
-        out.push((super::MATERIAL_IMAGE, image));
-    }
-    out
-}
-
-/// The entities of [`attachments`].
-fn attached(arena: &Arena, layer: EntityId) -> Vec<EntityId> {
-    attachments(arena, layer)
-        .into_iter()
-        .map(|(_, id)| id)
-        .collect()
+    Ok(without_effects(document, below, edit).then(RemoveLayer::new(layer)))
 }

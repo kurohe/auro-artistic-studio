@@ -122,7 +122,7 @@ impl SuePaint {
     /// Changes the timeline's frame rate and length.
     pub(super) fn timeline_ok(&mut self, cx: &mut AppletContext<'_>, fps: u32, length: u32) {
         if let Some(picture) = self.picture()
-            && let Some(edit) = crate::anim::edit_timeline(&cx.world.arena, picture, fps, length)
+            && let Some(edit) = crate::anim::edit_timeline(cx.world.current(), picture, fps, length)
         {
             Self::apply(cx, edit);
         }

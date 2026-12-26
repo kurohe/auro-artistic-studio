@@ -3,8 +3,9 @@
 //! them again with `sue_type::raster` after every edit, so text stays sharp
 //! and editable. Clicked inside a balloon, the words center in it.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Pos2, pos2};
-use sue_core::txn::{ReplaceComponent, SetProperty};
+use sue_core::txn::{SetPixels, SetProperty};
 use sue_core::{Color, EntityId, PixelFormat, RasterTile2D, Value};
 use sue_wm::AppletContext;
 
@@ -44,7 +45,7 @@ const UNDERLINE: &str = "text.underline";
 /// The style: a line through the words (`Bool`).
 const STRIKE: &str = "text.strike";
 
-type Edit = sue_core::txn::Batch<sue_core::Arena>;
+type Edit = sue_core::txn::Batch<sue_core::Document>;
 
 /// What a text layer says and how.
 #[derive(Clone, Debug, PartialEq)]
@@ -158,8 +159,8 @@ impl Lettering {
     }
 
     /// A text layer's lettering.
-    pub(crate) fn of(entity: &sue_core::Entity) -> Option<Self> {
-        if entity.class() != TEXT {
+    pub(crate) fn of(entity: &sue_core::Layer) -> Option<Self> {
+        if crate::doc::live_kind(entity) != Some(TEXT) {
             return None;
         }
         let number = |key, default: f64| {
@@ -302,7 +303,7 @@ pub(crate) fn text_layer(
     lettering: &Lettering,
     width: u32,
     height: u32,
-) -> Option<sue_core::Entity> {
+) -> Option<sue_core::Layer> {
     let (pixels, covered) = lettering.draw(width, height);
     let raster = RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels).ok()?;
     let name: String = lettering
@@ -313,15 +314,16 @@ pub(crate) fn text_layer(
         .chars()
         .take(24)
         .collect();
-    let mut entity = sue_core::Entity::new(name, raster).with_class(TEXT);
+    let mut entity = sue_core::Layer::new(name, sue_core::LayerContent::Raster(raster));
+    entity.properties.set(sue_model::picture::KIND, TEXT);
     for (key, value) in lettering.properties(covered) {
-        entity.properties_mut().set(key, value);
+        entity.properties.set(key, value);
     }
     Some(entity)
 }
 
 /// Where a text layer's text is.
-pub(crate) fn area_of(entity: &sue_core::Entity) -> Option<[f32; 4]> {
+pub(crate) fn area_of(entity: &sue_core::Layer) -> Option<[f32; 4]> {
     let text = entity.property(BOX).and_then(Value::as_str)?;
     let values: Vec<f32> = text
         .split(',')
@@ -347,19 +349,19 @@ impl SuePaint {
             return;
         }
         self.finish_typing(cx);
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let current = self
             .doc()
             .and_then(|doc| doc.layer)
-            .and_then(|layer| arena.get_by_id(layer).ok())
-            .filter(|entity| entity.class() == TEXT);
+            .and_then(|layer| arena.find_layer(layer).ok())
+            .filter(|entity| crate::doc::live_kind(entity) == Some(TEXT));
         if let Some(entity) = current
             && let Some([x0, y0, x1, y1]) = area_of(entity)
             && (x0 - 8.0..=x1 + 8.0).contains(&p.x)
             && (y0 - 8.0..=y1 + 8.0).contains(&p.y)
             && let Some(lettering) = Lettering::of(entity)
         {
-            let layer = entity.id();
+            let layer = entity.id;
             self.begin_typing(cx, Some(layer), lettering, Some(p));
             return;
         }
@@ -368,11 +370,11 @@ impl SuePaint {
         look.put(&mut lettering);
         // Inside a balloon: centered in it.
         let balloon = self.picture().and_then(|picture| {
-            crate::doc::layers(arena, picture)
+            crate::doc::layers(arena)
                 .into_iter()
                 .rev()
                 .find_map(|info| {
-                    let entity = arena.get_by_id(info.id).ok()?;
+                    let entity = arena.find_layer(info.id).ok()?;
                     let shapes = manga::decode_shapes(
                         entity.property(manga::SHAPES).and_then(Value::as_str)?,
                     );
@@ -402,8 +404,7 @@ impl SuePaint {
     ) {
         let Some([width, height]) = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .and_then(sue_model::picture::size)
+            .and_then(|_| sue_model::picture::size(cx.world.current()))
         else {
             return;
         };
@@ -425,7 +426,7 @@ impl SuePaint {
                 }
                 Self::apply(
                     cx,
-                    edit.then(ReplaceComponent::new(layer, raster, tr!("edit-text"))),
+                    edit.then(SetPixels::new(layer, raster, tr!("edit-text"))),
                 );
             }
             None => {
@@ -599,7 +600,7 @@ impl SuePaint {
         let mut before = None;
         if let Some(layer) = layer
             && let Some(bytes) =
-                crate::doc::raster_mut(&mut cx.world.arena, layer).and_then(RasterTile2D::bytes_mut)
+                crate::doc::raster_mut(cx.world.current_mut(), layer).and_then(RasterTile2D::bytes_mut)
         {
             // The old words make way for the ones being typed.
             before = Some(bytes.to_vec());
@@ -661,16 +662,15 @@ impl SuePaint {
     fn keep_typed(&mut self, cx: &mut AppletContext<'_>, typing: &Typing) {
         if let (Some(layer), Some(before)) = (typing.layer, typing.before.as_ref())
             && let Some(bytes) =
-                crate::doc::raster_mut(&mut cx.world.arena, layer).and_then(RasterTile2D::bytes_mut)
+                crate::doc::raster_mut(cx.world.current_mut(), layer).and_then(RasterTile2D::bytes_mut)
             && bytes.len() == before.len()
         {
             bytes.copy_from_slice(before);
             self.refresh_all(cx);
         }
         let unchanged = typing.layer.is_some_and(|layer| {
-            cx.world
-                .arena
-                .get_by_id(layer)
+            cx.world.current()
+                .find_layer(layer)
                 .ok()
                 .and_then(Lettering::of)
                 .is_some_and(|was| was == typing.lettering)
@@ -708,7 +708,7 @@ impl SuePaint {
     fn refresh_all(&mut self, cx: &AppletContext<'_>) {
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 

@@ -4,7 +4,7 @@
 //! keeps its grid and a change to them is a step of its history.
 
 use sue_core::txn::SetProperty;
-use sue_core::{Arena, EntityId, Value};
+use sue_core::{Document, EntityId, Value};
 
 use crate::doc::Edit;
 
@@ -22,13 +22,11 @@ pub const SHIFT_Y: &str = "paint.grid.shift_y";
 
 /// How far `picture`'s grid is moved from its origin, in pixels.
 #[must_use]
-pub fn shift_of(arena: &Arena, picture: EntityId) -> [f32; 2] {
-    let Ok(entity) = arena.get_by_id(picture) else {
-        return [0.0; 2];
-    };
+pub fn shift_of(arena: &Document, picture: EntityId) -> [f32; 2] {
     [SHIFT_X, SHIFT_Y].map(|key| {
-        entity
-            .property(key)
+        arena
+            .properties
+            .get(key)
             .and_then(Value::as_f64)
             .filter(|value| value.is_finite())
             .map_or(0.0, |value| value as f32)
@@ -39,7 +37,7 @@ pub fn shift_of(arena: &Arena, picture: EntityId) -> [f32; 2] {
 /// moved by its shift, kept within one cell of the origin since a grid
 /// moved by a whole cell looks the same.
 #[must_use]
-pub fn origin_of(arena: &Arena, picture: EntityId, size: [u32; 2]) -> [f32; 2] {
+pub fn origin_of(arena: &Document, picture: EntityId, size: [u32; 2]) -> [f32; 2] {
     let grid = Grid::of(arena, picture);
     let origin = grid.origin_in(size);
     let shift = shift_of(arena, picture);
@@ -74,26 +72,26 @@ impl Default for Grid {
 impl Grid {
     /// The grid of `picture`, the default where it has no settings.
     #[must_use]
-    pub fn of(arena: &Arena, picture: EntityId) -> Self {
-        let Ok(entity) = arena.get_by_id(picture) else {
-            return Self::default();
-        };
+    pub fn of(arena: &Document, picture: EntityId) -> Self {
         let default = Self::default();
         Self {
-            gap: entity
-                .property(GAP)
+            gap: arena
+                .properties
+                .get(GAP)
                 .and_then(Value::as_f64)
                 .map_or(default.gap, |gap| {
                     gap.clamp(*GAPS.start(), *GAPS.end()) as f32
                 }),
-            divisions: entity
-                .property(DIVISIONS)
+            divisions: arena
+                .properties
+                .get(DIVISIONS)
                 .and_then(Value::as_i64)
                 .map_or(default.divisions, |count| {
                     count.clamp(1, i64::from(MOST_DIVISIONS)) as u32
                 }),
-            origin: entity
-                .property(ORIGIN)
+            origin: arena
+                .properties
+                .get(ORIGIN)
                 .and_then(Value::as_i64)
                 .map_or(default.origin, |origin| u8::from(origin == 1)),
         }
@@ -117,7 +115,7 @@ impl Grid {
 
     /// The edit that gives `picture` this grid, or `None` when it has it.
     #[must_use]
-    pub fn apply(&self, arena: &Arena, picture: EntityId) -> Option<Edit> {
+    pub fn apply(&self, arena: &Document, picture: EntityId) -> Option<Edit> {
         if Self::of(arena, picture) == *self {
             return None;
         }

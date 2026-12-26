@@ -1,9 +1,10 @@
 //! Timelapse recording, the camera, audio, and the exports of cels,
 //! webtoons, layer comps and vectors.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
-use sue_core::{Arena, EntityId, Value};
+use sue_core::{Document, EntityId, Value};
 use sue_model::picture;
 use sue_wm::{AppletContext, FilePick, ShellRequest};
 
@@ -14,11 +15,10 @@ use crate::doc;
 
 impl SuePaint {
     /// `true` if `picture` records its timelapse.
-    pub(crate) fn recording(&self, arena: &Arena, picture: EntityId) -> bool {
+    pub(crate) fn recording(&self, arena: &Document, picture: EntityId) -> bool {
         arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(|entity| entity.property(crate::timelapse::RECORD))
+            .properties
+            .get(crate::timelapse::RECORD)
             .and_then(Value::as_bool)
             .unwrap_or(false)
     }
@@ -32,7 +32,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        if !self.recording(&cx.world.arena, picture) {
+        if !self.recording(cx.world.current(), picture) {
             return;
         }
         let Some(base) = crate::colorsets::folder(cx) else {
@@ -81,20 +81,13 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        if !self.recording(&cx.world.arena, picture) {
+        if !self.recording(cx.world.current(), picture) {
             self.set_recording(cx, picture, true);
             return;
         }
-        let kept = crate::colorsets::folder(cx).map_or(0, |base| {
-            crate::timelapse::frames(&crate::timelapse::folder(&base, picture)).len()
-        });
-        if kept == 0 {
-            self.set_recording(cx, picture, false);
-        } else {
-            self.dialog = Some(crate::dialogs::Dialog::Anim(Box::new(
-                crate::dialogs::AnimDialog::StopTimelapse(false, kept),
-            )));
-        }
+        // The dialog that asked about the frames went with the timeline, so
+        // they are kept.
+        self.set_recording(cx, picture, false);
     }
 
     /// Stops recording the timelapse, and with `delete` deletes the frames
@@ -161,8 +154,8 @@ impl SuePaint {
         self.timelapse_export = export;
         let name = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .map_or_else(|| tr!("timelapse"), |entity| entity.name().to_owned());
+            .and_then(|_| sue_model::picture::name(cx.world.current()))
+            .map_or_else(|| tr!("timelapse"), str::to_owned);
         let types = vec![sue_wm::FileType::new(&tr!("animated-gif"), &["gif"])];
         let file = format!("{name}.gif");
         cx.request(ShellRequest::PickFile(
@@ -199,39 +192,6 @@ impl SuePaint {
         });
     }
 
-    /// The current layer when it is a camera folder.
-    pub(crate) fn camera_folder(&self, arena: &Arena) -> Option<EntityId> {
-        self.layer()
-            .filter(|layer| crate::camera::is_camera(arena, *layer))
-    }
-
-    /// The frame shown and the time it is at, by the timeline's rate.
-    pub(crate) fn frame_time(&self, arena: &Arena) -> (u32, sue_core::Time) {
-        let frame = self.doc().map_or(0, |doc| doc.frame);
-        let rate = self
-            .picture()
-            .and_then(|picture| crate::anim::timeline(arena, picture))
-            .map_or(sue_core::Rate::new(24, 1), |sequence| sequence.rate);
-        (frame, crate::camera::time_of(frame, rate))
-    }
-
-    /// Where `folder`'s camera stands at the frame shown, set up or keyed.
-    pub(crate) fn camera_now(&self, arena: &Arena, folder: EntityId) -> crate::camera::Camera {
-        let (frame, time) = self.frame_time(arena);
-        if let Some((pending, at, camera)) = self.camera_pending
-            && pending == folder
-            && at == frame
-        {
-            return camera;
-        }
-        let size = self
-            .picture()
-            .and_then(|picture| arena.get_by_id(picture).ok())
-            .and_then(picture::size)
-            .unwrap_or([0, 0]);
-        crate::camera::Camera::of(arena, folder, Some(time), size)
-    }
-
     /// Asks where to write the webtoon, cut every `height` pixels and
     /// scaled to `width`.
     pub(crate) fn ask_export_webtoon(
@@ -243,8 +203,8 @@ impl SuePaint {
         self.webtoon = (height.max(1), width.max(1));
         let name = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .map_or_else(|| tr!("webtoon"), |entity| entity.name().to_owned());
+            .and_then(|_| sue_model::picture::name(cx.world.current()))
+            .map_or_else(|| tr!("webtoon"), str::to_owned);
         cx.request(ShellRequest::PickFile(
             FilePick::save(
                 Some(me_id()),
@@ -292,7 +252,7 @@ impl SuePaint {
             .and_then(|value| u8::try_from(value).ok())
             .unwrap_or(7);
         let comps: Vec<(crate::comps::Comp, PathBuf)> =
-            crate::comps::read(&cx.world.arena, picture)
+            crate::comps::read(cx.world.current())
                 .into_iter()
                 .map(|comp| {
                     let safe: String = comp
@@ -309,7 +269,7 @@ impl SuePaint {
             return;
         };
         // Shares every raster (D21): a reference count, not a copy.
-        let mut arena = cx.world.arena.clone();
+        let mut arena = cx.world.current().clone();
         let held = first.clone();
         self.run_export(cx, What::Sequence, &first, move |steps| {
             let options = RenderOptions {
@@ -320,11 +280,11 @@ impl SuePaint {
             for (index, (comp, target)) in comps.iter().enumerate() {
                 steps.go_on()?;
                 steps.part(index, comps.len(), 0.95);
-                let mut shown = crate::comps::apply(&arena, picture, comp, &comp.name);
+                let mut shown = crate::comps::apply(&arena, comp, &comp.name);
                 if shown.apply(&mut arena).is_err() {
                     continue;
                 }
-                let flat = composite::flatten(&arena, picture, options);
+                let flat = composite::flatten(&arena, options);
                 let _ = shown.revert(&mut arena);
                 let Some(flat) = flat else {
                     continue;
@@ -356,12 +316,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let Some(from) = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(picture::size)
+        let Some(from) = picture::size(cx.world.current())
         else {
             return;
         };
@@ -385,17 +340,13 @@ impl SuePaint {
         let first = name(1);
         let targets: Vec<PathBuf> = (1..=pieces).map(name).collect();
         // Shares every raster (D21): a reference count, not a copy.
-        let arena = cx.world.arena.clone();
+        let arena = cx.world.current().clone();
         let held = first.clone();
         self.run_export(cx, What::Sequence, &first, move |steps| {
-            let flat = composite::flatten(
-                &arena,
-                picture,
-                RenderOptions {
+            let flat = composite::flatten(&arena, RenderOptions {
                     paper: true,
                     drafts: false,
-                },
-            )
+                })
             .ok_or_else(|| cannot(&tr!("no-frames")))?;
             let bytes = flat.bytes().ok_or_else(|| cannot(&tr!("no-frames")))?;
             let from = [flat.width(), flat.height()];
@@ -443,146 +394,14 @@ impl SuePaint {
     /// of two folders never overwrites the other; without it, the files
     /// are `<name>-<folder>-<cel>` beside `path`. The files appear
     /// together when the last is made, and none does when it stops early.
-    pub(super) fn export_cels(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let form = self.anim_ui.pending.cels.take().unwrap_or_default();
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        if crate::anim::timeline(&cx.world.arena, picture).is_none() {
-            cx.fail(tr!("make-timeline-first-animation-timeline-new"));
-            return;
-        }
-        let extension = path.extension().map_or_else(
-            || {
-                sue_io::PICTURE_SAVE_TYPES
-                    .get(form.format)
-                    .and_then(|(_, extensions)| extensions.first())
-                    .map_or_else(|| "png".to_owned(), |ext| (*ext).to_owned())
-            },
-            |ext| ext.to_string_lossy().to_ascii_lowercase(),
-        );
-        let stem = path
-            .file_stem()
-            .map_or_else(|| tr!("cel"), |stem| stem.to_string_lossy().into_owned());
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let size = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(sue_model::picture::size)
-            .unwrap_or([1, 1]);
-        // A file name of `text`, its odd characters made plain.
-        let plain = |text: &str| -> String {
-            text.chars()
-                .map(|c| {
-                    if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
-                        c
-                    } else {
-                        '_'
-                    }
-                })
-                .collect()
-        };
-        // Which cel goes to which file, read now.
-        let mut cels: Vec<(EntityId, PathBuf)> = Vec::new();
-        for (folder, ids) in self.cels_by_folder(&cx.world.arena) {
-            let folder = plain(&folder);
-            let into = if form.per_folder {
-                dir.join(&folder)
-            } else {
-                dir.clone()
-            };
-            for cel in ids {
-                let Ok(entity) = cx.world.arena.get_by_id(cel) else {
-                    continue;
-                };
-                let name = plain(entity.name());
-                let file = if form.per_folder {
-                    format!("{name}.{extension}")
-                } else {
-                    format!("{stem}-{folder}-{name}.{extension}")
-                };
-                cels.push((cel, into.join(file)));
-            }
-        }
-        let Some((_, first)) = cels.first().cloned() else {
-            cx.notify(tr!("exported-cels", written = 0));
-            return;
-        };
-        // Shares every raster (D21): a reference count, not a copy.
-        let arena = cx.world.arena.clone();
-        let held = first.clone();
-        self.run_export(cx, What::Cels, &first, move |steps| {
-            let mut staged = Staged::default();
-            for (index, (cel, target)) in cels.iter().enumerate() {
-                steps.go_on()?;
-                steps.part(index, cels.len(), 0.95);
-                let tile = crate::composite::thumbnail(&arena, *cel, size)
-                    .and_then(|(pixels, [width, height])| {
-                        sue_core::RasterTile2D::from_bytes(
-                            width,
-                            height,
-                            sue_core::PixelFormat::Rgba8,
-                            pixels,
-                        )
-                        .ok()
-                    })
-                    .or_else(|| doc::raster(&arena, *cel).cloned());
-                let Some(tile) = tile else {
-                    continue;
-                };
-                if let Some(into) = target.parent() {
-                    staged.folder(into)?;
-                }
-                let bytes = sue_io::encode_as(&tile, &extension, 92, 7).map_err(|error| {
-                    let name = target
-                        .file_name()
-                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-                    tr!("cannot-export-2", name = name, error = error)
-                })?;
-                staged.write(target, &bytes)?;
-            }
-            let files = staged.finish(&held, steps)?;
-            Ok(Done {
-                frames: 0,
-                bytes: 0,
-                files,
-            })
-        });
+    pub(super) fn export_cels(&mut self, cx: &mut AppletContext<'_>, _path: &Path) {
+        cx.fail(tr!("make-timeline-first-animation-timeline-new"));
     }
 
     /// Puts the sound file at `path` on a new audio track of the timeline,
     /// from the frame shown.
-    pub(super) fn import_audio(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let Some(sequence) = crate::anim::timeline(&cx.world.arena, picture).cloned() else {
-            return;
-        };
-        if let Some(dir) = path.parent() {
-            self.last_dir = Some(dir.to_path_buf());
-        }
-        let name = path
-            .file_stem()
-            .map_or_else(|| tr!("audio"), |stem| stem.to_string_lossy().into_owned());
-        let extension = path
-            .extension()
-            .map(|ext| ext.to_string_lossy().to_ascii_lowercase());
-        let decoded = sue_platform::fs::read(path)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| {
-                sue_io::decode_audio(bytes, extension.as_deref()).map_err(|(error, _)| error)
-            });
-        match decoded {
-            Ok((audio, _)) => {
-                let frame = self.doc().map_or(0, |doc| doc.frame);
-                let (edit, _) = crate::anim::add_audio(picture, &sequence, &name, audio.pcm, frame);
-                Self::apply(cx, edit);
-            }
-            Err(error) => cx.fail(tr!("cannot-import", name = name, error = error)),
-        }
+    pub(super) fn import_audio(&mut self, cx: &mut AppletContext<'_>, _path: &Path) {
+        cx.fail(tr!("make-timeline-first-animation-timeline-new"));
     }
 }
 

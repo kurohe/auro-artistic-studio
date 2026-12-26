@@ -12,18 +12,15 @@
 //! first in the recent list, and work nobody saved is kept by itself
 //! (`general.autosave_seconds` after a change, and at quit) for the Hub to
 //! recover or discard. Saving and keeping run on background jobs from a
-//! snapshot of the arena, listed in the transfers ([`save`]); whether the
-//! work changed is told by the arena's revision. Opening another project keeps the unsaved work it
+//! snapshot of the documents, listed in the transfers ([`save`]); whether
+//! the work changed is told by the world's revision. Opening another project keeps the unsaved work it
 //! replaces the same way.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Align2, Id, Order, RichText, Sense};
-use sue_core::SueFile;
-use sue_io::{IngestOptions, NativeJxlPipeline, ingest_bytes, meta};
 use sue_platform::time::Instant;
 use sue_platform::{
     AudioConfig, AudioOutput, AudioSink, FramePacing, PickNews, Picking, TextureUpload,
@@ -31,7 +28,7 @@ use sue_platform::{
 };
 use sue_rice::{RiceSchema, SetRiceValues};
 use sue_wm::{
-    AppletId, AppletRole, Applets, Autosave, FilePick, Kept, RiceEdit, Shell, ShellIo,
+    AppletId, AppletRole, Applets, Autosave, FilePick, RiceEdit, Shell, ShellIo,
     ShellRequest, Theme, TransferKind, Transfers, Transport, Typing, WorkList, unix_now, widgets,
 };
 
@@ -183,10 +180,6 @@ pub struct Runtime {
     next_pick_poll: Option<Instant>,
     /// Where the open project lives, once saved or opened.
     project: Option<PathBuf>,
-    /// The open project file, so chunks this build does not know survive.
-    /// Shared, so a keep's job can start from it without a copy on the
-    /// interface thread.
-    project_file: Arc<SueFile>,
     /// The files of late and the work Sue kept (the Hub's lists).
     work: WorkList,
     /// The files brought in, written out and copied in this run.
@@ -203,12 +196,6 @@ pub struct Runtime {
     saved_at: Option<u64>,
     /// The arena's revision the work kept by this run holds.
     kept_at: Option<u64>,
-    /// The picture (or entity) whose work this run keeps; when another
-    /// is worked on, the kept work starts over under its own id.
-    kept_root: Option<sue_core::EntityId>,
-    /// The kept work as its files hold it, so the next keep adds only
-    /// what changed (`None`: the next keep writes it whole).
-    kept: Option<Kept>,
     /// The project save running on a job: its result, where it goes.
     saving: Option<(Running<SavedFile>, PathBuf)>,
     /// Where to save once the running save is done, asked for meanwhile.
@@ -236,11 +223,10 @@ pub struct Runtime {
 /// Said after opening something over unsaved work, which was kept.
 const REPLACED: &str = "; the unsaved work before it is on the Hub, under Unsaved Work";
 
-/// What a project save's job hands back: the project's file, for the
-/// next save, and how the write went.
-type SavedFile = (SueFile, Result<(), String>);
-/// What a keep's job hands back: the kept work's new state.
-type KeptWork = Result<Kept, String>;
+/// What a project save's job hands back: how the write went.
+type SavedFile = Result<(), String>;
+/// What a keep's job hands back: the project's bytes.
+type KeptWork = Vec<u8>;
 
 impl Runtime {
     /// Wraps a booted engine.
@@ -283,7 +269,6 @@ impl Runtime {
             waiting_pick: None,
             next_pick_poll: None,
             project: None,
-            project_file: Arc::default(),
             work: WorkList::default(),
             transfers: Transfers::default(),
             next_transfer_poll: None,
@@ -291,8 +276,6 @@ impl Runtime {
             next_autosave: None,
             saved_at: None,
             kept_at: None,
-            kept_root: None,
-            kept: None,
             saving: None,
             save_next: None,
             keeping: None,
@@ -348,15 +331,8 @@ impl Runtime {
             }
         }
         self.work.refresh();
-        self.autosave_seen = self.engine.world.arena.revision();
+        self.autosave_seen = self.engine.world.revision();
         self
-    }
-
-    /// The files of late and the work Sue kept (tests).
-    #[cfg(test)]
-    #[must_use]
-    pub fn work(&self) -> &WorkList {
-        &self.work
     }
 
     /// Sue's updates, for the snapshot tour to show a release without
@@ -420,7 +396,6 @@ impl Runtime {
     pub fn revision(&self) -> u64 {
         self.engine
             .world
-            .arena
             .revision()
             .wrapping_add(self.engine.world.rice.revision())
     }
@@ -435,7 +410,7 @@ impl Runtime {
                 page.clone(),
                 self.applets
                     .get(page)
-                    .and_then(|applet| applet.history_scope(&self.engine.world.arena)),
+                    .and_then(|applet| applet.history_scope(&self.engine.world)),
             ),
             None => crate::engine::HistoryKey::Sue,
         };
@@ -687,7 +662,7 @@ impl Runtime {
             match self.engine.audio.as_deref_mut() {
                 Some(sink) => {
                     self.asked_for_audio = false;
-                    self.transport.pump(&self.engine.world, sink, volume);
+                    self.transport.pump(sink, volume);
                 }
                 None if !self.asked_for_audio => {
                     self.asked_for_audio = true;
@@ -800,29 +775,11 @@ impl Runtime {
     /// After a change, keeps the work once the riced interval has passed.
     fn schedule_autosave(&mut self, now: Instant) {
         if self.next_autosave.is_none()
-            && self.engine.world.arena.revision() != self.autosave_seen
+            && self.engine.world.revision() != self.autosave_seen
             && let Some(interval) = self.autosave_interval()
         {
             self.next_autosave = Some(now + interval);
         }
-    }
-
-    /// The picture the user works on (or, when the page shows something
-    /// that is not a picture, the entity it works on). Only its work is
-    /// kept: other pictures open in the same arena are not.
-    fn focused_root(&self) -> Option<sue_core::EntityId> {
-        let arena = &self.engine.world.arena;
-        let page = self.shell.page().cloned();
-        let focus = page
-            .as_ref()
-            .and_then(|id| self.applets.get(id))
-            .and_then(|applet| applet.focus())
-            .or_else(|| self.first_page(page.as_ref()).map(|(entity, _)| entity))?;
-        let entity = arena.get_by_id(focus).ok()?;
-        if sue_model::picture::is_picture(entity) {
-            return Some(focus);
-        }
-        sue_model::picture::picture_of(arena, focus).or(Some(focus))
     }
 }
 

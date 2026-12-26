@@ -13,7 +13,6 @@ use sue_wm::{AppletContext, Theme};
 use super::canvas::anchor_ui;
 use super::fill::{Reads, check, number};
 use super::{Outcome, bare, label, note, tip};
-use crate::anim::setup::{OutputFrame, Overflow, Settings};
 use crate::doc::{self, Edit, NewPicture};
 use crate::studio::SuePaint;
 
@@ -27,6 +26,58 @@ use draw_new_project_dialog::template_ui;
 pub(crate) use draw_new_project_dialog::playback_line;
 use draw_new_project_dialog::output_frame_ui;
 use draw_new_project_dialog::timeline_ui;
+
+/// The frame round an overflow frame: its size, the point of it the output
+/// frame keeps to (0 to 8, left to right and top down) and how far it is
+/// moved from there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Overflow {
+    pub size: [u32; 2],
+    pub anchor: u8,
+    pub offset: [i32; 2],
+}
+
+/// The part of a new canvas the New dialog marks as the output frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct OutputFrame {
+    pub size: [u32; 2],
+    /// Top, bottom, left and right.
+    pub blank: [u32; 4],
+    pub title_safe: bool,
+    pub overflow: Option<Overflow>,
+}
+
+impl OutputFrame {
+    /// The overflow frame, or the output frame with its blank space.
+    pub(crate) fn canvas_size(&self) -> [u32; 2] {
+        let [top, bottom, left, right] = self.blank;
+        self.overflow.map_or(
+            [
+                self.size[0].saturating_add(left).saturating_add(right),
+                self.size[1].saturating_add(top).saturating_add(bottom),
+            ],
+            |overflow| overflow.size,
+        )
+    }
+
+    /// Where the output frame is on the canvas: x, y, width, height.
+    pub(crate) fn rect(&self) -> [i64; 4] {
+        let [width, height] = self.size.map(i64::from);
+        let [x, y] = self.overflow.map_or(
+            [i64::from(self.blank[2]), i64::from(self.blank[0])],
+            |overflow| {
+                let [outer_width, outer_height] = overflow.size.map(i64::from);
+                [
+                    (outer_width - width) * i64::from(overflow.anchor % 3) / 2
+                        + i64::from(overflow.offset[0]),
+                    (outer_height - height) * i64::from(overflow.anchor / 3) / 2
+                        + i64::from(overflow.offset[1]),
+                ]
+            },
+        );
+        [x, y, width, height]
+    }
+}
 
 /// A length unit of the New dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

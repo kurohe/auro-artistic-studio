@@ -91,24 +91,3 @@ fn runs_that_do_not_remember_leave_no_trace() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// One frame with no input, `dt` seconds after the last; returns how long
-/// egui asks to wait before the next.
-fn idle_frame(
-    runtime: &mut Runtime,
-    ctx: &egui::Context,
-    size: egui::Vec2,
-    now: Instant,
-) -> Duration {
-    let time = ctx.input(|input| input.time) + 0.016;
-    let raw = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)),
-        time: Some(time),
-        ..egui::RawInput::default()
-    };
-    let output = ctx.run_ui(raw, |ui| runtime.ui(ui, &mut NoTextures, now));
-    output
-        .viewport_output
-        .get(&egui::ViewportId::ROOT)
-        .map_or(Duration::ZERO, |viewport| viewport.repaint_delay)
-}
-

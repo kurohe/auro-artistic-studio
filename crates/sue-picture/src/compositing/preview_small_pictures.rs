@@ -1,34 +1,65 @@
 //! Small pictures: the whole picture, or one layer, over the
 //! checkerboard, and the signature that says when they are out of date.
 
-use sue_core::{Arena, ComponentKind, EntityId};
+use std::hash::{Hash, Hasher};
+
+use sue_core::{Document, EntityId, LayerContent};
 use sue_model::picture::{self, LayerKind, LayerStyle};
 
 use super::RenderOptions;
 use super::gather::{Layer, Source, gather};
 use super::rows::{checker, pixel, rows};
 
-/// The picture's and its layers' revisions, in stacking order: when this
-/// changes, the picture looks different.
-#[must_use]
-pub fn signature(arena: &Arena, picture: EntityId) -> Vec<(EntityId, u64)> {
-    let revision = |id| {
-        arena
-            .get_by_id(id)
-            .map_or(u64::MAX, sue_core::Entity::revision)
-    };
-    let mut seen = vec![(picture, revision(picture))];
-    for id in picture::layers(arena, picture) {
-        seen.push((id, revision(id)));
+/// A number that changes whenever `layer`, in the folder `parent`, may
+/// look different. Of a folder, its own settings and not its members.
+pub(super) fn layer_stamp(layer: &sue_core::Layer, parent: EntityId) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    parent.hash(&mut hasher);
+    format!("{:?}", layer.properties).hash(&mut hasher);
+    std::mem::discriminant(&layer.content).hash(&mut hasher);
+    match &layer.content {
+        // Every write gives the tiles it touches a revision never used
+        // before, so the pixels need not be read.
+        LayerContent::Raster(raster) => {
+            (raster.width(), raster.height(), raster.format()).hash(&mut hasher);
+            raster.tile_revisions().hash(&mut hasher);
+        }
+        LayerContent::Vector(lines) => format!("{lines:?}").hash(&mut hasher),
+        LayerContent::Text(text) => text.as_str().hash(&mut hasher),
+        LayerContent::Paper | LayerContent::Folder(_) => {}
     }
+    if let Some(mask) = &layer.mask {
+        mask.tile_revisions().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+fn stamp_layers(layers: &[sue_core::Layer], parent: EntityId, out: &mut Vec<(EntityId, u64)>) {
+    for layer in layers {
+        if let LayerContent::Folder(inside) = &layer.content {
+            stamp_layers(inside, layer.id, out);
+        }
+        out.push((layer.id, layer_stamp(layer, parent)));
+    }
+}
+
+/// A stamp of the picture's settings (under [`EntityId::NIL`]) and of each
+/// layer, in stacking order: when this changes, the picture may look
+/// different.
+#[must_use]
+pub fn signature(document: &Document) -> Vec<(EntityId, u64)> {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{:?}", document.properties).hash(&mut hasher);
+    let mut seen = vec![(EntityId::NIL, hasher.finish())];
+    stamp_layers(&document.layers, EntityId::NIL, &mut seen);
     seen
 }
 
 /// The whole picture at most `max` pixels a side (sampled, not filtered),
 /// over the checkerboard: opaque RGBA8 pixels and their size.
 #[must_use]
-pub fn preview(arena: &Arena, picture: EntityId, max: [u32; 2]) -> Option<(Vec<u8>, [u32; 2])> {
-    let size = picture::size(arena.get_by_id(picture).ok()?)?;
+pub fn preview(document: &Document, max: [u32; 2]) -> Option<(Vec<u8>, [u32; 2])> {
+    let size = picture::size(document)?;
     let scale = (max[0] as f32 / size[0] as f32)
         .min(max[1] as f32 / size[1] as f32)
         .min(1.0);
@@ -36,7 +67,7 @@ pub fn preview(arena: &Arena, picture: EntityId, max: [u32; 2]) -> Option<(Vec<u
         ((size[0] as f32 * scale).round() as u32).max(1),
         ((size[1] as f32 * scale).round() as u32).max(1),
     ];
-    let layers = gather(arena, picture, RenderOptions::default());
+    let layers = gather(document, RenderOptions::default());
     let mut pixels = vec![0_u8; out[0] as usize * out[1] as usize * 4];
     rows(
         &mut pixels,
@@ -63,26 +94,30 @@ pub fn preview(arena: &Arena, picture: EntityId, max: [u32; 2]) -> Option<(Vec<u
 /// A small preview of one layer, `max` pixels at most a side, over the
 /// checkerboard: RGBA8 pixels and their size.
 #[must_use]
-pub fn thumbnail(arena: &Arena, layer: EntityId, max: [u32; 2]) -> Option<(Vec<u8>, [u32; 2])> {
-    let entity = arena.get_by_id(layer).ok()?;
-    let picture_size = picture::picture_of(arena, layer)
-        .and_then(|picture| arena.get_by_id(picture).ok())
-        .and_then(picture::size);
-    let (source, size) = match LayerKind::of(entity) {
+pub fn thumbnail(
+    document: &Document,
+    layer: EntityId,
+    max: [u32; 2],
+) -> Option<(Vec<u8>, [u32; 2])> {
+    let layer = document.layer(layer)?;
+    let picture_size = picture::size(document);
+    let (source, size) = match LayerKind::of(layer) {
         LayerKind::Raster => {
-            let raster = entity.component(ComponentKind::RasterTile2D)?.as_raster()?;
+            let LayerContent::Raster(raster) = &layer.content else {
+                return None;
+            };
             let size = picture_size.unwrap_or([raster.width(), raster.height()]);
             (
                 Source::Raster {
                     raster,
-                    offset: LayerStyle::of(entity).offset,
+                    offset: LayerStyle::of(layer).offset,
                 },
                 size,
             )
         }
         LayerKind::Paper => (
             Source::Paper(
-                picture::paper_color(entity)
+                picture::paper_color(layer)
                     .to_space(sue_core::ColorSpace::Srgb)
                     .rgb,
             ),

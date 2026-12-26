@@ -1,5 +1,5 @@
 impl Runtime {
-    /// Reads a file into the arena and opens it in the first studio or tool
+    /// Reads a file into a document and opens it in the first studio or tool
     /// that works on it. A `.sue` project replaces the document. A file an
     /// applet takes itself (a Word document or a text file, for Sue Writer)
     /// goes to that applet instead.
@@ -51,7 +51,7 @@ impl Runtime {
                 return;
             }
         };
-        if SueFile::sniff(&bytes) {
+        if has_project_extension(path) && sue_paint::sue_project::sniff(&bytes) {
             match self.open_project(path, &bytes) {
                 Ok(()) => {
                     // Back in the studio it was saved from, if it takes
@@ -71,52 +71,25 @@ impl Runtime {
             self.serve_requests(textures, now);
             return;
         }
-        let width = self
-            .engine
-            .world
-            .rice
-            .get_i64("io.byte_map_width")
-            .and_then(|width| u32::try_from(width).ok())
-            .unwrap_or(64);
-        let ingested = match ingest_bytes(
-            &mut self.engine.world.arena,
-            &name,
-            bytes,
-            &NativeJxlPipeline,
-            IngestOptions {
-                byte_map_width: width,
-                clock: sue_platform::time::since_start,
-            },
-        ) {
-            Ok(ingested) => ingested,
-            Err(error) => {
+        let document = match read_document(path, &name, &bytes) {
+            Ok(document) => document,
+            Err(reason) => {
                 self.shell
-                    .notify(tr!("cannot-open", name = name, reason = error), true);
+                    .notify(tr!("cannot-open", name = name, reason = reason), true);
                 return;
             }
         };
-        let Ok(entity) = self.engine.world.arena.get_mut(ingested.handle) else {
-            return;
-        };
-        entity.set_meta(meta::SOURCE, path.display().to_string());
-        let id = entity.id();
-        let page = self
-            .engine
-            .world
-            .arena
-            .get(ingested.handle)
-            .ok()
-            .and_then(|entity| self.applets.page_for(entity));
+        let page = document
+            .layers
+            .iter()
+            .find_map(|layer| self.applets.page_for(layer));
         let Some(applet) = page else {
             // Nothing shows it: it does not stay in the project unseen.
-            let _ = self.engine.world.arena.despawn(ingested.handle);
             self.shell
                 .notify(tr!("no-studio-tool-opens-yet", name = name), true);
             return;
         };
-        if let Some(note) = ingested.note {
-            self.shell.notify(format!("{name}: {note}"), false);
-        }
+        let id = self.engine.world.open(document);
         self.remember(path, false, Some(applet.clone()));
         self.request(ShellRequest::OpenIn { entity: id, applet }, textures, now);
     }
@@ -272,22 +245,49 @@ impl Runtime {
     }
 }
 
+/// `true` for a `.sue` project (other formats are zip archives too).
+fn has_project_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("sue"))
+}
 
-/// `picture` and every entity it points at, by any relation (its layers,
-/// their models and masks, and what those point at), so the work kept
-/// for one picture holds that picture and nothing else.
-pub(crate) fn picture_closure(
-    arena: &sue_core::Arena,
-    picture: sue_core::EntityId,
-) -> std::collections::HashSet<sue_core::EntityId> {
-    let mut found = std::collections::HashSet::from([picture]);
-    let mut stack = vec![picture];
-    while let Some(at) = stack.pop() {
-        for next in arena.relations().outgoing(at) {
-            if found.insert(next) {
-                stack.push(next);
-            }
+/// The document a single file holds: a `.suepaint` as it is, anything else
+/// through the format registry, sized to its first raster layer.
+fn read_document(path: &Path, name: &str, bytes: &[u8]) -> Result<sue_core::Document, String> {
+    let title = path
+        .file_stem()
+        .map_or_else(|| name.to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let suepaint = path.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case(sue_paint::suepaint::EXTENSION)
+    });
+    let mut document = if suepaint {
+        sue_paint::suepaint::read(bytes).map_err(|error| error.to_string())?
+    } else {
+        let bundle = sue_io::formats(sue_model::registry())
+            .import(bytes, name, &sue_core::Properties::new())
+            .map_err(|error| error.to_string())?;
+        let mut document = sue_core::Document {
+            layers: bundle.layers,
+            ..sue_core::Document::default()
+        };
+        let size = document.layers.iter().find_map(|layer| match &layer.content {
+            sue_core::LayerContent::Raster(tile) => Some((tile.width(), tile.height())),
+            _ => None,
+        });
+        if let Some((width, height)) = size {
+            document
+                .properties
+                .set(sue_model::picture::WIDTH, i64::from(width));
+            document
+                .properties
+                .set(sue_model::picture::HEIGHT, i64::from(height));
         }
+        document
+    };
+    if sue_model::picture::name(&document).is_none() {
+        document
+            .properties
+            .set(sue_model::picture::NAME, title.as_str());
     }
-    found
+    Ok(document)
 }

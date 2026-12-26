@@ -7,6 +7,7 @@
 //! layer painted inside the selection, whole. Its Object to move can
 //! also be the current layer's tone dots or the picture's grid.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Pos2, Rect};
 use sue_core::EntityId;
 use sue_core::txn::SetProperty;
@@ -36,7 +37,7 @@ impl SuePaint {
         // there becomes the current one, and it is what moves.
         let clicked = sub
             .move_clicked
-            .then(|| self.layer_painted_at(&cx.world.arena, p, Exclude::default()))
+            .then(|| self.layer_painted_at(cx.world.current(), p, Exclude::default()))
             .flatten();
         if let Some(layer) = clicked
             && let Some(doc) = self.doc_mut()
@@ -59,7 +60,7 @@ impl SuePaint {
                         i64::from(y1.saturating_sub(1)),
                     ],
                 ];
-                let inside = self.layers_painted_in(&cx.world.arena, area, Exclude::default());
+                let inside = self.layers_painted_in(cx.world.current(), area, Exclude::default());
                 if inside.is_empty() {
                     cx.fail(tr!("tp-nothing-in-selection"));
                     return;
@@ -100,9 +101,9 @@ impl SuePaint {
     /// of the layer painted where the click lands) move with the drag,
     /// the layer's pixels staying where they are.
     fn tone_press(&mut self, press: &Press, sub: &SubTool, cx: &mut AppletContext<'_>) {
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let toned = |layer: &EntityId| {
-            arena.get_by_id(*layer).is_ok_and(|entity| {
+            arena.find_layer(*layer).is_ok_and(|entity| {
                 entity
                     .property(crate::effects::TONE)
                     .and_then(sue_core::Value::as_bool)
@@ -156,7 +157,7 @@ impl SuePaint {
         label: String,
         cx: &AppletContext<'_>,
     ) {
-        let Ok(found) = cx.world.arena.get_by_id(entity) else {
+        let Ok(found) = cx.world.current().find_layer(entity) else {
             return;
         };
         let before = keys.map(|key| found.property(key).cloned());
@@ -199,15 +200,15 @@ impl SuePaint {
         };
         let p = doc.view.to_picture(viewport, size, pos);
         let by = [f64::from(p.x - start.x), f64::from(p.y - start.y)];
-        if let Ok(found) = cx.world.arena.get_by_id_mut(*entity) {
+        if let Ok(found) = cx.world.current_mut().find_layer_mut(*entity) {
             for axis in 0..2 {
                 found
-                    .properties_mut()
+                    .properties
                     .set(keys[axis], (base[axis] + by[axis]).round());
             }
         }
         doc.compositor
-            .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+            .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
     }
 
     /// The tone dots or the grid taken back as if never moved (a second
@@ -222,12 +223,12 @@ impl SuePaint {
         else {
             return;
         };
-        if let Ok(found) = cx.world.arena.get_by_id_mut(entity) {
+        if let Ok(found) = cx.world.current_mut().find_layer_mut(entity) {
             put_back(found, keys, &before);
         }
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 
@@ -244,7 +245,7 @@ impl SuePaint {
         else {
             return;
         };
-        let Ok(found) = cx.world.arena.get_by_id_mut(entity) else {
+        let Ok(found) = cx.world.current_mut().find_layer_mut(entity) else {
             return;
         };
         let now = keys.map(|key| found.property(key).cloned());
@@ -261,7 +262,7 @@ impl SuePaint {
         Self::apply(cx, edit);
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 
@@ -288,17 +289,17 @@ impl SuePaint {
 
 /// `keys` of `entity` set back to `before` (removed where it had none).
 fn put_back(
-    entity: &mut sue_core::Entity,
+    entity: &mut sue_core::Layer,
     keys: [&'static str; 2],
     before: &[Option<sue_core::Value>; 2],
 ) {
     for (key, value) in keys.into_iter().zip(before) {
         match value {
             Some(value) => {
-                entity.properties_mut().set(key, value.clone());
+                entity.properties.set(key, value.clone());
             }
             None => {
-                entity.properties_mut().remove(key);
+                entity.properties.remove(key);
             }
         }
     }

@@ -4,10 +4,9 @@
 //! picture document over [`sue_model::picture`] ([`doc`]), compositing
 //! ([`composite`]), the brush engine ([`brush`]), selections ([`select`]),
 //! fills ([`fill`]), filters ([`filters`]), transforms and warps, vector
-//! lines, rulers, comic frames and balloons, animation and the camera,
-//! 3D layers, print and proof settings, PSD files and time-lapse. They
-//! are plain functions over the arena and its pixels with their own
-//! tests.
+//! lines, rulers, comic frames and balloons, light tables, print and proof
+//! settings, PSD files and time-lapse. They are plain functions over the
+//! document with their own tests.
 //!
 //! Sue Paint is the studio on top of it and re-exports these modules, so
 //! `sue_paint::composite` and `sue_picture::composite` are the same.
@@ -30,14 +29,10 @@ pub(crate) fn localize(text: &str) -> String {
     sue_lang::translate("paint", text)
 }
 
-#[path = "animation/run_animation_timeline.rs"]
-pub mod anim;
 #[path = "brushes/blend_painted_pixels.rs"]
 pub mod blend;
 #[path = "brushes/group_brush_modules.rs"]
 pub mod brush;
-#[path = "animation/frame_shots_with_camera.rs"]
-pub mod camera;
 #[path = "color/pick_drawing_colors.rs"]
 pub mod color;
 #[path = "color/colorize_from_hints.rs"]
@@ -50,22 +45,20 @@ pub mod comps;
 pub mod correct;
 #[path = "brushes/lay_decoration_shapes.rs"]
 pub mod decoration;
-#[path = "document/edit_pictures_in_arena.rs"]
+#[path = "document/edit_pictures_in_document.rs"]
 pub mod doc;
 #[path = "filters/apply_layer_effects.rs"]
 pub mod effects;
-#[path = "figures/pose_drawing_figures.rs"]
-pub mod figure;
 #[path = "selection/flood_fill_areas.rs"]
 pub mod fill;
 #[path = "filters/correct_tones_and_filter_pixels.rs"]
 pub mod filters;
 #[path = "color/map_brightness_to_gradients.rs"]
 pub mod gradient_map;
+#[path = "light_table/keep_light_tables.rs"]
+pub mod light_table;
 #[path = "manga/build_comic_pages.rs"]
 pub mod manga;
-#[path = "three_d/load_3d_model_files.rs"]
-pub mod model3d;
 #[path = "files/lay_out_pages_for_print.rs"]
 pub mod print;
 #[path = "color/preview_color_profiles.rs"]
@@ -82,9 +75,7 @@ pub mod select;
 pub mod smart;
 #[path = "document/offer_canvas_templates.rs"]
 pub mod templates;
-#[path = "three_d/render_3d_layers.rs"]
-pub mod three;
-#[path = "animation/record_painting_timelapse.rs"]
+#[path = "timelapse/record_painting_timelapse.rs"]
 pub mod timelapse;
 #[path = "tools/define_tools_and_sub_tools.rs"]
 pub mod tools;

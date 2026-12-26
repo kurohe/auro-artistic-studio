@@ -13,8 +13,6 @@ pub(crate) mod auto_action;
 mod auto_settings;
 #[path = "../tools/draw_brush_size_panel.rs"]
 mod brush_size;
-#[path = "../animation/draw_cels_panel.rs"]
-pub(crate) mod cels;
 #[path = "../color/draw_color_panel.rs"]
 mod color;
 #[path = "../color/draw_color_set_panel.rs"]
@@ -47,8 +45,6 @@ mod sub_tool;
 pub(crate) mod sub_tool_detail;
 #[path = "../navigation/draw_sub_view_panel.rs"]
 mod sub_view;
-#[path = "../animation/draw_timeline_panel.rs"]
-pub(crate) mod timeline;
 #[path = "../tools/draw_tool_panel.rs"]
 pub(crate) mod tool;
 #[path = "../tools/draw_tool_property_panel.rs"]
@@ -291,12 +287,12 @@ impl SuePaint {
         match palette {
             Palette::Material => self.material_panel(ui, body, cx, theme),
             Palette::LayerProperty => {
-                let current = self.layer_info(&cx.world.arena);
+                let current = self.layer_info(cx.world.current());
                 let mut inner = child(ui, body.shrink(8.0), "layer-property-palette");
                 self.layer_property(&mut inner, current.as_ref(), cx, theme);
             }
             Palette::History => self.history_tab(ui, body, cx, theme),
-            Palette::Cels => self.cels_tab(ui, body, cx, theme),
+            Palette::Cels => {}
             Palette::SubView => self.sub_view(ui, body.shrink(6.0), cx, theme),
             Palette::AutoAction => self.auto_tab(ui, body, cx, theme),
             Palette::ItemBank => self.item_bank_tab(ui, body, cx, theme),

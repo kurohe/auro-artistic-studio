@@ -96,7 +96,7 @@ fn patch_layout(
     ))
 }
 
-/// Pixels an edit changed in one entity's raster base: a brush stroke, a
+/// Pixels an edit changed in one layer's raster: a brush stroke, a
 /// fill or a filter. Only the touched rectangles are stored, before and
 /// after; apply writes `after`, revert writes `before`. Usually recorded
 /// with [`crate::UndoStack::record`] once the edit happened in place.
@@ -117,7 +117,7 @@ impl RasterEdit {
         }
     }
 
-    /// The edited entity.
+    /// The edited layer.
     #[must_use]
     pub fn id(&self) -> EntityId {
         self.id
@@ -135,12 +135,9 @@ impl RasterEdit {
         self.patches.is_empty()
     }
 
-    fn write(&self, arena: &mut Arena, after: bool) -> Result<(), TxnError> {
-        let entity = arena.get_by_id_mut(self.id)?;
-        let Some(ComponentData::RasterTile2D(raster)) =
-            entity.component_mut(ComponentKind::RasterTile2D)
-        else {
-            return Err(TxnError::new("the entity has no raster"));
+    fn write(&self, document: &mut Document, after: bool) -> Result<(), TxnError> {
+        let LayerContent::Raster(raster) = &mut layer_mut(document, self.id)?.content else {
+            return Err(TxnError::new("the layer has no raster"));
         };
         // Check every patch first, so a bad one changes nothing.
         for patch in &self.patches {
@@ -159,16 +156,16 @@ impl RasterEdit {
     }
 }
 
-impl ReversibleTransaction<Arena> for RasterEdit {
+impl ReversibleTransaction<Document> for RasterEdit {
     fn label(&self) -> String {
         self.label.clone()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.write(arena, true)
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.write(document, true)
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.write(arena, false)
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.write(document, false)
     }
 }

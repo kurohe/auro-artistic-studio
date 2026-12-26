@@ -1,5 +1,6 @@
 //! The exposure sheet: its dialog, and CSV out and back.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::Path;
 
 use egui::RichText;
@@ -25,16 +26,16 @@ impl SuePaint {
     ) -> crate::dialogs::Outcome {
         use crate::dialogs::Outcome;
         let mut outcome = Outcome::Open;
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             return Outcome::Cancel;
         };
         let folders = anim::folders(&sequence);
-        let names: Vec<(EntityId, String)> = doc::layers(&cx.world.arena, picture)
+        let names: Vec<(EntityId, String)> = doc::layers(cx.world.current())
             .into_iter()
             .rev()
             .filter(|info| info.kind == sue_model::picture::LayerKind::Raster)
             .filter_map(|info| {
-                let entity = cx.world.arena.get_by_id(info.id).ok()?;
+                let entity = cx.world.current().find_layer(info.id).ok()?;
                 Some((info.id, entity.name().to_owned()))
             })
             .collect();
@@ -56,7 +57,7 @@ impl SuePaint {
                 (
                     *track,
                     anim::track_folder(&sequence.tracks[*track])
-                        .map(|folder| anim::cels(&cx.world.arena, picture, folder)),
+                        .map(|folder| anim::cels(cx.world.current(), picture, folder)),
                 )
             })
             .collect();
@@ -79,7 +80,7 @@ impl SuePaint {
                         for track in &folders {
                             ui.label(
                                 RichText::new(anim::track_name(
-                                    &cx.world.arena,
+                                    cx.world.current(),
                                     &sequence.tracks[*track],
                                 ))
                                 .strong(),
@@ -135,10 +136,10 @@ impl SuePaint {
                 None => anim::unassign(&sequence, track, frame, length),
             };
             Self::apply(cx, anim::set(picture, changed, &tr!("exposure-sheet")));
-            self.go_to_frame(&cx.world.arena, i64::from(frame));
+            self.go_to_frame(cx.world.current(), i64::from(frame));
         }
         if let Some(frame) = go {
-            self.go_to_frame(&cx.world.arena, i64::from(frame));
+            self.go_to_frame(cx.world.current(), i64::from(frame));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(tr!("close")).clicked() {
@@ -150,16 +151,16 @@ impl SuePaint {
 
     /// Writes the exposure sheet to `path` as CSV.
     pub(crate) fn export_exposure_sheet(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some((_, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, length)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         if let Some(dir) = path.parent() {
             self.last_dir = Some(dir.to_path_buf());
         }
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let text = anim::sheet_csv(&anim::named(arena, &sequence), length, |cel| {
             arena
-                .get_by_id(cel)
+                .find_layer(cel)
                 .map_or_else(|_| "?".to_owned(), |entity| entity.name().to_owned())
         });
         match write_atomic(path, text.as_bytes()) {
@@ -171,7 +172,7 @@ impl SuePaint {
     /// Reads an exposure sheet's CSV from `path` onto the timeline, cels
     /// found by their layer names, as one undo step.
     pub(crate) fn import_exposure_sheet(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         if let Some(dir) = path.parent() {
@@ -184,8 +185,8 @@ impl SuePaint {
                 return;
             }
         };
-        let arena = &cx.world.arena;
-        let layers: Vec<EntityId> = doc::layers(arena, picture)
+        let arena = cx.world.current();
+        let layers: Vec<EntityId> = doc::layers(arena)
             .into_iter()
             .map(|info| info.id)
             .collect();
@@ -204,7 +205,7 @@ impl SuePaint {
                     );
                 pool.into_iter().find(|id| {
                     arena
-                        .get_by_id(*id)
+                        .find_layer(*id)
                         .is_ok_and(|entity| entity.name() == name)
                 })
             });

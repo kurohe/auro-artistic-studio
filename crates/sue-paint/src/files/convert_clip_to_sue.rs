@@ -4,6 +4,7 @@
 //! bitmaps and every column Sue does not map, with the fingerprint of
 //! the entity as it was made here (see [`super::print`]).
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_core::txn::{Relate, SpawnEntity};
 use sue_core::{CHILD, Color, Entity, EntityId, OrderKey, PixelFormat, RasterTile2D, Relation};
 use sue_io::clip::{
@@ -468,7 +469,7 @@ pub fn new_picture(
     // The timeline may have keyed a layer after its fingerprint was taken:
     // each is taken again from the layer as it ends up.
     for (_, id) in &paths {
-        let Ok(entity) = made.get_by_id(*id) else {
+        let Ok(entity) = made.find_layer(*id) else {
             continue;
         };
         let now = print::layer(entity, None);
@@ -479,7 +480,7 @@ pub fn new_picture(
         else {
             continue;
         };
-        if let Ok(entity) = made.get_by_id_mut(*id) {
+        if let Ok(entity) = made.find_layer_mut(*id) {
             entity.set_ext(Box::new(Foreign {
                 fingerprint: now,
                 ..foreign
@@ -499,7 +500,7 @@ pub fn new_picture(
 
 /// The edit that brings everything in `arena` into another arena, with
 /// its ids and relations, as one step named `label`.
-fn settled(mut arena: sue_core::Arena, label: &str) -> Edit {
+fn settled(mut arena: sue_core::Document, label: &str) -> Edit {
     let relations: Vec<_> = arena.relations().iter().collect();
     let handles: Vec<_> = arena.iter().map(|(handle, _)| handle).collect();
     let mut edit = Edit::new(label);
@@ -522,19 +523,19 @@ fn settled(mut arena: sue_core::Arena, label: &str) -> Edit {
 /// # Errors
 /// When a bitmap is broken.
 pub fn into_picture(
-    arena: &sue_core::Arena,
+    arena: &sue_core::Document,
     picture: EntityId,
     current: Option<EntityId>,
     doc: &ClipDocument,
     label: &str,
 ) -> Result<(Edit, Report), String> {
-    let (keys, folder) = doc::landing(arena, picture, current, 1);
-    let low = doc::layers(arena, picture)
+    let (keys, folder) = doc::landing(arena, current);
+    let low = doc::layers(arena)
         .into_iter()
         .map(|info| info.order)
         .filter(|order| keys.first().is_some_and(|key| order < key))
         .max();
-    let high = doc::layers(arena, picture)
+    let high = doc::layers(arena)
         .into_iter()
         .map(|info| info.order)
         .filter(|order| keys.first().is_some_and(|key| order > key))

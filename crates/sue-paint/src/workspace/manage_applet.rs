@@ -1,12 +1,10 @@
 //! Sue Paint as an applet: what it tells the shell and answers it.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::Path;
 
 use egui::{Ui, vec2};
-use sue_core::txn::{Batch, SpawnEntity};
-use sue_core::{CHILD, ComponentKind, Entity, EntityId, PixelFormat, Relation, Value};
-use sue_model::class;
-use sue_model::picture;
+use sue_core::{EntityId, Layer, LayerContent, Value};
 use sue_rice::{RiceDeclaration, RiceParameter};
 use sue_wm::{
     AppletContext, AppletId, AppletManifest, AppletRole, Choice, Facts, FilePick, PaletteEntry,
@@ -15,7 +13,6 @@ use sue_wm::{
 
 use super::{
     BRUSHES, ID, KEYS_SECTION, SOUNDS, SuePaint, has_extension, opens, shortcut_table,
-    to_rgba,
 };
 use crate::dialogs::{Dialog, NewDialog, PressureDialog};
 
@@ -250,8 +247,8 @@ impl SueApplet for SuePaint {
 
     /// A layered picture is a canvas as it is; a flat picture becomes one
     /// when it is handed over (see `take_entity`).
-    fn accepts(&self, entity: &Entity) -> bool {
-        picture::is_picture(entity) || sue_io::is_flat_picture(entity)
+    fn accepts(&self, layer: &Layer) -> bool {
+        matches!(layer.content, LayerContent::Raster(_))
     }
 
     fn focus(&self) -> Option<EntityId> {
@@ -259,7 +256,7 @@ impl SueApplet for SuePaint {
     }
 
     /// Each canvas has its own history.
-    fn history_scope(&self, _: &sue_core::Arena) -> Option<EntityId> {
+    fn history_scope(&self, _: &sue_wm::World) -> Option<EntityId> {
         self.picture()
     }
 
@@ -288,7 +285,8 @@ impl SueApplet for SuePaint {
         self.viewport.is_positive().then_some(self.viewport)
     }
 
-    fn unsaved(&self, arena: &sue_core::Arena) -> Vec<(String, String)> {
+    fn unsaved(&self, world: &sue_wm::World) -> Vec<(String, String)> {
+        let arena = world.current();
         self.docs
             .iter()
             .filter(|doc| {
@@ -298,7 +296,7 @@ impl SueApplet for SuePaint {
                     .is_some_and(|clean| *clean != version)
             })
             .filter_map(|doc| {
-                let name = arena.get_by_id(doc.picture).ok()?.name().to_owned();
+                let name = sue_model::picture::name(arena)?.to_owned();
                 Some((doc.picture.to_string(), name))
             })
             .collect()
@@ -316,14 +314,15 @@ impl SueApplet for SuePaint {
         self.run("file.save", cx);
     }
 
-    fn window_title(&self, arena: &sue_core::Arena) -> Option<String> {
+    fn window_title(&self, world: &sue_wm::World) -> Option<String> {
+        let arena = world.current();
         let Some(doc) = self.docs.get(self.active) else {
             return Some(tr!("paint-window-title-empty"));
         };
-        let picture = arena.get_by_id(doc.picture).ok()?;
-        let [width, height] = sue_model::picture::size(picture)?;
-        let dpi = picture
-            .property(sue_model::picture::DPI)
+        let [width, height] = sue_model::picture::size(arena)?;
+        let dpi = arena
+            .properties
+            .get(sue_model::picture::DPI)
             .and_then(Value::as_f64)
             .unwrap_or(72.0);
         let (_, _, version) = doc.compositor.display();
@@ -349,7 +348,11 @@ impl SueApplet for SuePaint {
             "paint-window-title",
             name = self
                 .save_title(doc.picture)
-                .unwrap_or_else(|| picture.name().to_owned()),
+                .unwrap_or_else(|| {
+                    sue_model::picture::name(arena)
+                        .unwrap_or_default()
+                        .to_owned()
+                }),
             unsaved = if unsaved { "*" } else { "" },
             width = width.to_string(),
             height = height.to_string(),
@@ -363,88 +366,19 @@ impl SueApplet for SuePaint {
         if !matches!(purpose, "open" | "adopt") {
             return;
         }
-        if cx.arena().get_by_id(entity).is_ok_and(picture::is_picture) {
-            // A layered picture opens as it is.
-            self.activate(&cx.world.arena, entity);
+        // The id names an open picture, or a layer inside one.
+        let found = if cx.world.documents.contains_key(&entity) {
+            Some(entity)
+        } else {
+            cx.world
+                .documents
+                .iter()
+                .find_map(|(id, document)| document.layer(entity).map(|_| *id))
+        };
+        if let Some(canvas) = found {
+            cx.world.current = Some(canvas);
+            self.activate(&cx.world, canvas);
             self.studio_shown = true;
-            return;
-        }
-        // Pixels that are a canvas's layer already (a flat picture Sue
-        // Paint took before still reads as one) open that canvas.
-        let canvas = cx
-            .arena()
-            .relations()
-            .parent(entity, CHILD)
-            .filter(|&parent| cx.arena().get_by_id(parent).is_ok_and(picture::is_picture));
-        if let Some(canvas) = canvas {
-            self.activate(&cx.world.arena, canvas);
-            self.studio_shown = true;
-            return;
-        }
-        // Any other picture becomes a layered picture whose layer is that
-        // very entity, and Sue Paint opens on it.
-        let name = cx.arena().get_by_id(entity).map_or_else(
-            |_| tr!("picture"),
-            |found| {
-                Path::new(found.name()).file_stem().map_or_else(
-                    || found.name().to_owned(),
-                    |stem| stem.to_string_lossy().into_owned(),
-                )
-            },
-        );
-        // Gray and float pixels cannot be painted on as they are. The
-        // canvas gets an 8-bit copy, and the picture itself stays as it
-        // was: nothing of it is lost, and Save asks where to write.
-        let copy = cx.arena().get_by_id(entity).ok().and_then(|found| {
-            let raster = found.component(ComponentKind::RasterTile2D)?.as_raster()?;
-            (raster.format() != PixelFormat::Rgba8).then(|| {
-                let source = found.meta(sue_io::meta::SOURCE).map(str::to_owned);
-                (to_rgba(raster), source)
-            })
-        });
-        if let Some((rgba, source)) = copy {
-            let (width, height) = (rgba.width(), rgba.height());
-            if width > doc::MAX_SIDE || height > doc::MAX_SIDE {
-                cx.fail(tr!(
-                    "picture-must-most-pixels-side",
-                    MAX_SIDE = doc::MAX_SIDE
-                ));
-                return;
-            }
-            let mut image = Entity::empty(name.clone(), class::IMAGE)
-                .with_property(picture::WIDTH, i64::from(width))
-                .with_property(picture::HEIGHT, i64::from(height))
-                .with_property(picture::DPI, 72.0);
-            if let Some(source) = source {
-                image = image.with_meta(sue_io::meta::SOURCE, source);
-            }
-            let picture_id = image.id();
-            let layer = Entity::new(name.clone(), rgba).with_class(class::LAYER);
-            let layer_id = layer.id();
-            let edit = Batch::new(tr!("open-in-sue-paint", name = name.as_str()))
-                .then(SpawnEntity::new(image))
-                .then(
-                    SpawnEntity::new(layer).with_relation(
-                        Relation::new(picture_id, CHILD, layer_id)
-                            .ordered(sue_core::OrderKey::default()),
-                    ),
-                );
-            if Self::apply(cx, edit) {
-                self.activate(&cx.world.arena, picture_id);
-                self.saved_at.insert(picture_id, cx.history.cursor());
-                self.studio_shown = true;
-            }
-            return;
-        }
-        match doc::adopt(cx.arena(), entity, &name) {
-            Ok((edit, picture)) => {
-                if Self::apply(cx, edit) {
-                    self.activate(&cx.world.arena, picture);
-                    self.came_from_picture(cx, entity, picture);
-                    self.studio_shown = true;
-                }
-            }
-            Err(error) => cx.fail(error),
         }
     }
 
@@ -453,7 +387,7 @@ impl SueApplet for SuePaint {
             self.studio_shown = true;
         }
         let recorded = cx.history.len();
-        let unkeyed = self.unkeyed_cels(&cx.world.arena);
+        let unkeyed = self.unkeyed_cels(cx.world.current());
         self.take_picked(pick, path, cx);
         // A picture that came in as a layer of an animation folder
         // shows on its timeline at once.
@@ -578,7 +512,7 @@ impl SueApplet for SuePaint {
             return false;
         }
         self.studio_shown = true;
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         self.run(name, cx);
         true
     }
@@ -780,6 +714,7 @@ impl SuePaint {
             "import" => self.take_file(cx, path),
             "layer" => self.open_picked(cx, path, true),
             "import-layers" => self.open_picked(cx, path, true),
+            "model3d" => self.import_model(cx, path),
             "file-object" => self.make_file_object(cx, path),
             "batch-import" => self.batch_import(cx, path),
             "brush-import" => self.import_brushes(cx, path),
@@ -794,20 +729,12 @@ impl SuePaint {
                 }
             }
             "save-as" => self.save_as_to(cx, path),
-            "anim-gif" => self.export_animation(cx, path, true),
             "webtoon" => self.export_webtoon(cx, path),
             "vectors" => self.export_vectors(cx, path),
             "layer-comps" => self.export_comps(cx, path),
-            "exposure-sheet-out" => self.export_exposure_sheet(cx, path),
-            "light-table-file" => self.light_table_file(cx, path),
-            "exposure-sheet-in" => self.import_exposure_sheet(cx, path),
             "anim-cels" => self.export_cels(cx, path),
             "timelapse" => self.export_timelapse(cx, path),
-            "anim-sequence" => self.export_animation(cx, path, false),
             "subview" => self.add_reference(path, cx),
-            "model3d" => self.import_3d(cx, path),
-            "anim-audio" => self.import_audio(cx, path),
-            "anim-sound" => self.write_audio(cx, path),
             "colorset-import" => self.import_color_set(cx, path),
             "colorset-export" => self.export_color_set(cx, path),
             _ => {}

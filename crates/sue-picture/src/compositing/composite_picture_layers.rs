@@ -1,4 +1,4 @@
-//! Compositing: a picture's layers, read from the arena, laid over each
+//! Compositing: a picture's layers, read from its document, laid over each
 //! other with the shared blend modes ([`sue_model::BlendMode`]).
 //!
 //! [`render`] composites any rectangle (exports, merges, the eyedropper).
@@ -33,10 +33,9 @@ mod view;
 
 pub use preview::{preview, signature, thumbnail};
 pub use stroke::view_step;
-pub(crate) use tiles::each_index;
 pub use view::{FrameView, Skin, flatten_view, render_view};
 
-use sue_core::{Arena, EntityId, RasterTile2D};
+use sue_core::{Document, EntityId, RasterTile2D};
 use sue_model::picture;
 
 use gather::Occupancy;
@@ -134,23 +133,23 @@ pub trait LiveStroke: Send + Sync + std::fmt::Debug {
     fn over(&self, x: i64, y: i64, under: [f32; 4]) -> [f32; 4];
 }
 
-/// Composites the rectangle `[x0, y0, x1, y1]` of `picture` as straight
+/// Composites the rectangle `[x0, y0, x1, y1]` of `document` as straight
 /// RGBA8, row by row.
 #[must_use]
-pub fn render(arena: &Arena, picture: EntityId, rect: [u32; 4], options: RenderOptions) -> Vec<u8> {
-    render_view(arena, picture, rect, options, None)
+pub fn render(document: &Document, rect: [u32; 4], options: RenderOptions) -> Vec<u8> {
+    render_view(document, rect, options, None)
 }
 
 /// The whole picture flattened into one straight RGBA8 raster.
 #[must_use]
-pub fn flatten(arena: &Arena, picture: EntityId, options: RenderOptions) -> Option<RasterTile2D> {
-    flatten_view(arena, picture, options, None)
+pub fn flatten(document: &Document, options: RenderOptions) -> Option<RasterTile2D> {
+    flatten_view(document, options, None)
 }
 
-/// The screen image of one picture, kept in step with the arena.
+/// The screen image of one picture, kept in step with its document. One
+/// compositor serves one document.
 #[derive(Debug)]
 pub struct Compositor {
-    picture: EntityId,
     size: [u32; 2],
     display: Vec<u8>,
     seen: Vec<(EntityId, u64)>,
@@ -179,9 +178,9 @@ pub struct Compositor {
     /// There was no memory for the screen image, and nobody was told yet.
     starved: bool,
     /// What each tile showed when the screen image was last known to
-    /// match the arena (see [`Looks`]).
+    /// match the document (see [`Looks`]).
     looks: Option<Looks>,
-    /// How many looks in a row found the arena unchanged while the looks
+    /// How many looks in a row found the document unchanged while the looks
     /// were out of date.
     calm: u8,
     /// The composited tiles kept, for a state of the layers seen again.
@@ -207,9 +206,9 @@ pub struct Compositor {
 }
 
 /// What each 64 pixel tile of the picture showed, as a number a tile
-/// (see `tiles::tile_hashes`), at the arena state `signature`. The screen
+/// (see `tiles::tile_hashes`), at the document state `signature`. The screen
 /// image is trusted to match them only while the compositor's own record
-/// of the arena is that same signature: a stroke repaints its tiles and
+/// of the document is that same signature: a stroke repaints its tiles and
 /// moves the record on without them.
 #[derive(Debug)]
 struct Looks {
@@ -226,12 +225,11 @@ fn next_version() -> u64 {
 }
 
 impl Compositor {
-    /// A compositor for `picture`; it renders on the first [`Self::sync`].
+    /// A compositor; it renders on the first [`Self::sync`].
     #[must_use]
-    pub fn new(picture: EntityId) -> Self {
+    pub fn new() -> Self {
         let version = next_version();
         Self {
-            picture,
             size: [0, 0],
             display: Vec::new(),
             seen: Vec::new(),
@@ -278,10 +276,10 @@ impl Compositor {
     /// layer from now on, or stops showing one (`None`: the stroke was
     /// merged into the layer, or given up). What the old and the new
     /// stroke cover is composited again at once.
-    pub fn set_live(&mut self, arena: &Arena, live: Option<std::sync::Arc<dyn LiveStroke>>) {
+    pub fn set_live(&mut self, document: &Document, live: Option<std::sync::Arc<dyn LiveStroke>>) {
         let mut rects = Vec::new();
         for stroke in self.live.iter().chain(live.iter()) {
-            if let Some(rect) = self.live_rect(arena, stroke.as_ref()) {
+            if let Some(rect) = self.live_rect(document, stroke.as_ref()) {
                 rects.push(rect);
             }
         }
@@ -291,7 +289,7 @@ impl Compositor {
             .map(|stroke| stroke.layer());
         self.live = live;
         if !rects.is_empty() && self.size != [0, 0] {
-            self.refresh_rects(arena, &rects, painted);
+            self.refresh_rects(document, &rects, painted);
         }
     }
 
@@ -302,11 +300,11 @@ impl Compositor {
     }
 
     /// The picture pixels `stroke` may change, cut to the picture.
-    fn live_rect(&self, arena: &Arena, stroke: &dyn LiveStroke) -> Option<[u32; 4]> {
+    fn live_rect(&self, document: &Document, stroke: &dyn LiveStroke) -> Option<[u32; 4]> {
         let [x0, y0, x1, y1] = stroke.bounds()?;
-        let offset = arena
-            .get_by_id(stroke.layer())
-            .map(|entity| picture::LayerStyle::of(entity).offset)
+        let offset = document
+            .layer(stroke.layer())
+            .map(|layer| picture::LayerStyle::of(layer).offset)
             .unwrap_or_default();
         // In the layer's own picture pixels, unclamped: the frame may
         // move them onto the canvas from outside it.
@@ -319,7 +317,7 @@ impl Compositor {
         ];
         // Where the canvas shows them, cut to the picture.
         let [x0, y0, x1, y1] = *self
-            .shown_rects(arena, &[rect], Some(stroke.layer()))
+            .shown_rects(document, &[rect], Some(stroke.layer()))
             .first()?;
         let rect = [
             x0.min(self.size[0]),
@@ -328,12 +326,6 @@ impl Compositor {
             y1.min(self.size[1]),
         ];
         (rect[0] < rect[2] && rect[1] < rect[3]).then_some(rect)
-    }
-
-    /// The picture it shows.
-    #[must_use]
-    pub fn picture(&self) -> EntityId {
-        self.picture
     }
 
     /// Opaque RGBA8 pixels for the screen (a checkerboard shows through
@@ -383,15 +375,17 @@ impl Compositor {
         Some(rects)
     }
 
-    fn signature(&self, arena: &Arena) -> Vec<(EntityId, u64)> {
-        signature(arena, self.picture)
-    }
-
     /// Recomposites what the layers changed since the last look: the
     /// tiles that show something else, all of them at once. Returns
     /// `true` if the image changed.
-    pub fn sync(&mut self, arena: &Arena) -> bool {
-        self.follow(arena, None)
+    pub fn sync(&mut self, document: &Document) -> bool {
+        self.follow(document, None)
+    }
+}
+
+impl Default for Compositor {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

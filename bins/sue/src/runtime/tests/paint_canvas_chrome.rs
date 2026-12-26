@@ -11,20 +11,6 @@ fn paint_id() -> AppletId {
     AppletId::new(sue_paint::ID).unwrap()
 }
 
-/// A file dropped on Sue's window, as the system hands it over.
-#[derive(Debug)]
-struct Dropped(PathBuf);
-
-impl egui::DroppedFile for Dropped {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        std::fs::read(&self.0).map_err(|error| error.to_string())
-    }
-}
-
 /// One frame of the window of the view named `key`, 960 by 640 points,
 /// with `events`, as the desktop host draws it; what it drew.
 fn view_frame(driver: &mut PaintDriver, key: &str, events: Vec<egui::Event>) -> egui::FullOutput {

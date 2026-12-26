@@ -41,7 +41,7 @@ use crate::dock::Palette;
 use crate::panels::header;
 use crate::studio::SuePaint;
 
-pub(crate) type Edit = sue_core::txn::Batch<sue_core::Arena>;
+pub(crate) type Edit = sue_core::txn::Batch<sue_core::Document>;
 
 /// How big the cels' pictures on the timeline are, as Clip Studio Paint's
 /// Thumbnail Size: None to Largest.

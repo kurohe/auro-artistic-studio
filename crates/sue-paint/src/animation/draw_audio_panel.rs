@@ -3,6 +3,7 @@
 //! clip, and File, Export Animation, Audio (the mixed sound through the
 //! export dialog's sound page).
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::Path;
 
 use sue_core::txn::ReplaceComponent;
@@ -38,9 +39,9 @@ pub(crate) fn peaks(pcm: &PCMFloat1D, columns: usize) -> Vec<f32> {
 }
 
 /// The sound of an audio clip: its entity's samples.
-fn clip_sound(arena: &sue_core::Arena, source: EntityId) -> Option<&PCMFloat1D> {
+fn clip_sound(arena: &sue_core::Document, source: EntityId) -> Option<&PCMFloat1D> {
     arena
-        .get_by_id(source)
+        .find_layer(source)
         .ok()?
         .component(sue_core::ComponentKind::PCMFloat1D)?
         .as_pcm()
@@ -49,7 +50,7 @@ fn clip_sound(arena: &sue_core::Arena, source: EntityId) -> Option<&PCMFloat1D> 
 impl SuePaint {
     /// Opens Audio Clip Settings for audio track `track` of the timeline.
     pub(crate) fn ask_audio_clip(&mut self, cx: &mut AppletContext<'_>, track: usize) {
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let Some(clip) = sequence
@@ -61,7 +62,7 @@ impl SuePaint {
             cx.fail(tr!("pick-an-audio-clip-first"));
             return;
         };
-        let seconds = clip_sound(&cx.world.arena, clip.source).map_or_else(
+        let seconds = clip_sound(cx.world.current(), clip.source).map_or_else(
             || clip.duration.seconds(),
             |pcm| pcm.frames() as f64 / f64::from(pcm.sample_rate().max(1)),
         );
@@ -81,7 +82,7 @@ impl SuePaint {
     /// Opens Audio Clip Settings for the audio clip the timeline points
     /// at: the current track when it is an audio track, else the first.
     pub(crate) fn ask_audio_clip_here(&mut self, cx: &mut AppletContext<'_>) {
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
@@ -99,7 +100,7 @@ impl SuePaint {
     /// Keeps Audio Clip Settings: the volume on the clip, and the cuts and
     /// fades into its sound, all as one undo step.
     pub(crate) fn audio_clip_ok(&mut self, cx: &mut AppletContext<'_>, form: &AudioClipForm) {
-        let Some((picture, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let Some(clip) = sequence
@@ -115,7 +116,7 @@ impl SuePaint {
             anim::with_volume(&sequence, form.track, AudioClipForm::factor(form.volume_db));
         let mut edit = Edit::new(label.clone());
         if form.changes_sound() {
-            let Some(pcm) = clip_sound(&cx.world.arena, clip.source) else {
+            let Some(pcm) = clip_sound(cx.world.current(), clip.source) else {
                 return;
             };
             let sound = match sue_io::transform_sound(pcm, &form.options()) {
@@ -151,11 +152,11 @@ impl SuePaint {
     /// File, Export Animation, Audio: the timeline's sound mixed, through
     /// the export dialog's sound page.
     pub(crate) fn ask_export_audio(&mut self, cx: &mut AppletContext<'_>) {
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
-        if anim::mix(&cx.world.arena, &sequence).is_none() {
+        if anim::mix(cx.world.current(), &sequence).is_none() {
             cx.fail(tr!("the-timeline-has-no-sound"));
             return;
         }
@@ -186,8 +187,8 @@ impl SuePaint {
         self.anim_ui.sound_settings = Some(dialog.sound);
         let name = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .map_or_else(|| tr!("animation"), |entity| entity.name().to_owned());
+            .and_then(|_| sue_model::picture::name(cx.world.current()))
+            .map_or_else(|| tr!("animation"), str::to_owned);
         cx.request(ShellRequest::PickFile(
             FilePick::save(
                 Some(sue_wm::AppletId::new(crate::ID).expect("a valid id")),
@@ -206,10 +207,10 @@ impl SuePaint {
     /// Writes the timeline's sound to `path` with the sound page's
     /// settings.
     pub(crate) fn write_audio(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
-        let Some(pcm) = anim::mix(&cx.world.arena, &sequence) else {
+        let Some(pcm) = anim::mix(cx.world.current(), &sequence) else {
             cx.fail(tr!("the-timeline-has-no-sound"));
             return;
         };

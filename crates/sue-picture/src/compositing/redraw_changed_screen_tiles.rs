@@ -12,11 +12,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use sue_core::pixels::TILE_SIZE;
-use sue_core::{Arena, RasterTile2D};
+use sue_core::{Document, EntityId, RasterTile2D};
 
 use super::gather::{Layer, Source, gather_view, prepare};
+use super::preview::layer_stamp;
 use super::rows::{fold_picked, fold_plain_picked, pick_rows, picks, picks_plain, shown};
-use super::{Compositor, RenderOptions, next_version, workers};
+use super::{Compositor, RenderOptions, next_version, signature, workers};
 
 /// Side of a tile of the screen image (an [`Occupancy`] tile).
 pub(super) const TILE: u32 = 64;
@@ -44,7 +45,7 @@ fn mix(a: u64, b: u64) -> u64 {
 /// anything else the picture does not show. Without `pixels`, the writes
 /// to its raster and mask are left out, for a caller that stamps them a
 /// tile at a time (see [`pixels_under`]).
-fn own_key(arena: &Arena, layer: &Layer<'_>, pixels: bool) -> u64 {
+fn own_key(document: &Document, layer: &Layer<'_>, pixels: bool) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let stamp = |raster: &RasterTile2D, hasher: &mut std::collections::hash_map::DefaultHasher| {
         (raster.width(), raster.height()).hash(hasher);
@@ -65,8 +66,8 @@ fn own_key(arena: &Arena, layer: &Layer<'_>, pixels: bool) -> u64 {
     let revision = |hasher: &mut std::collections::hash_map::DefaultHasher| {
         layer
             .id
-            .and_then(|id| arena.get_by_id(id).ok())
-            .map(sue_core::Entity::revision)
+            .and_then(|id| document.layer(id))
+            .map(|layer| layer_stamp(layer, EntityId::NIL))
             .hash(hasher);
     };
     match &layer.source {
@@ -80,7 +81,7 @@ fn own_key(arena: &Arena, layer: &Layer<'_>, pixels: bool) -> u64 {
             revision(&mut hasher);
         }
         // A source whose content is not cheap to tell apart counts as
-        // changed whenever its entity changed at all; so do a folder's
+        // changed whenever its layer changed at all; so do a folder's
         // own settings (how it is composited).
         Source::Group(_) | Source::Correction(_) | Source::Solid(_) => {
             revision(&mut hasher);
@@ -132,7 +133,7 @@ enum Shows {
 }
 
 impl Shows {
-    fn of(arena: &Arena, layer: &Layer<'_>, count: usize, columns: usize) -> Self {
+    fn of(document: &Document, layer: &Layer<'_>, count: usize, columns: usize) -> Self {
         if !layer.style.visible {
             return Self::Nothing;
         }
@@ -143,7 +144,7 @@ impl Shows {
             && layer.live.is_none()
             && !layer.effects.needs_area()
             && matches!(layer.source, Source::Raster { .. } | Source::Group(_));
-        let key = own_key(arena, layer, !local);
+        let key = own_key(document, layer, !local);
         let stamped = |index: usize| {
             let mut out = key;
             if local {
@@ -158,7 +159,7 @@ impl Shows {
         };
         match &layer.source {
             Source::Group(members) => Self::Each(
-                stack_hashes(arena, members, count, columns)
+                stack_hashes(document, members, count, columns)
                     .into_iter()
                     .enumerate()
                     .map(|(index, inner)| {
@@ -217,7 +218,12 @@ impl Shows {
 /// first, each with what it shows (and, for a clipped layer, what it is
 /// clipped to). Two stacks with the same number for a tile composite to
 /// the same pixels in it; 0 is a tile nothing shows in.
-fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize, columns: usize) -> Vec<u64> {
+fn stack_hashes(
+    document: &Document,
+    layers: &[Layer<'_>],
+    count: usize,
+    columns: usize,
+) -> Vec<u64> {
     let mut out = vec![0_u64; count];
     // What the next clipped layers clip to; none at the very bottom,
     // where they show as they are.
@@ -225,14 +231,14 @@ fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize, columns: usiz
     for layer in layers {
         if matches!(layer.source, Source::Correction(_)) {
             if layer.style.visible {
-                let key = own_key(arena, layer, true);
+                let key = own_key(document, layer, true);
                 for slot in &mut out {
                     *slot = mix(*slot, key);
                 }
             }
             continue;
         }
-        let shows = Shows::of(arena, layer, count, columns);
+        let shows = Shows::of(document, layer, count, columns);
         if layer.style.clip {
             match &base {
                 Some(base) => shows.each(count, |index, key| {
@@ -255,9 +261,9 @@ fn stack_hashes(arena: &Arena, layers: &[Layer<'_>], count: usize, columns: usiz
 
 /// [`stack_hashes`] for the whole picture of `size`, a number for each
 /// 64 pixel tile in rows from the top left.
-pub(super) fn tile_hashes(arena: &Arena, layers: &[Layer<'_>], size: [u32; 2]) -> Vec<u64> {
+pub(super) fn tile_hashes(document: &Document, layers: &[Layer<'_>], size: [u32; 2]) -> Vec<u64> {
     let count = (size[0].div_ceil(TILE) * size[1].div_ceil(TILE)) as usize;
-    stack_hashes(arena, layers, count, size[0].div_ceil(TILE) as usize)
+    stack_hashes(document, layers, count, size[0].div_ceil(TILE) as usize)
 }
 
 /// A kept tile: when it was last used, and its pixels.
@@ -407,7 +413,7 @@ pub(super) struct Frame {
 /// big jobs take (see [`workers`]), each taking the next index not yet
 /// begun so uneven work evens out; the results in the order of the
 /// indices.
-pub(crate) fn each_index<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+fn each_index<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = if count < 8 {
         1
     } else {
@@ -578,21 +584,16 @@ impl Compositor {
     }
 
     /// Composites the rectangle `rect` of the picture again, as the
-    /// arena has it now.
-    pub(super) fn paint(&mut self, arena: &Arena, [x0, y0, x1, y1]: [u32; 4]) {
+    /// document has it now.
+    pub(super) fn paint(&mut self, document: &Document, [x0, y0, x1, y1]: [u32; 4]) {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        let mut layers = gather_view(
-            arena,
-            self.picture,
-            RenderOptions::default(),
-            self.view.as_ref(),
-        );
+        let mut layers = gather_view(document, RenderOptions::default(), self.view.as_ref());
         prepare(&mut layers, [x0, y0, x1, y1]);
         // A whole picture finds what each layer covers; a piece reuses it.
         let whole = [x0, y0, x1, y1] == [0, 0, self.size[0], self.size[1]];
-        self.attach(arena, &mut layers, whole);
+        self.attach(&mut layers, whole);
         let mut pieces = Vec::new();
         for ty in y0 / TILE..=(y1 - 1) / TILE {
             for tx in x0 / TILE..=(x1 - 1) / TILE {
@@ -655,31 +656,23 @@ impl Compositor {
         }
     }
 
-    /// Follows the arena: finds the tiles that show something else than
+    /// Follows the document: finds the tiles that show something else than
     /// the screen image has (all of them when that is not known) and
     /// composites them, within `limit` (what is on screen, and how long
     /// to take) when there is one. Returns `true` if the image changed.
-    pub(super) fn follow(&mut self, arena: &Arena, limit: Option<Frame>) -> bool {
-        let Some(size) = arena
-            .get_by_id(self.picture)
-            .ok()
-            .and_then(sue_model::picture::size)
-        else {
+    pub(super) fn follow(&mut self, document: &Document, limit: Option<Frame>) -> bool {
+        let Some(size) = sue_model::picture::size(document) else {
             return false;
         };
-        let seen = self.signature(arena);
+        let seen = signature(document);
         if size == self.size && seen == self.seen && !self.view_changed {
             if !self.waiting.is_empty() {
-                let mut layers = gather_view(
-                    arena,
-                    self.picture,
-                    RenderOptions::default(),
-                    self.view.as_ref(),
-                );
-                self.attach(arena, &mut layers, false);
+                let mut layers =
+                    gather_view(document, RenderOptions::default(), self.view.as_ref());
+                self.attach(&mut layers, false);
                 return self.settle(layers, limit, Why::Rest);
             }
-            // The image matches the arena. Once a stroke is over (it
+            // The image matches the document. Once a stroke is over (it
             // repaints by itself and leaves the looks behind), what each
             // tile shows is found again, so the next change of a layer
             // redraws only its part.
@@ -690,15 +683,11 @@ impl Compositor {
             if stale && self.live.is_none() && size != [0, 0] {
                 self.calm = self.calm.saturating_add(1);
                 if self.calm >= 2 {
-                    let mut layers = gather_view(
-                        arena,
-                        self.picture,
-                        RenderOptions::default(),
-                        self.view.as_ref(),
-                    );
-                    self.attach(arena, &mut layers, true);
+                    let mut layers =
+                        gather_view(document, RenderOptions::default(), self.view.as_ref());
+                    self.attach(&mut layers, true);
                     self.looks = Some(super::Looks {
-                        hashes: tile_hashes(arena, &layers, size),
+                        hashes: tile_hashes(document, &layers, size),
                         signature: seen,
                     });
                     // What the stroke's refreshes showed a step off comes
@@ -738,14 +727,9 @@ impl Compositor {
             self.tiles.clear();
         }
         self.size = size;
-        let mut layers = gather_view(
-            arena,
-            self.picture,
-            RenderOptions::default(),
-            self.view.as_ref(),
-        );
-        self.attach(arena, &mut layers, true);
-        let hashes = tile_hashes(arena, &layers, size);
+        let mut layers = gather_view(document, RenderOptions::default(), self.view.as_ref());
+        self.attach(&mut layers, true);
+        let hashes = tile_hashes(document, &layers, size);
         // A change of the layers (not of the canvas's size): only the
         // tiles that show something else are composited again, and the
         // ones a stroke left coarse or a step off. A name, a lock or a
@@ -836,7 +820,7 @@ impl Compositor {
             self.record(rects);
             return true;
         }
-        // The kept tiles are for what the arena holds: not for a stroke
+        // The kept tiles are for what the document holds: not for a stroke
         // still being painted over it.
         let looks = self.looks.take();
         let hashes = looks
@@ -903,18 +887,18 @@ impl Compositor {
     /// pixel, see `view_step`), a change shows at once all over what is
     /// on screen, one sample a screen pixel, and in full detail on the
     /// calls after. The newest state of the layers always wins: a tile
-    /// is composited from the arena as it is when its turn comes. While
+    /// is composited from the document as it is when its turn comes. While
     /// [`Self::settling`] the caller draws another frame; once it is
     /// not, the image is exactly what [`Self::sync`] gives.
     pub fn sync_within(
         &mut self,
-        arena: &Arena,
+        document: &Document,
         visible: [u32; 4],
         step: u32,
         budget: Duration,
     ) -> bool {
         self.follow(
-            arena,
+            document,
             Some(Frame {
                 visible,
                 step: step.clamp(1, 8),

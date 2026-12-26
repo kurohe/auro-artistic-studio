@@ -38,7 +38,7 @@
             let line = top + row_size / 2.0;
             let target = keyed(track);
             let locked = target
-                .and_then(|layer| cx.world.arena.get_by_id(layer).ok())
+                .and_then(|layer| cx.world.current().find_layer(layer).ok())
                 .is_some_and(|entity| {
                     entity
                         .property(sue_model::picture::LOCKED)
@@ -46,14 +46,14 @@
                         .unwrap_or(false)
                 });
             let visible = target
-                .and_then(|layer| cx.world.arena.get_by_id(layer).ok())
+                .and_then(|layer| cx.world.current().find_layer(layer).ok())
                 .map_or(!track.muted, |entity| {
                     sue_model::picture::LayerStyle::of(entity).visible
                 });
             // The layer's palette color, as a strip at the left of its
             // name and the line of what each cel holds.
             let tint = target
-                .and_then(|layer| crate::doc::palette_color(&cx.world.arena, layer))
+                .and_then(|layer| crate::doc::palette_color(cx.world.current(), layer))
                 .map(palette_ink);
             if let Some(tint) = tint {
                 names_painter.rect_filled(
@@ -103,7 +103,7 @@
                 egui::Vec2::splat(icon_side),
             );
             if let Some(folder) = target.filter(|folder| parents.contains(folder)) {
-                let open = crate::doc::is_open(&cx.world.arena, folder);
+                let open = crate::doc::is_open(cx.world.current(), folder);
                 let fold = wm_ui::icon_button(
                     ("timeline-fold", row.track),
                     icon(if open { "caret-down" } else { "caret-right" }),
@@ -135,25 +135,24 @@
             // (TRV-2), as Clip Studio Paint names it.
             let keyed = anim::setup::track_layer(track)
                 .or_else(|| anim::track_folder(track))
-                .and_then(|layer| cx.world.arena.get_by_id(layer).ok())
+                .and_then(|layer| cx.world.current().find_layer(layer).ok())
                 .is_some_and(anim::motion::keyframes_on);
             let title = match (row.kind, cel_now) {
                 (Kind::Cels | Kind::Layer, _) if keyed => format!(
                     "{} : {}",
-                    anim::track_name(&cx.world.arena, track),
+                    anim::track_name(cx.world.current(), track),
                     tr!("transform")
                 ),
                 (Kind::Cels, Some(cel)) => format!(
                     "{} : {}",
-                    anim::track_name(&cx.world.arena, track),
-                    cx.world
-                        .arena
-                        .get_by_id(cel)
+                    anim::track_name(cx.world.current(), track),
+                    cx.world.current()
+                        .find_layer(cel)
                         .map_or_else(|_| "?".to_owned(), |entity| entity.name().to_owned())
                 ),
                 (Kind::Audio, _) if track.muted => format!("{}{}", track.name, tr!("muted")),
                 (Kind::Audio, _) => track.name.clone(),
-                _ => anim::track_name(&cx.world.arena, track),
+                _ => anim::track_name(cx.world.current(), track),
             };
             names_painter.text(
                 pos2(kind_rect.right() + pad, line),
@@ -240,7 +239,7 @@
                         let name = cel.map_or_else(
                             || wanted.unwrap_or_else(|| "x".to_owned()),
                             |cel| {
-                                cx.world.arena.get_by_id(cel).map_or_else(
+                                cx.world.current().find_layer(cel).map_or_else(
                                     |_| "?".to_owned(),
                                     |entity| entity.name().to_owned(),
                                 )
@@ -365,17 +364,15 @@
             if row.kind != Kind::Audio
                 && let Some(layer) = target
                 && (row.kind == Kind::Camera
-                    || cx
-                        .world
-                        .arena
-                        .get_by_id(layer)
+                    || cx.world.current()
+                        .find_layer(layer)
                         .is_ok_and(anim::motion::keyframes_on))
             {
                 let size = (row_size / 2.0).min(step.max(pad));
-                for time in anim::motion::key_times(&cx.world.arena, layer) {
+                for time in anim::motion::key_times(cx.world.current(), layer) {
                     let at = time.frame(sequence.rate).max(0) as u32;
                     let ease =
-                        anim::motion::ease_at(&cx.world.arena, layer, time).unwrap_or(Ease::Linear);
+                        anim::motion::ease_at(cx.world.current(), layer, time).unwrap_or(Ease::Linear);
                     let y = if row.kind == Kind::Cels && row.band > row.notes {
                         top + (row.band + row.notes) / 2.0
                     } else if row.kind == Kind::Cels {
@@ -645,7 +642,7 @@
                 // first click (which picked the cel shown there).
                 let layer =
                     self.anim_ui.picked_before.take().filter(|layer| {
-                        anim::may_show(&cx.world.arena, &sequence, row.track, *layer)
+                        anim::may_show(cx.world.current(), &sequence, row.track, *layer)
                     });
                 if let Some(layer) = layer {
                     actions.push(Action::Assign {
@@ -668,7 +665,7 @@
                 if let Some(doc) = self.doc_mut() {
                     doc.track = row.track;
                 }
-                self.go_to_frame(&cx.world.arena, i64::from(at));
+                self.go_to_frame(cx.world.current(), i64::from(at));
             }
             let items = self.cell_menu(cx, picture, &sequence, row);
             let registry = crate::commands::registry();

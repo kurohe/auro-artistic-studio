@@ -1,11 +1,12 @@
 //! Each frame: the language, the layout for the device, the body, and
 //! keeping the canvases in step with the arena.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::Ui;
 use sue_core::txn::{Batch, SetProperty};
-use sue_core::{Arena, EntityId};
+use sue_core::EntityId;
 use sue_model::picture::{self, LayerKind};
-use sue_wm::{AppletContext, AppletId, ArenaEdit};
+use sue_wm::{AppletContext, AppletId, DocumentEdit};
 
 use super::{Doc, Gesture, ID, KEYS_SECTION, SuePaint, shortcut_table};
 use crate::dialogs::NewDialog;
@@ -23,12 +24,8 @@ impl SuePaint {
     /// Opens a tab for every picture in the arena that has none (the newest
     /// becomes current), drops tabs whose picture is gone, and keeps every
     /// tab's current layer valid.
-    pub(crate) fn sync_docs(&mut self, arena: &Arena) {
-        let pictures: Vec<EntityId> = arena
-            .iter()
-            .filter(|(_, entity)| picture::is_picture(entity))
-            .map(|(_, entity)| entity.id())
-            .collect();
+    pub(crate) fn sync_docs(&mut self, world: &sue_wm::World) {
+        let pictures: Vec<EntityId> = world.documents.keys().copied().collect();
         let current = self.picture();
         let shown = self.docs.get(self.active).map(|doc| doc.picture);
         let before = self.docs.len();
@@ -47,7 +44,10 @@ impl SuePaint {
             .unwrap_or(0)
             .min(self.docs.len().saturating_sub(1));
         for doc in &mut self.docs {
-            let stack = doc::layers(arena, doc.picture);
+            let Some(arena) = world.documents.get(&doc.picture) else {
+                continue;
+            };
+            let stack = doc::layers(arena);
             if doc
                 .layer
                 .is_none_or(|layer| !stack.iter().any(|info| info.id == layer))
@@ -59,7 +59,7 @@ impl SuePaint {
                     .or(stack.last())
                     .map(|info| info.id);
             }
-            if let Some(size) = arena.get_by_id(doc.picture).ok().and_then(picture::size)
+            if let Some(size) = picture::size(arena)
                 && doc
                     .selection
                     .as_ref()
@@ -74,19 +74,19 @@ impl SuePaint {
     /// Creates a picture from the New dialog and makes it current.
     pub(crate) fn make_picture(&mut self, cx: &mut AppletContext<'_>, spec: &NewPicture) {
         match doc::create(spec) {
-            Ok((edit, picture)) => {
-                if Self::apply(cx, edit) {
-                    self.activate(&cx.world.arena, picture);
-                }
+            Ok(document) => {
+                let picture = cx.world.open(document);
+                cx.world.current = Some(picture);
+                self.activate(&cx.world, picture);
             }
             Err(error) => cx.fail(error),
         }
     }
 
     /// Makes `picture` the current tab, opening one if it has none.
-    pub(crate) fn activate(&mut self, arena: &Arena, picture: EntityId) {
+    pub(crate) fn activate(&mut self, world: &sue_wm::World, picture: EntityId) {
         self.closed.remove(&picture);
-        self.sync_docs(arena);
+        self.sync_docs(world);
         if let Some(index) = self.docs.iter().position(|doc| doc.picture == picture) {
             self.active = index;
         }
@@ -125,10 +125,8 @@ impl SuePaint {
         }
         self.gesture = None;
         if let Some(live) = self.live.take() {
-            let label = cx
-                .world
-                .arena
-                .get_by_id(live.id)
+            let label = cx.world.current()
+                .find_layer(live.id)
                 .ok()
                 .and_then(|entity| entity.property(&live.key).cloned())
                 .map_or_else(
@@ -139,7 +137,7 @@ impl SuePaint {
                 Some(old) => SetProperty::new(live.id, live.key, old),
                 None => SetProperty::remove(live.id, live.key),
             };
-            cx.record(ArenaEdit(Batch::new(label).then(step)));
+            cx.record(DocumentEdit { document: cx.world.current.unwrap_or_default(), edit: Batch::new(label).then(step) });
         }
     }
 
@@ -156,7 +154,7 @@ impl SuePaint {
             self.refresh_workspace_menu();
             self.bound.invalidate();
         }
-        self.follow_canvases(&cx.world.arena);
+        self.follow_canvases(cx.world.current());
         // Hide All Palettes reads Show All Palettes while they are hidden.
         let hide_all = if self.hidden_all.is_some() {
             tr!("show-all-palettes")
@@ -199,14 +197,13 @@ impl SuePaint {
         if present {
             self.shown = true;
         }
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         self.selection_tick(cx);
         if present {
             // A material the Hub's Materials place put on the canvas.
             self.paste_from_hub(cx);
         }
         self.poll_exports(cx);
-        self.animate(cx, &ui.ctx().clone());
         self.record_timelapse(cx, &ui.ctx().clone());
         // Layer Settings, Display palette colors on canvas.
         let palette = cx
@@ -247,12 +244,12 @@ impl SuePaint {
             doc.compositor.set_selection_sketch(self.selection_session);
             if held && doc.playing.is_none() {
                 doc.compositor
-                    .sync_within(&cx.world.arena, visible, step, FRAME_COMPOSITE);
+                    .sync_within(cx.world.current(), visible, step, FRAME_COMPOSITE);
                 if doc.compositor.settling() {
                     ui.ctx().request_repaint();
                 }
             } else {
-                doc.compositor.sync(&cx.world.arena);
+                doc.compositor.sync(cx.world.current());
             }
             if doc.compositor.take_starved() {
                 cx.fail(tr!("canvas-no-memory"));

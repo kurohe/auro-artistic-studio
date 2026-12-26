@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use egui::{Pos2, Rect, vec2};
-use sue_core::{Arena, EntityId, PixelFormat, RasterTile2D, ReversibleTransaction, Value};
+use sue_core::{Document, EntityId, PixelFormat, RasterTile2D, ReversibleTransaction, Value};
 
 use sue_model::picture::{self, LayerKind};
-use sue_wm::{AppletContext, AppletId, ArenaEdit, Menu, MenuBar};
+use sue_wm::{AppletContext, AppletId, DocumentEdit, Menu, MenuBar};
 
 use crate::color::{self, History};
 use crate::composite::Compositor;
@@ -62,10 +62,6 @@ mod texture_box;
 pub(crate) use texture_box::{TextureBox, TextureTile};
 #[path = "../layers/lift_layer_pixels.rs"]
 pub(crate) mod lift;
-#[path = "../three_d/manage_three.rs"]
-mod three;
-#[path = "../three_d/draw_3d_preview.rs"]
-mod three_preview;
 
 #[path = "track_open_documents.rs"]
 mod track_open_documents;
@@ -386,44 +382,6 @@ pub struct SuePaint {
     /// An audio clip being dragged in the timeline: its track, where the
     /// drag began (frame) and the clip's start then.
     pub(crate) audio_drag: Option<(usize, i64, i64)>,
-    /// Where the Timeline palette looks: its zoom, the first frame at its
-    /// left and how far its tracks are scrolled.
-    pub(crate) timeline_view: crate::panels::timeline::TimelineView,
-    /// What the Timeline palette keeps besides its view: the frames
-    /// picked, its clipboard, export settings waiting for their file,
-    /// the thumbnail size and time unit, and the drags under way.
-    pub(crate) anim_ui: crate::panels::timeline::AnimUi,
-    /// A 3D layer's view being changed in Tool Property, and its view and
-    /// pixels from before.
-    pub(crate) view3d_before: Option<(EntityId, crate::three::View3D, Vec<u8>)>,
-    /// A 3D layer view Tool Property asked for this frame, and whether its
-    /// slider was let go.
-    pub(crate) pending_view3d: Option<(EntityId, crate::three::View3D)>,
-    pub(crate) view3d_release: bool,
-    /// The drawing figure's joint picked to pose.
-    pub(crate) figure_joint: Option<usize>,
-    /// Posing keeps every joint within what a body can do.
-    pub(crate) figure_limits: bool,
-    /// A figure's pose being changed in Tool Property, its pose and pixels
-    /// from before; the pose asked for this frame; and whether it is let go.
-    pub(crate) pose_before: Option<(EntityId, crate::figure::Pose, Vec<u8>)>,
-    pub(crate) pending_pose: Option<(EntityId, crate::figure::Pose)>,
-    pub(crate) pose_release: bool,
-    /// A 3D layer and its model as they were before a drag of Tool
-    /// Property or the canvas changed them in place, to record the drag
-    /// as one step when it is let go.
-    pub(crate) three_draft: Option<crate::studio::three::Draft3d>,
-    /// The 3D layer the GPU is drawing while it is dragged.
-    pub(crate) live_3d: Option<sue_core::EntityId>,
-    /// The object placement and the body shape Tool Property asked for
-    /// this frame, shown at once and kept when let go.
-    pub(crate) pending_place: Option<(EntityId, crate::three::Placement)>,
-    /// How Tool Property asked an imported model to look this frame:
-    /// properties of its model (its colors, morph targets and limits).
-    pub(crate) pending_look: Option<(EntityId, Vec<(&'static str, sue_core::Value)>)>,
-    /// A camera being set up and not keyed yet: its folder, the frame and
-    /// where it stands.
-    pub(crate) camera_pending: Option<(EntityId, u32, crate::camera::Camera)>,
     /// One camera value being set in Tool Property and not keyed yet:
     /// its folder, the frame, the value's channel and what it is set to.
     pub(crate) camera_value: Option<(EntityId, u32, &'static str, f64)>,
@@ -604,8 +562,6 @@ pub struct SuePaint {
     /// Show Edited Cel Only: the cel being drawn shows in its animation
     /// folder in place of the one the frame shows.
     pub(crate) edited_cel_only: bool,
-    /// Check Cel Motion or Check Surrounding Cels by Key Input under way.
-    pub(crate) cel_peek: Option<crate::panels::timeline::CelPeek>,
     /// The sub tools saved as defaults, the brush shapes registered and
     /// the brush tip picker (`brush_rows`).
     /// The Pictor's Texture box: the picture in it.
@@ -697,23 +653,8 @@ impl Default for SuePaint {
             audio_mix: None,
             audio_lap: None,
             audio_drag: None,
-            timeline_view: crate::panels::timeline::TimelineView::default(),
-            anim_ui: crate::panels::timeline::AnimUi::default(),
-            camera_pending: None,
             camera_value: None,
             edit_keyed: false,
-            view3d_before: None,
-            pending_view3d: None,
-            figure_joint: None,
-            figure_limits: true,
-            pose_before: None,
-            pending_pose: None,
-            pose_release: false,
-            three_draft: None,
-            live_3d: None,
-            pending_place: None,
-            pending_look: None,
-            view3d_release: false,
             material_kind: 0,
             material_pick: None,
             material_thumbs: HashMap::new(),
@@ -737,7 +678,7 @@ impl Default for SuePaint {
             general_opacity: 0.5,
             opacity_general: false,
             light_tool: false,
-            light_tint: crate::anim::LIGHT_TABLE_TINT
+            light_tint: crate::light_table::LIGHT_TABLE_TINT
                 .map(|channel| (channel * 255.0).round() as u8),
             stamp: None,
             cel_lock: None,
@@ -813,7 +754,6 @@ impl Default for SuePaint {
             gradients: crate::dialogs::GradientLibrary::default(),
             exports: exports::Exports::default(),
             edited_cel_only: false,
-            cel_peek: None,
             texture_box: TextureBox::default(),
             pending_template: None,
         }

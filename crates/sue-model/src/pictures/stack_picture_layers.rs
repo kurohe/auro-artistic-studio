@@ -1,18 +1,13 @@
-//! Layered pictures: the shape every raster feature agrees on.
-//!
-//! A picture is an entity of class [`crate::class::IMAGE`] with no base
-//! component, its size in [`WIDTH`] and [`HEIGHT`], and its layers as
-//! ordered `sue.child` relations, bottom first. A layer is any child with a
-//! `RasterTile2D` base (a painted layer, or a photo that also sits on the
-//! canvas: the same entity, never a copy) or a [`crate::class::PAPER`]
-//! entity filled with one color. How a layer is laid over the ones below is
-//! read with [`LayerStyle::of`] from shared properties, so a painting
-//! studio, a photo editor and a video compositor stack it the same way.
+//! Layered pictures: how a [`Document`] is read as a picture. Its size is
+//! in [`WIDTH`] and [`HEIGHT`], and its layers are stacked bottom first. How
+//! a layer is laid over the ones below is read with [`LayerStyle::of`].
 
-use sue_core::{Arena, Color, ComponentKind, Entity, EntityId};
+use sue_core::{Color, Document, Layer, LayerContent};
 
-use crate::{BlendMode, class};
+use crate::BlendMode;
 
+/// The picture's name (`Text`).
+pub const NAME: &str = "image.name";
 /// Picture width in pixels (`Int`).
 pub const WIDTH: &str = "image.width";
 /// Picture height in pixels (`Int`).
@@ -40,18 +35,23 @@ pub const X: &str = "layer.x";
 /// Vertical offset of a layer's pixels in the picture (`Int`).
 pub const Y: &str = "layer.y";
 
-/// `true` if `entity` is a layered picture.
+/// What a layer that is drawn live (fill, image material, correction) is
+/// (`Text`). A layer without it is what its content says.
+pub const KIND: &str = "layer.kind";
+
+/// A picture's name, if it has one.
 #[must_use]
-pub fn is_picture(entity: &Entity) -> bool {
-    entity.class() == class::IMAGE && entity.base_kind().is_none()
+pub fn name(document: &Document) -> Option<&str> {
+    document.properties.get(NAME).and_then(sue_core::Value::as_str)
 }
 
 /// A picture's size in pixels, if it has one.
 #[must_use]
-pub fn size(entity: &Entity) -> Option<[u32; 2]> {
+pub fn size(document: &Document) -> Option<[u32; 2]> {
     let read = |key| {
-        entity
-            .property(key)
+        document
+            .properties
+            .get(key)
             .and_then(sue_core::Value::as_i64)
             .and_then(|value| u32::try_from(value).ok())
             .filter(|value| *value > 0)
@@ -59,43 +59,28 @@ pub fn size(entity: &Entity) -> Option<[u32; 2]> {
     Some([read(WIDTH)?, read(HEIGHT)?])
 }
 
-/// The layers of `picture`, bottom first.
-#[must_use]
-pub fn layers(arena: &Arena, picture: EntityId) -> Vec<EntityId> {
-    arena.relations().children(picture)
-}
-
-/// The picture a layer belongs to.
-#[must_use]
-pub fn picture_of(arena: &Arena, layer: EntityId) -> Option<EntityId> {
-    let parent = arena.relations().parent(layer, sue_core::CHILD)?;
-    arena
-        .get_by_id(parent)
-        .is_ok_and(is_picture)
-        .then_some(parent)
-}
-
 /// What a layer is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerKind {
-    /// Pixels: a `RasterTile2D` base.
+    /// Painted pixels.
     Raster,
     /// One color over the whole picture.
     Paper,
-    /// Anything else (a newer layer kind, a folder): kept, not drawn.
+    /// Anything else (vector lines, text, a folder).
     Other,
 }
 
 impl LayerKind {
-    /// The kind of `entity`.
+    /// The kind of `layer`.
     #[must_use]
-    pub fn of(entity: &Entity) -> Self {
-        if entity.base_kind() == Some(ComponentKind::RasterTile2D) {
-            Self::Raster
-        } else if entity.class() == class::PAPER {
-            Self::Paper
-        } else {
-            Self::Other
+    pub fn of(layer: &Layer) -> Self {
+        if layer.properties.get(KIND).is_some() {
+            return Self::Other;
+        }
+        match layer.content {
+            LayerContent::Raster(_) => Self::Raster,
+            LayerContent::Paper => Self::Paper,
+            _ => Self::Other,
         }
     }
 }
@@ -131,29 +116,29 @@ impl Default for LayerStyle {
 }
 
 impl LayerStyle {
-    /// Reads the style of `entity`; missing properties take the defaults.
+    /// Reads the style of `layer`; missing properties take the defaults.
     #[must_use]
-    pub fn of(entity: &Entity) -> Self {
+    pub fn of(layer: &Layer) -> Self {
         let flag = |key, default| {
-            entity
-                .property(key)
+            layer
+                .properties.get(key)
                 .and_then(sue_core::Value::as_bool)
                 .unwrap_or(default)
         };
         let int = |key| {
-            entity
-                .property(key)
+            layer
+                .properties.get(key)
                 .and_then(sue_core::Value::as_i64)
                 .unwrap_or(0)
         };
         Self {
             visible: flag(VISIBLE, true),
-            opacity: entity
-                .property(OPACITY)
+            opacity: layer
+                .properties.get(OPACITY)
                 .and_then(sue_core::Value::as_f64)
                 .map_or(1.0, |value| value.clamp(0.0, 1.0) as f32),
-            blend: entity
-                .property(BLEND)
+            blend: layer
+                .properties.get(BLEND)
                 .and_then(sue_core::Value::as_str)
                 .map_or(BlendMode::Normal, BlendMode::from_name_or_normal),
             clip: flag(CLIP, false),
@@ -165,8 +150,8 @@ impl LayerStyle {
 
 /// The fill of a paper layer (white if it has none).
 #[must_use]
-pub fn paper_color(entity: &Entity) -> Color {
-    match entity.property(COLOR) {
+pub fn paper_color(layer: &Layer) -> Color {
+    match layer.properties.get(COLOR) {
         Some(sue_core::Value::Color(color)) => *color,
         _ => Color::srgb8(255, 255, 255),
     }
@@ -174,84 +159,18 @@ pub fn paper_color(entity: &Entity) -> Color {
 
 /// `true` if a layer is locked against edits.
 #[must_use]
-pub fn is_locked(entity: &Entity) -> bool {
-    entity
-        .property(LOCKED)
+pub fn is_locked(layer: &Layer) -> bool {
+    layer
+        .properties.get(LOCKED)
         .and_then(sue_core::Value::as_bool)
         .unwrap_or(false)
 }
 
 /// `true` if painting keeps a layer's alpha.
 #[must_use]
-pub fn is_alpha_locked(entity: &Entity) -> bool {
-    entity
-        .property(ALPHA_LOCKED)
+pub fn is_alpha_locked(layer: &Layer) -> bool {
+    layer
+        .properties.get(ALPHA_LOCKED)
         .and_then(sue_core::Value::as_bool)
         .unwrap_or(false)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sue_core::{CHILD, PixelFormat, RasterTile2D, Relation, SueFile};
-
-    #[test]
-    fn a_picture_keeps_its_layers_in_order_through_a_file() {
-        let mut arena = Arena::new();
-        let picture = Entity::empty("Poster", class::IMAGE)
-            .with_property(WIDTH, 4_i64)
-            .with_property(HEIGHT, 3_i64)
-            .with_property(DPI, 300.0);
-        let picture_id = picture.id();
-        arena.insert_keep_id(picture).unwrap();
-        let paper =
-            Entity::empty("Paper", class::PAPER).with_property(COLOR, Color::srgb8(250, 240, 230));
-        let ink = Entity::new("Ink", RasterTile2D::new(4, 3, PixelFormat::Rgba8).unwrap())
-            .with_class(class::LAYER)
-            .with_property(BLEND, "multiply")
-            .with_property(OPACITY, 0.5)
-            .with_property(CLIP, true)
-            .with_property(X, -2_i64);
-        let future = Entity::empty("Folder", "sue.layer.folder-from-the-future");
-        let ids = [paper.id(), ink.id(), future.id()];
-        for entity in [paper, ink, future] {
-            let id = entity.id();
-            arena.insert_keep_id(entity).unwrap();
-            let order = arena.relations().next_order(picture_id, CHILD);
-            arena
-                .relate(Relation::new(picture_id, CHILD, id).ordered(order))
-                .unwrap();
-        }
-
-        let mut file = SueFile::new();
-        file.set_arena(&arena);
-        let loaded = SueFile::from_bytes(&file.to_bytes())
-            .unwrap()
-            .arena(&crate::registry())
-            .unwrap();
-        let entity = loaded.get_by_id(picture_id).unwrap();
-        assert!(is_picture(entity));
-        assert_eq!(size(entity), Some([4, 3]));
-        assert_eq!(layers(&loaded, picture_id), ids.to_vec());
-        assert_eq!(picture_of(&loaded, ids[1]), Some(picture_id));
-        let kinds: Vec<LayerKind> = ids
-            .iter()
-            .map(|id| LayerKind::of(loaded.get_by_id(*id).unwrap()))
-            .collect();
-        assert_eq!(
-            kinds,
-            [LayerKind::Paper, LayerKind::Raster, LayerKind::Other]
-        );
-        let style = LayerStyle::of(loaded.get_by_id(ids[1]).unwrap());
-        assert_eq!(style.blend, BlendMode::Multiply);
-        assert!((style.opacity - 0.5).abs() < 1e-6);
-        assert!(style.clip && style.visible && !style.draft);
-        assert_eq!(style.offset, [-2, 0]);
-        assert_eq!(
-            paper_color(loaded.get_by_id(ids[0]).unwrap()),
-            Color::srgb8(250, 240, 230)
-        );
-        // A plain raster is a picture's layer, not a picture.
-        assert!(!is_picture(loaded.get_by_id(ids[1]).unwrap()));
-    }
 }

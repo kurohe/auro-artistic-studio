@@ -1,28 +1,14 @@
 //! The audio transport every studio and tool shares (Sue Paint's
-//! animation sound today). A clip plays an arena entity, or a decoded track
-//! held in a [`Shared`] buffer (a mix made on the fly, which is not project
-//! data); each tick feeds the platform sink's ring with the next slice of the
+//! animation sound today). A clip plays a decoded track held in a
+//! [`Shared`] buffer; each tick feeds the platform sink's ring with the next slice of the
 //! clip, resampled to the device rate (the ring is the device boundary,
 //! like a texture upload for images).
 
-use sue_core::{AssetHandle, ComponentKind, PCMFloat1D, Shared};
+use sue_core::{PCMFloat1D, Shared};
 use sue_platform::AudioSink;
-
-use crate::World;
 
 /// Most device frames queued in one tick.
 const FEED_CHUNK: usize = 16_384;
-
-/// The decoded audio of `handle`.
-#[must_use]
-pub fn pcm_of(world: &World, handle: AssetHandle) -> Option<&PCMFloat1D> {
-    world
-        .arena
-        .get(handle)
-        .ok()?
-        .component(ComponentKind::PCMFloat1D)?
-        .as_pcm()
-}
 
 /// Up to `free` device frames from `pcm` starting at track frame `start`,
 /// stopping at `end`, resampled linearly with channels mapped and `gain`
@@ -67,35 +53,22 @@ fn resample(
 /// Where a clip's sound comes from.
 #[derive(Clone, PartialEq)]
 pub enum ClipSource {
-    /// An audio entity in the arena.
-    Entity(AssetHandle),
-    /// A decoded track outside the arena, shared without copying.
+    /// A decoded track, shared without copying.
     Stream(Shared<PCMFloat1D>),
 }
 
 impl std::fmt::Debug for ClipSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Entity(handle) => f.debug_tuple("Entity").field(handle).finish(),
             Self::Stream(pcm) => write!(f, "Stream({} frames)", pcm.frames()),
         }
     }
 }
 
 impl ClipSource {
-    /// The entity, if the sound comes from the arena.
-    #[must_use]
-    pub fn entity(&self) -> Option<AssetHandle> {
+    fn pcm(&self) -> &PCMFloat1D {
         match self {
-            Self::Entity(handle) => Some(*handle),
-            Self::Stream(_) => None,
-        }
-    }
-
-    fn pcm<'w>(&'w self, world: &'w World) -> Option<&'w PCMFloat1D> {
-        match self {
-            Self::Entity(handle) => pcm_of(world, *handle),
-            Self::Stream(pcm) => Some(pcm),
+            Self::Stream(pcm) => pcm,
         }
     }
 }
@@ -194,17 +167,14 @@ impl Transport {
 
     /// Feeds the sink and advances the position. Returns `true` when the
     /// clip finished (and stops).
-    pub fn pump(&mut self, world: &World, sink: &mut dyn AudioSink, volume: f32) -> bool {
+    pub fn pump(&mut self, sink: &mut dyn AudioSink, volume: f32) -> bool {
         let Some(clip) = self.clip.clone() else {
             return false;
         };
         if !self.playing {
             return false;
         }
-        let Some(pcm) = clip.source.pcm(world) else {
-            self.playing = false;
-            return true;
-        };
+        let pcm = clip.source.pcm();
         let end = clip.end.min(pcm.frames());
         let played = sink.played_frames();
         if played < self.last_played {
@@ -241,48 +211,8 @@ mod tests {
     use super::*;
     use sue_platform::NullAudio;
 
-    fn world_with_tone(rate: u32, seconds: usize) -> (World, AssetHandle) {
-        let mut world = World::default();
-        let samples = (0..rate as usize * seconds)
-            .map(|i| (i as f32 * 0.01).sin() * 0.5)
-            .collect();
-        let pcm = PCMFloat1D::new(rate, 1, samples).unwrap();
-        let handle = world.arena.spawn("tone", pcm);
-        (world, handle)
-    }
-
     #[test]
-    fn a_clip_range_plays_through_the_sink_and_ends() {
-        let (world, handle) = world_with_tone(8_000, 1);
-        let mut sink = NullAudio::new(8_000, 2, 4_000);
-        let mut transport = Transport::default();
-        transport.load(
-            Clip {
-                source: ClipSource::Entity(handle),
-                start: 2_000,
-                end: 4_000,
-                gain: 0.5,
-                owner: "test".to_owned(),
-            },
-            Some(&mut sink),
-        );
-        transport.set_playing(true, Some(&mut sink));
-        assert!(transport.is_playing_for("test"));
-        let mut ended = false;
-        for _ in 0..64 {
-            ended = transport.pump(&world, &mut sink, 1.0);
-            sink.advance(1_000);
-            if ended {
-                break;
-            }
-        }
-        assert!(ended, "the clip never ended");
-        assert!(!transport.is_playing());
-        assert!(transport.position() >= 3_999.0);
-    }
-
-    #[test]
-    fn a_shared_track_plays_without_the_arena() {
+    fn a_shared_track_plays_and_ends() {
         let pcm = PCMFloat1D::new(8_000, 1, vec![0.25; 8_000]).unwrap();
         let shared = Shared::new(pcm);
         let mut sink = NullAudio::new(8_000, 2, 4_000);
@@ -298,10 +228,9 @@ mod tests {
             Some(&mut sink),
         );
         transport.set_playing(true, Some(&mut sink));
-        let world = World::default();
         let mut ended = false;
         for _ in 0..64 {
-            ended = transport.pump(&world, &mut sink, 1.0);
+            ended = transport.pump(&mut sink, 1.0);
             sink.advance(1_000);
             if ended {
                 break;

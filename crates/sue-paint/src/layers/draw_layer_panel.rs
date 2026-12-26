@@ -12,6 +12,7 @@
 //! on it opens the choice), the effect badges and, at the right end, the
 //! lock button.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2};
 use sue_draw::BlendChoice;
 use sue_core::txn::SetProperty;
@@ -24,7 +25,7 @@ use sue_wm::ui::tooltip::{Tip, tooltip};
 use sue_wm::{AppletContext, Facts, Theme};
 
 use super::search_layer::SearchLayer;
-use crate::anim::DropPlace;
+use crate::find_layers::DropPlace;
 use crate::doc;
 use crate::icons::Icon;
 use crate::panels::child;
@@ -123,7 +124,7 @@ impl LayerMode {
         Self::Selection,
     ];
 
-    fn of(arena: &sue_core::Arena, info: &doc::LayerInfo) -> Self {
+    fn of(arena: &sue_core::Document, info: &doc::LayerInfo) -> Self {
         if doc::is_selecting(arena, info.id) {
             Self::Selection
         } else if doc::is_masking(arena, info.id) {
@@ -176,11 +177,11 @@ impl LayerMode {
 
     /// The edit that makes every layer of `ids` this mode (the other two
     /// switched off), one step to undo; `None` when they all are.
-    fn edit(self, arena: &sue_core::Arena, ids: &[EntityId]) -> Option<doc::Edit> {
+    fn edit(self, arena: &sue_core::Document, ids: &[EntityId]) -> Option<doc::Edit> {
         let mut edit = doc::Edit::new(tr!("set-layer-mode", mode = self.label()));
         let mut changed = false;
         for id in ids {
-            let Ok(entity) = arena.get_by_id(*id) else {
+            let Ok(entity) = arena.find_layer(*id) else {
                 continue;
             };
             for (key, wanted) in [
@@ -206,11 +207,13 @@ impl LayerMode {
                     edit = edit.then(release);
                     changed = true;
                 }
-            } else if !selecting && self == Self::Selection && *id == ids[0] {
-                if let Ok(absorb) = doc::absorb(arena, *id) {
-                    edit = edit.then(absorb);
-                    changed = true;
-                }
+            } else if !selecting
+                && self == Self::Selection
+                && *id == ids[0]
+                && let Ok(absorb) = doc::absorb(arena, *id)
+            {
+                edit = edit.then(absorb);
+                changed = true;
             }
         }
         changed.then_some(edit)
@@ -333,7 +336,7 @@ fn palette_button(
 impl SuePaint {
     /// Why `command` cannot run now, in the words of its tooltip; empty
     /// when it can.
-    fn why_not(&self, command: &str, arena: &sue_core::Arena) -> String {
+    fn why_not(&self, command: &str, arena: &sue_core::Document) -> String {
         let info = self.layer_info(arena);
         let folder = info
             .as_ref()
@@ -446,7 +449,7 @@ impl SuePaint {
                 let why = if enabled {
                     String::new()
                 } else {
-                    self.why_not(command, &cx.world.arena)
+                    self.why_not(command, cx.world.current())
                 };
                 let response =
                     palette_button(ui, rect, icon, &name, &keys, &why, on, enabled, theme);
@@ -473,7 +476,7 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) {
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let folder = current.is_some_and(|info| doc::is_folder(arena, info.id));
         let mut choice = BlendChoice::for_layer(
             folder,
@@ -571,7 +574,7 @@ impl SuePaint {
             );
             return;
         };
-        let current = self.layer_info(&cx.world.arena);
+        let current = self.layer_info(cx.world.current());
         match self.layer_tab {
             1 => {
                 let pad = theme.space(Space::S4);
@@ -581,10 +584,6 @@ impl SuePaint {
             }
             2 => {
                 self.history_tab(ui, body, cx, theme);
-                return;
-            }
-            3 => {
-                self.cels_tab(ui, body, cx, theme);
                 return;
             }
             _ => {}
@@ -618,7 +617,7 @@ impl SuePaint {
         let searched = Rect::from_min_max(pos2(body.left(), list_top), body.max);
         list_top += self.search_layer_bar(ui, searched, theme);
         let list = Rect::from_min_max(pos2(body.left(), list_top), body.max);
-        let stack = doc::layers(&cx.world.arena, picture_id);
+        let stack = doc::layers(cx.world.current());
         let mut events = RowEvents {
             pointer: ui.ctx().pointer_latest_pos(),
             pointer_down: ui.input(|input| input.pointer.primary_down()),
@@ -667,8 +666,8 @@ impl SuePaint {
         let mut chosen = None;
         let mut show = false;
         let mut link: Option<&str> = None;
-        let linked = crate::rulers::layer_linked(&cx.world.arena, picture);
-        let now = crate::rulers::ShowRange::of(&cx.world.arena, picture);
+        let linked = crate::rulers::layer_linked(cx.world.current());
+        let now = crate::rulers::ShowRange::of(cx.world.current());
         let showing = self.doc().is_some_and(|doc| doc.show_rulers);
         sue_wm::ui::popover(
             ui.ctx(),
@@ -722,7 +721,7 @@ impl SuePaint {
             let layer = (range != crate::rulers::ShowRange::AllLayers)
                 .then(|| self.layer())
                 .flatten();
-            Self::apply(cx, range.edit(picture, layer, &range.label()));
+            Self::apply(cx, range.edit(layer, &range.label()));
         }
         self.layer_palette.ruler_menu = open && chosen.is_none() && !show && link.is_none();
     }

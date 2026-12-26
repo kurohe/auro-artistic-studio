@@ -190,13 +190,14 @@ impl SuePaint {
     /// Whether the current layer is a raster layer with something drawn
     /// on it (what Keep Current Layer as Picture needs). Worked out once
     /// per change of the layer.
-    pub(crate) fn layer_has_pixels(&self, arena: &sue_core::Arena) -> bool {
+    pub(crate) fn layer_has_pixels(&self, arena: &sue_core::Document) -> bool {
         let Some(info) = self.layer_info(arena) else {
             return false;
         };
+        let stamp = crate::find_layers::stamp_of(arena, info.id);
         if let Some((id, revision, drawn)) = self.extras.layer_drawn.get()
             && id == info.id
-            && revision == info.revision
+            && revision == stamp
         {
             return drawn;
         }
@@ -205,13 +206,13 @@ impl SuePaint {
             .is_some_and(|bytes| bytes.iter().skip(3).step_by(4).any(|alpha| *alpha > 0));
         self.extras
             .layer_drawn
-            .set(Some((info.id, info.revision, drawn)));
+            .set(Some((info.id, stamp, drawn)));
         drawn
     }
 
     /// Keeps the current raster layer as an Item Bank picture.
     pub(crate) fn bank_keep_layer(&mut self, cx: &mut AppletContext<'_>) {
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let Some(info) = self.layer_info(arena) else {
             return;
         };
@@ -269,12 +270,7 @@ impl SuePaint {
         let Some(doc) = self.doc() else {
             return;
         };
-        let size = cx
-            .world
-            .arena
-            .get_by_id(doc.picture)
-            .ok()
-            .and_then(sue_model::picture::size)
+        let size = sue_model::picture::size(cx.world.current())
             .unwrap_or([0, 0]);
         let point = doc.view.to_picture(viewport, size, at);
         let point = Some([point.x, point.y]);

@@ -63,7 +63,7 @@ impl Shell {
             ShellRequest::PhoneFrame(on) => self.set_phone_frame(on, io),
             ShellRequest::SueMenu => self.open_sue_menu(io),
             ShellRequest::OpenIn { entity, applet } => {
-                if io.world.arena.get_by_id(entity).is_err() {
+                if io.world.layer(entity).is_none() {
                     self.notify(tr!("that-is-gone"), true);
                     return None;
                 }

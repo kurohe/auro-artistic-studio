@@ -24,7 +24,7 @@
 
 use sue_core::codec::{CodecError, Reader, Writer};
 use sue_core::{
-    Arena, ComponentType, CoreError, EntityId, Properties, Rate, ReversibleTransaction, Time,
+    ComponentType, EntityId, Properties, Rate, ReversibleTransaction, Time,
     TxnError,
 };
 
@@ -569,13 +569,12 @@ impl Head {
     }
 }
 
-/// A change to the [`Sequence`] of entity `id` as one undo step. It
+/// A change to a [`Sequence`] as one undo step. It
 /// holds the tracks the change touched, as they were and as they became,
 /// and the rest of the sequence only when that changed too: a trim on a
 /// timeline of forty tracks stores one track twice, not the edit.
 #[derive(Clone, Debug)]
 pub struct SequenceEdit {
-    id: EntityId,
     label: String,
     lengths: (usize, usize),
     tracks: Vec<(usize, Option<Track>, Option<Track>)>,
@@ -583,11 +582,10 @@ pub struct SequenceEdit {
 }
 
 impl SequenceEdit {
-    /// The change from `before` to `after` on entity `id`, named `label`;
+    /// The change from `before` to `after`, named `label`;
     /// `None` when the two are the same.
     #[must_use]
     pub fn between(
-        id: EntityId,
         label: impl Into<String>,
         before: &Sequence,
         after: &Sequence,
@@ -602,7 +600,6 @@ impl SequenceEdit {
         let (old, new) = (Head::of(before), Head::of(after));
         let head = (old != new).then_some((old, new));
         (!tracks.is_empty() || head.is_some()).then(|| Self {
-            id,
             label: label.into(),
             lengths,
             tracks,
@@ -610,11 +607,7 @@ impl SequenceEdit {
         })
     }
 
-    fn put(&self, arena: &mut Arena, forward: bool) -> Result<(), TxnError> {
-        let sequence = arena
-            .get_by_id_mut(self.id)?
-            .ext_mut::<Sequence>()
-            .ok_or_else(|| TxnError::from(CoreError::UnknownId(self.id)))?;
+    fn put(&self, sequence: &mut Sequence, forward: bool) -> Result<(), TxnError> {
         let (from, to) = if forward {
             self.lengths
         } else {
@@ -637,17 +630,17 @@ impl SequenceEdit {
     }
 }
 
-impl ReversibleTransaction<Arena> for SequenceEdit {
+impl ReversibleTransaction<Sequence> for SequenceEdit {
     fn label(&self) -> String {
         self.label.clone()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.put(arena, true)
+    fn apply(&mut self, sequence: &mut Sequence) -> Result<(), TxnError> {
+        self.put(sequence, true)
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.put(arena, false)
+    fn revert(&mut self, sequence: &mut Sequence) -> Result<(), TxnError> {
+        self.put(sequence, false)
     }
 }
 

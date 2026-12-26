@@ -11,6 +11,7 @@
 //! the confirmation is taken back and drawing goes on. The selection layer
 //! is never listed in the Layer palette.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Align2, Id, Rect, Ui, Vec2};
 use sue_core::{EntityId, NodeId, RasterTile2D};
 use sue_wm::ui::{Elevation, Layer, Radius, Space};
@@ -35,11 +36,11 @@ pub(crate) struct SelectionLift {
 
 /// The layer's pixels and place now.
 fn pixels_and_place(cx: &AppletContext<'_>, layer: EntityId) -> (Option<Vec<u8>>, [i64; 2]) {
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     let pixels = crate::doc::raster(arena, layer)
         .and_then(RasterTile2D::bytes)
         .map(<[u8]>::to_vec);
-    let offset = arena.get_by_id(layer).map_or([0, 0], |entity| {
+    let offset = arena.find_layer(layer).map_or([0, 0], |entity| {
         sue_model::picture::LayerStyle::of(entity).offset
     });
     (pixels, offset)
@@ -61,7 +62,7 @@ impl SuePaint {
     /// asked.
     pub(crate) fn selection_tick(&mut self, cx: &mut AppletContext<'_>) {
         if let Some(layer) = self.selection_session
-            && cx.world.arena.get_by_id(layer).is_err()
+            && cx.world.current().find_layer(layer).is_err()
         {
             self.selection_session = None;
             self.selection_confirm = false;
@@ -88,17 +89,11 @@ impl SuePaint {
     /// Pictor in hand.
     pub(crate) fn begin_selection(&mut self, cx: &mut AppletContext<'_>) {
         self.toolbox.pick(Tool::Pictor);
-        let selected = self.picked_layers(&cx.world.arena);
+        let selected = self.picked_layers(cx.world.current());
         let Some(picture) = self.picture() else {
             return;
         };
-        let (spawn, layer) = match crate::doc::add_raster_layer(
-            &cx.world.arena,
-            picture,
-            self.layer(),
-            tr!("selection-layer-name"),
-            None,
-        ) {
+        let (spawn, layer) = match crate::doc::add_raster_layer(cx.world.current(), self.layer(), tr!("selection-layer-name"), None) {
             Ok(made) => made,
             Err(error) => {
                 cx.fail(error);
@@ -108,7 +103,7 @@ impl SuePaint {
         if !Self::apply(cx, spawn) {
             return;
         }
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         if let Some(doc) = self.doc_mut() {
             doc.layer = Some(layer);
             // The new layer is current now; the selection stays.
@@ -176,10 +171,10 @@ impl SuePaint {
         if self.transform.is_some() || self.warp.is_some() {
             return;
         }
-        let picked = self.picked_layers(&cx.world.arena);
+        let picked = self.picked_layers(cx.world.current());
         cx.typing.flush(cx.history);
         let mark = cx.history.cursor();
-        match crate::doc::confirm_selection(&cx.world.arena, layer, &picked) {
+        match crate::doc::confirm_selection(cx.world.current(), layer, &picked) {
             Ok(edit) => {
                 if !Self::apply(cx, edit) {
                     return;
@@ -190,8 +185,8 @@ impl SuePaint {
                 return;
             }
         }
-        self.sync_docs(&cx.world.arena);
-        if crate::doc::taken_from(&cx.world.arena, layer).is_empty() {
+        self.sync_docs(&cx.world);
+        if crate::doc::taken_from(cx.world.current(), layer).is_empty() {
             self.take_back(cx, mark);
             cx.notify(tr!("nothing-to-transform-here"));
             return;
@@ -249,10 +244,10 @@ impl SuePaint {
             self.toolbox.pick(Tool::Pictor);
             return;
         }
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let taken = crate::doc::taken_from(arena, lift.layer);
         // The stack runs bottom to top, so the last is the nearest.
-        let Some(target) = crate::doc::layers(arena, lift.picture)
+        let Some(target) = crate::doc::layers(arena)
             .into_iter()
             .rev()
             .map(|info| info.id)
@@ -280,11 +275,11 @@ impl SuePaint {
             }
             cx.history.record(batch);
         }
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         if let Some(doc) = self.doc_mut() {
             doc.layer = Some(target);
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 
@@ -299,10 +294,10 @@ impl SuePaint {
                 break;
             }
         }
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 }

@@ -10,7 +10,7 @@ use egui::{Rect, Sense, Ui, pos2, vec2};
 use sue_core::{EntityId, RasterTile2D};
 use sue_wm::icons::Icon;
 use sue_wm::ui::{self, Density, Radius, Space, TextRole, Tip};
-use sue_wm::{AppletContext, ArenaEdit, Theme, widgets};
+use sue_wm::{AppletContext, DocumentEdit, Theme, widgets};
 
 use super::Outcome;
 use crate::doc;
@@ -116,7 +116,7 @@ impl FilterDialog {
 
     /// Writes `pixels` into the layer in place (a preview, not history).
     fn show(&self, cx: &mut AppletContext<'_>, pixels: &[u8]) {
-        if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, self.layer)
+        if let Some(bytes) = doc::raster_mut(cx.world.current_mut(), self.layer)
             .and_then(RasterTile2D::bytes_mut)
             .filter(|bytes| bytes.len() == pixels.len())
         {
@@ -262,7 +262,7 @@ impl SuePaint {
             }
         }
         if changed {
-            cx.record(ArenaEdit(edit));
+            cx.record(DocumentEdit { document: cx.world.current.unwrap_or_default(), edit: edit });
         }
     }
 
@@ -279,18 +279,18 @@ impl SuePaint {
         else {
             return Vec::new();
         };
-        let infos = doc::layers(&cx.world.arena, picture);
+        let infos = doc::layers(cx.world.current());
         let mut out = Vec::new();
         for layer in picked.into_iter().filter(|layer| *layer != dialog.layer) {
             let Some(info) = infos.iter().find(|info| {
                 info.id == layer
                     && info.kind == sue_model::picture::LayerKind::Raster
                     && !info.locked
-                    && !doc::is_folder(&cx.world.arena, info.id)
+                    && !doc::is_folder(cx.world.current(), info.id)
             }) else {
                 continue;
             };
-            let Some(raster) = doc::raster_mut(&mut cx.world.arena, layer) else {
+            let Some(raster) = doc::raster_mut(cx.world.current_mut(), layer) else {
                 continue;
             };
             let (width, height) = (raster.width(), raster.height());
@@ -313,7 +313,7 @@ impl SuePaint {
             && let Some(doc) = self.doc_mut()
         {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
         out
     }

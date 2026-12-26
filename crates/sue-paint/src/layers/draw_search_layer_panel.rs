@@ -6,8 +6,9 @@
 //! in the very same rows, with every button above them. The kinds are the
 //! ones of Clip Studio Paint's filter list, in its order.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Rect, Ui, pos2};
-use sue_core::{Arena, EntityId, Value};
+use sue_core::{Document, EntityId, Value};
 use sue_model::class;
 use sue_wm::Theme;
 use sue_wm::ui::tokens::{Density, Space};
@@ -54,7 +55,7 @@ pub(crate) fn kind_names() -> Vec<String> {
 }
 
 /// The expression color of `entity`: 0 color, 1 gray, 2 monochrome.
-fn expression(entity: &sue_core::Entity) -> i64 {
+fn expression(entity: &sue_core::Layer) -> i64 {
     entity
         .property(crate::effects::EXPRESSION)
         .and_then(Value::as_i64)
@@ -68,8 +69,8 @@ impl SearchLayer {
     }
 
     /// `true` if `layer` is what the search looks for.
-    pub(crate) fn matches(&self, arena: &Arena, layer: EntityId) -> bool {
-        let Ok(entity) = arena.get_by_id(layer) else {
+    pub(crate) fn matches(&self, arena: &Document, layer: EntityId) -> bool {
+        let Ok(entity) = arena.find_layer(layer) else {
             return false;
         };
         let words = self.text.trim().to_lowercase();
@@ -80,7 +81,11 @@ impl SearchLayer {
         {
             return false;
         }
-        let kind = entity.class();
+        // A plain painted layer has no kind of its own.
+        let kind = crate::doc::live_kind(entity).unwrap_or(match entity.content {
+            sue_core::LayerContent::Vector(_) => "sue.paint.vector",
+            _ => class::LAYER,
+        });
         let vector = kind == "sue.paint.vector";
         let raster = kind == class::LAYER
             && !vector
@@ -97,7 +102,7 @@ impl SearchLayer {
             11 => kind == doc::TEXT || kind == crate::manga::BALLOON,
             12 => kind == doc::MATERIAL_LAYER,
             13 => kind == crate::manga::EFFECT,
-            _ => crate::three::is_3d(arena, layer),
+            _ => false,
         }
     }
 }
@@ -153,10 +158,10 @@ mod tests {
         })
         .unwrap();
         made.apply(&mut arena).unwrap();
-        let layer = doc::layers(&arena, picture).last().unwrap().id;
-        let (mut grouped, folder) = doc::new_folder(&arena, picture, Some(layer), false);
+        let layer = doc::layers(&arena).last().unwrap().id;
+        let (mut grouped, folder) = doc::new_folder(&arena, Some(layer), false);
         grouped.apply(&mut arena).unwrap();
-        let name = arena.get_by_id(layer).unwrap().name().to_owned();
+        let name = arena.find_layer(layer).unwrap().name().to_owned();
         let find = |text: &str, kind: usize| SearchLayer {
             text: text.to_owned(),
             kind,

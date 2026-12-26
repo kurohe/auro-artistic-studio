@@ -1,5 +1,6 @@
 //! The rows of the layer palette.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 impl SuePaint {
@@ -25,11 +26,6 @@ impl SuePaint {
             .search
             .clone()
             .filter(SearchLayer::is_active);
-        let frame = self.doc().map_or(0, |doc| doc.frame);
-        let sequence = self
-            .picture()
-            .and_then(|picture| crate::anim::timeline(&cx.world.arena, picture))
-            .cloned();
         sue_wm::ui::ScrollView::vertical(("sue-paint-layers", salt)).show(
             &mut list_ui,
             theme,
@@ -68,7 +64,7 @@ impl SuePaint {
                 });
                 let mut shown = 0_usize;
                 for info in stack.iter().rev() {
-                    let arena = &cx.world.arena;
+                    let arena = cx.world.current();
                     let around = doc::folders_around(arena, info.id);
                     // A folder Confirm selection made: not listed, its
                     // layers show in its place.
@@ -304,14 +300,7 @@ impl SuePaint {
                             metrics.gap,
                         ));
                     }
-                    // Visibility: in an animation folder only the cel now
-                    // shown has its eye open.
-                    let folder = doc::folder_of(arena, info.id)
-                        .filter(|folder| crate::anim::is_animation_folder(arena, *folder));
-                    let shown_cel = folder.zip(sequence.as_ref()).map(|(folder, sequence)| {
-                        crate::anim::cels::shows_at(sequence, folder, info.id, frame)
-                    });
-                    let visible = shown_cel.unwrap_or(info.style.visible);
+                    let visible = info.style.visible;
                     let eye = Rect::from_center_size(
                         pos2(lead.left() + cell / 2.0, top_y),
                         egui::Vec2::splat(cell),
@@ -328,7 +317,7 @@ impl SuePaint {
                     )
                     .quiet()
                     .show_at(ui, eye, theme);
-                    if shown_cel.is_none() {
+                    {
                         let over = ui.rect_contains_pointer(eye);
                         // On touch screens a drag scrolls the list.
                         let desktop = cx.view.form_factor == sue_platform::FormFactor::Desktop;
@@ -412,7 +401,7 @@ impl SuePaint {
                         {
                             events.fold = Some((info.id, !open));
                         }
-                        let animation = crate::anim::is_animation_folder(arena, info.id);
+                        let animation = false;
                         let picture_rect = Rect::from_min_size(
                             pos2(arrow.right(), mid - metrics.folder / 2.0),
                             egui::Vec2::splat(metrics.folder),
@@ -429,7 +418,8 @@ impl SuePaint {
                         );
                         left = picture_rect.right() + metrics.pad;
                     } else {
-                        self.layer_thumbnail(ui, thumb, info.id, info.revision, cx, theme);
+                        let stamp = crate::find_layers::stamp_of(cx.world.current(), info.id);
+                        self.layer_thumbnail(ui, thumb, info.id, stamp, cx, theme);
                         left = thumb.right() + metrics.pad;
                         // Ctrl+click on the thumbnail: Selection from Layer. It
                         // takes a click only with Ctrl held, so a plain click
@@ -458,7 +448,7 @@ impl SuePaint {
                             events.select_from = Some(info.id);
                         }
                     }
-                    let arena = &cx.world.arena;
+                    let arena = cx.world.current();
                     // The marks at the right end: the lock, the badges of
                     // effects that are on, keyframes. Each tells its name
                     // when the pointer rests on it.
@@ -502,18 +492,8 @@ impl SuePaint {
                     if lock_response.clicked() {
                         events.lock = Some((info.id, !info.locked));
                     }
-                    if let Ok(entity) = arena.get_by_id(info.id) {
+                    if let Ok(entity) = arena.find_layer(info.id) {
                         let effects = crate::effects::Effects::of(entity, 72.0);
-                        if crate::anim::motion::keyframes_on(entity) {
-                            let pen = mark(
-                                &mut right,
-                                WmIcon::ToolPen,
-                                muted,
-                                tr!("layer-mark-keyframes"),
-                            );
-                            let small = Rect::from_min_size(pen.center(), pen.size() / 2.0);
-                            sue_wm::icons::paint(&painter, small, WmIcon::Lock, theme.text);
-                        }
                         if effects.tone.is_some() {
                             mark(&mut right, WmIcon::Tone, muted, tr!("layer-mark-tone"));
                         }
@@ -655,25 +635,13 @@ impl SuePaint {
                         // keys again.
                         let opened = Id::unique(("sue-paint-rename-opened", info.id.to_u128()));
                         ui.data_mut(|data| data.remove::<bool>(opened));
-                        let arena = &cx.world.arena;
-                        // An animation folder names the cel it shows now.
-                        let shows = (is_folder && crate::anim::is_animation_folder(arena, info.id))
-                            .then_some(sequence.as_ref())
-                            .flatten()
-                            .and_then(|sequence| {
-                                let track = crate::anim::track_of(sequence, info.id)?;
-                                crate::anim::cel_at(&sequence.tracks[track], sequence.rate, frame)
-                            })
-                            .and_then(|cel| arena.get_by_id(cel).ok())
-                            .map(|cel| cel.name().to_owned());
+                        let arena = cx.world.current();
+                        let shows: Option<String> = None;
                         let name = match (shows, doc::is_reference(arena, info.id)) {
                             (Some(cel), _) => {
                                 tr!("folder-shows-cel", name = info.name.as_str(), cel = cel)
                             }
                             (None, true) => tr!("reference", name = info.name.as_str()),
-                            _ if crate::three::is_3d(arena, info.id) => {
-                                tr!("layer-3d-name", name = info.name.as_str())
-                            }
                             _ => info.name.clone(),
                         };
                         let name_font = theme.text_font(TextRole::Body);
@@ -760,11 +728,11 @@ impl SuePaint {
                             theme.selected_stroke(),
                         );
                     }
-                    let arena = &cx.world.arena;
+                    let arena = cx.world.current();
                     let correction = arena
-                        .get_by_id(info.id)
+                        .find_layer(info.id)
                         .ok()
-                        .filter(|entity| entity.class() == doc::CORRECTION)
+                        .filter(|entity| crate::doc::live_kind(entity) == Some(doc::CORRECTION))
                         .and_then(|entity| entity.property(doc::CORRECTION_FILTER))
                         .and_then(Value::as_str)
                         .and_then(|text| {
@@ -791,13 +759,6 @@ impl SuePaint {
                         events.current = Some(info.id);
                     } else if response.clicked() || response.secondary_clicked() {
                         events.pick = Some(info.id);
-                        if let (Some(folder), Some(sequence)) = (folder, sequence.as_ref())
-                            && let Some(track) = crate::anim::track_of(sequence, folder)
-                            && let Some(start) =
-                                crate::anim::cels::first_frame_of(sequence, track, info.id)
-                        {
-                            events.cel = Some((track, start));
-                        }
                     }
                     let state = |command: &str| self.state(command, &Facts::of(cx));
                     response.context_menu(|ui| {

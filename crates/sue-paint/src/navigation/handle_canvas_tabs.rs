@@ -49,12 +49,7 @@ impl SuePaint {
             let doc = &self.docs[index];
             let painter = ui.painter().with_clip_rect(rect);
             painter.rect_filled(rect, egui::CornerRadius::ZERO, theme.void);
-            let size = cx
-                .world
-                .arena
-                .get_by_id(doc.picture)
-                .ok()
-                .and_then(picture::size);
+            let size = picture::size(cx.world.current());
             let (pixels, shown, version) = doc.compositor.display();
             if let Some(size) = size.filter(|size| *size == shown) {
                 let mut view = doc.view;

@@ -3,17 +3,14 @@
 //! cels of an animation folder: they show on its timeline at once.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use egui::Ui;
-use sue_core::txn::SetProperty;
-use sue_core::{EntityId, NodeId};
+use sue_core::EntityId;
 use sue_wm::ui::radio;
 use sue_wm::{AppletContext, Theme};
 
 use super::SuePaint;
-use crate::anim;
 use crate::commands::fold_since;
 use crate::dialogs::{Dialog, Outcome};
 
@@ -154,7 +151,7 @@ impl SuePaint {
             }
         };
         let label = tr!("import-pictures", count = many.paths.len());
-        let before = self.unkeyed_cels(&cx.world.arena);
+        let before = self.unkeyed_cels(cx.world.current());
         let (mark, recorded) = (cx.history.cursor(), cx.history.len());
         if many.how == ImportAs::Layers {
             for path in &many.paths {
@@ -164,209 +161,30 @@ impl SuePaint {
             self.cel_new_layers(cx, before.as_deref(), recorded);
             return;
         }
-        let mut cels = Vec::new();
-        for path in &many.paths {
-            let file = path
-                .file_name()
-                .map_or_else(String::new, |file| file.to_string_lossy().into_owned());
-            let read = sue_platform::fs::read(path)
-                .map_err(|error| tr!("cannot-read", path = path.display(), error = error))
-                .and_then(|bytes| super::files::read_pixels(path, &file, &bytes));
-            match read {
-                Ok((_, rgba)) => {
-                    let name = path
-                        .file_stem()
-                        .map_or_else(|| file.clone(), |stem| stem.to_string_lossy().into_owned());
-                    cels.push((name, rgba));
-                }
-                Err(error) => {
-                    cx.fail(error);
-                    return;
-                }
-            }
-        }
-        // The folder is named after the first file, without its number.
-        let name = cels
-            .first()
-            .map(|(name, _)| {
-                name.trim_end_matches(|c: char| c.is_ascii_digit() || " _-.".contains(c))
-                    .to_owned()
-            })
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| tr!("imported"));
-        let below = self.doc().and_then(|doc| doc.layer);
-        match anim::import_cels(&cx.world.arena, picture, below, &name, cels, 12.0, &label) {
-            Ok((edit, track)) => {
-                if Self::apply(cx, edit) {
-                    self.panels.timeline = true;
-                    if let Some(doc) = self.doc_mut() {
-                        doc.track = track;
-                    }
-                    if let Some(dir) = many.paths.first().and_then(|path| path.parent()) {
-                        self.last_dir = Some(dir.to_path_buf());
-                    }
-                }
-            }
-            Err(error) => cx.fail(tr!("cannot-import", name = name, error = error)),
-        }
+        cx.fail(tr!("make-timeline-first-animation-timeline-new"));
     }
 
-    /// The cels (layers right in an animation folder) no key of their
-    /// folder's track shows, bottom first; `None` without a timeline.
-    pub(crate) fn unkeyed_cels(&self, arena: &sue_core::Arena) -> Option<Vec<EntityId>> {
-        let picture = self.picture()?;
-        let sequence = anim::timeline(arena, picture)?;
-        let mut out = Vec::new();
-        for track in anim::folders(sequence) {
-            let Some(folder) = anim::track_folder(&sequence.tracks[track]) else {
-                continue;
-            };
-            let keyed: Vec<Option<EntityId>> = anim::keys(&sequence.tracks[track], sequence.rate)
-                .into_iter()
-                .map(|(_, cel)| cel)
-                .collect();
-            out.extend(
-                anim::cels(arena, picture, folder)
-                    .into_iter()
-                    .filter(|cel| !keyed.contains(&Some(*cel))),
-            );
-        }
-        Some(out)
+    /// There is no timeline, so no cel is waiting for a key.
+    pub(crate) fn unkeyed_cels(&self, _arena: &sue_core::Document) -> Option<Vec<EntityId>> {
+        None
     }
 
-    /// A layer that just came to be in an animation folder (imported or
-    /// dragged there; one made or pasted there stays a layer to draw on
-    /// until Specify Cels puts it on a frame) shows on the timeline at once: it gets
-    /// a key at the frame shown, several one frame after another, in the
-    /// undo step that put it there. `before` is what
-    /// [`Self::unkeyed_cels`] said before that step and `recorded` how
-    /// many steps the history held: cels that had no key before keep
-    /// none, and nothing is done unless a step was added.
     pub(crate) fn cel_new_layers(
         &mut self,
-        cx: &mut AppletContext<'_>,
-        before: Option<&[EntityId]>,
-        recorded: usize,
+        _cx: &mut AppletContext<'_>,
+        _before: Option<&[EntityId]>,
+        _recorded: usize,
     ) {
-        let (Some(before), Some(picture)) = (before, self.picture()) else {
-            return;
-        };
-        if cx.history.len() == recorded {
-            return;
-        }
-        let arena = &cx.world.arena;
-        let new: Vec<EntityId> = self
-            .unkeyed_cels(arena)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|cel| !before.contains(cel))
-            .collect();
-        let Some(sequence) = anim::timeline(arena, picture).cloned() else {
-            return;
-        };
-        if new.is_empty() {
-            return;
-        }
-        let was = anim::length(arena, picture);
-        let shown = self.doc().map_or(0, |doc| doc.frame);
-        let mut next: HashMap<usize, u32> = HashMap::new();
-        let mut placed = Vec::new();
-        for cel in new {
-            if let Some(track) = anim::track_for_layer(arena, &sequence, cel) {
-                let frame = next.entry(track).or_insert(shown);
-                placed.push((track, *frame, cel));
-                *frame += 1;
-            }
-        }
-        let length = placed
-            .iter()
-            .map(|(_, frame, _)| frame + 1)
-            .fold(was, u32::max);
-        let mut out = sequence.clone();
-        for (track, frame, cel) in placed {
-            out = anim::assign(&out, track, frame, Some(cel), picture, length);
-        }
-        if out == sequence {
-            return;
-        }
-        let last = cx.history.cursor();
-        let Some(mark) = cx.history.parent(last) else {
-            return;
-        };
-        let label = cx.history.label(last).unwrap_or_default().to_owned();
-        let mut edit = anim::set(picture, out, &label);
-        if length > was {
-            edit = edit.then(SetProperty::new(picture, anim::LENGTH, i64::from(length)));
-        }
-        if Self::apply(cx, edit) {
-            fold_since(cx, mark, label);
-        }
     }
 
-    /// Place Layer Here: `layer` shows on `track` from `frame` on. A
-    /// layer from outside the track's animation folder goes into it
-    /// first (as its top cel), all in one undo step.
-    pub(crate) fn place_layer_on_cel(
-        &mut self,
-        cx: &mut AppletContext<'_>,
-        track: usize,
-        frame: u32,
-        layer: EntityId,
-    ) {
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let mark: NodeId = cx.history.cursor();
-        let label = tr!("place-layer-here");
-        let arena = &cx.world.arena;
-        let Some(sequence) = anim::timeline(arena, picture) else {
-            return;
-        };
-        if !anim::may_show(arena, sequence, track, layer) {
-            let moved = sequence
-                .tracks
-                .get(track)
-                .and_then(anim::track_folder)
-                .and_then(|folder| anim::drop_layer(arena, picture, layer, folder));
-            let Some(moved) = moved else {
-                cx.fail(tr!("only-cels-of-this-animation-folder"));
-                return;
-            };
-            if !Self::apply(cx, moved) {
-                return;
-            }
-        }
-        let arena = &cx.world.arena;
-        if let Some(sequence) = anim::timeline(arena, picture)
-            && let Some(track) = anim::track_for_layer(arena, sequence, layer)
-        {
-            let length = anim::length(arena, picture).max(frame + 1);
-            let changed = anim::assign(sequence, track, frame, Some(layer), picture, length);
-            Self::apply(cx, anim::set(picture, changed, &label));
-            if let Some(doc) = self.doc_mut() {
-                doc.track = track;
-                doc.layer = Some(layer);
-                doc.picked.clear();
-            }
-        }
-        fold_since(cx, mark, label);
-        self.go_to_frame(&cx.world.arena, i64::from(frame));
-    }
-
-    /// A layer dragged from the Layer palette and let go at `at`: over a
-    /// frame of an animation folder's row of the timeline it is placed
-    /// there. `false` when `at` is not over such a frame.
+    /// There is no timeline to drop a layer on.
     pub(crate) fn place_dropped(
         &mut self,
-        dragged: EntityId,
-        at: egui::Pos2,
-        cx: &mut AppletContext<'_>,
+        _dragged: EntityId,
+        _at: egui::Pos2,
+        _cx: &mut AppletContext<'_>,
     ) -> bool {
-        let Some((track, frame)) = self.anim_ui.cel_frame_at(at) else {
-            return false;
-        };
-        self.place_layer_on_cel(cx, track, frame, dragged);
-        true
+        false
     }
 }
 

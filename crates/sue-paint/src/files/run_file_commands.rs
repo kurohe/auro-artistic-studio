@@ -41,13 +41,12 @@ pub(crate) const LEAVES_CANVAS: &[&str] = &[
 
 /// Checked while the canvas records its timelapse.
 fn recording_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    paint.doc().map_or(ItemState::off(), |doc| {
+    paint.doc().map_or(ItemState::off(), |_| {
         flag(
             facts
-                .arena
-                .get_by_id(doc.picture)
-                .ok()
-                .and_then(|entity| entity.property(crate::timelapse::RECORD))
+                .document
+                .properties
+                .get(crate::timelapse::RECORD)
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         )
@@ -69,8 +68,8 @@ fn open_dir(paint: &SuePaint, cx: &AppletContext<'_>) -> Option<PathBuf> {
 fn picture_name(paint: &SuePaint, cx: &AppletContext<'_>, fallback: &str) -> String {
     paint
         .picture()
-        .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-        .map_or_else(|| fallback.to_owned(), |entity| entity.name().to_owned())
+        .and_then(|_| sue_model::picture::name(cx.world.current()))
+        .map_or_else(|| fallback.to_owned(), str::to_owned)
 }
 
 /// The picture formats Sue saves, as a file dialog lists them.
@@ -84,7 +83,7 @@ fn picture_types() -> Vec<FileType> {
 /// Save Duplicate, `.clip`: the canvas as a Clip Studio file.
 fn duplicate_clip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(picture) = paint.picture() {
-        match crate::clip_io::encode(&cx.world.arena, picture) {
+        match crate::clip_io::encode(cx.world.current(), picture) {
             Ok(bytes) => paint.export_bytes(cx, bytes, "clip"),
             Err(error) => cx.fail(tr!("export-failed", error = error)),
         }
@@ -106,7 +105,7 @@ fn export_audio(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 /// Works while the timeline of the canvas in front has sound to hear.
 fn sound_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(paint.has_sound(facts.arena))
+    when(paint.has_sound(facts.document))
 }
 
 /// File, Batch Convert Pictures: picture files to other picture files,
@@ -152,6 +151,20 @@ fn import_layers(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) 
     ));
 }
 
+/// Import a custom 3D model as a layer of the current canvas.
+fn import_3d(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    if paint.picture().is_none() {
+        cx.fail(tr!("open-make-canvas-first"));
+        return;
+    }
+    let start = open_dir(paint, cx);
+    cx.request(ShellRequest::PickFile(
+        FilePick::open(Some(me_id()), "model3d", &tr!("import-3d-data"))
+            .extensions(&crate::three::EXTENSIONS)
+            .starting_in(start),
+    ));
+}
+
 /// Clip Studio Paint EX's Batch import: every picture in a folder, one a
 /// page.
 fn import_batch(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -163,28 +176,6 @@ fn import_batch(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     ));
 }
 
-/// Import or export an exposure sheet: a CSV of the timeline's cels.
-fn exposure_sheet(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    if paint.timeline_here(&cx.world.arena).is_none() {
-        cx.fail(tr!("make-timeline-first-animation-timeline-new"));
-        return;
-    }
-    let types = vec![FileType::new(&tr!("exposure-sheet-csv"), &["csv"])];
-    let pick = if call.name == "file.export.exposure_sheet" {
-        let name = picture_name(paint, cx, &tr!("animation"));
-        FilePick::save(
-            Some(me_id()),
-            "exposure-sheet-out",
-            &tr!("exposure-sheet"),
-            &format!("{name}.csv"),
-        )
-    } else {
-        FilePick::open(Some(me_id()), "exposure-sheet-in", &tr!("exposure-sheet"))
-    };
-    cx.request(ShellRequest::PickFile(
-        pick.types(types).starting_in(paint.last_dir.clone()),
-    ));
-}
 
 /// Import a pattern, a vector drawing or an animation onto the canvas.
 fn import_onto_canvas(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
@@ -213,43 +204,9 @@ fn import_onto_canvas(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Ca
     ));
 }
 
-/// Import audio onto the canvas's timeline.
-fn import_audio(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint
-        .picture()
-        .and_then(|picture| crate::anim::timeline(&cx.world.arena, picture))
-        .is_none()
-    {
-        cx.fail(tr!("make-timeline-first-animation-timeline-new"));
-        return;
-    }
-    let start = open_dir(paint, cx);
-    cx.request(ShellRequest::PickFile(
-        FilePick::open(Some(me_id()), "anim-audio", &tr!("import-audio-2"))
-            .extensions(&["wav", "flac", "mp3", "ogg", "aif", "aiff", "m4a"])
-            .starting_in(start),
-    ));
-}
 
-fn import_3d(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let start = open_dir(paint, cx);
-    cx.request(ShellRequest::PickFile(
-        FilePick::open(Some(me_id()), "model3d", &tr!("import-3d-data"))
-            .extensions(&crate::model3d::EXTENSIONS)
-            .starting_in(start),
-    ));
-}
 
-/// Export an animation as an animated picture or a picture
-/// sequence.
-fn export_animation(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    paint.ask_export_animation(cx, call.name);
-}
 
-/// Export each animation cel as a picture: its settings first.
-fn export_cels(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    paint.ask_export_animation(cx, call.name);
-}
 
 /// Batch export: every open canvas.
 fn export_batch(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -296,7 +253,7 @@ fn export_layer_comps(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<
     let Some(picture) = paint.picture() else {
         return;
     };
-    if crate::comps::read(&cx.world.arena, picture).is_empty() {
+    if crate::comps::read(cx.world.current()).is_empty() {
         cx.notify(tr!("no-layer-comps-yet"));
         return;
     }
@@ -527,16 +484,16 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         import_layers,
     ),
     c(
+        "file.import.3d",
+        "n-3d-data-ellipsis",
+        "cube",
+        import_3d,
+    ),
+    c(
         "file.import.batch",
         "batch-import-ellipsis",
         "folder-open",
         import_batch,
-    ),
-    c(
-        "file.import.exposure_sheet",
-        "exposure-sheet-ellipsis",
-        "table",
-        exposure_sheet,
     ),
     c(
         "file.import.pattern",
@@ -550,49 +507,11 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         "draw",
         import_onto_canvas,
     ),
-    c("file.import.audio", "audio-ellipsis", "audio", import_audio),
     c(
         "file.import.movie",
         "movie-ellipsis",
         "film",
         import_onto_canvas,
-    ),
-    c("file.import.3d", "n-3d-data-ellipsis", "cube", import_3d),
-    c(
-        "file.export.gif",
-        "animated-gif-ellipsis",
-        "film",
-        export_animation,
-    ),
-    c(
-        "file.export.apng",
-        "animated-sticker-apng-ellipsis",
-        "film",
-        export_animation,
-    ),
-    c(
-        "file.export.webp_animation",
-        "animated-webp-ellipsis",
-        "film",
-        export_animation,
-    ),
-    c(
-        "file.export.exposure_sheet",
-        "exposure-sheet-ellipsis",
-        "table",
-        exposure_sheet,
-    ),
-    c(
-        "file.export.sequence",
-        "image-sequence-ellipsis",
-        "picture-list",
-        export_animation,
-    ),
-    c(
-        "file.export.cels",
-        "animation-cels-ellipsis",
-        "cel",
-        export_cels,
     ),
     c(
         "file.export.batch",

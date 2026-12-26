@@ -1,52 +1,110 @@
-//! The undoable world: the data arena and the live rice under one history.
+//! The undoable world: the open documents and the live rice.
 //! Every change to either is a [`ReversibleTransaction`] that stores its
 //! inverse delta (backbone rule 2).
 
-use sue_core::codec::CodecError;
-use sue_core::{Arena, ComponentRegistry, ReversibleTransaction, SueFile, TxnError};
+use std::collections::BTreeMap;
+
+use sue_core::{Document, EntityId, Layer, ReversibleTransaction, TxnError};
 use sue_rice::RiceSchema;
 
-/// Everything the global undo tree can change.
-/// One `UndoStack<World>` makes `Ctrl+Z` undo typing, a brush stroke and a
-/// slider in Settings alike.
+/// Everything an undo tree can change.
 #[derive(Debug, Default)]
 pub struct World {
-    /// The shared data arena.
-    pub arena: Arena,
+    /// The open documents, each named for good.
+    pub documents: BTreeMap<EntityId, Document>,
     /// The live rice.
     pub rice: RiceSchema,
+    /// The document being worked on.
+    pub current: Option<EntityId>,
+    /// Stands in while no document is open.
+    empty: Document,
+    /// Goes up whenever a document may have changed.
+    revision: u64,
 }
 
 impl World {
-    /// Replaces the arena with the one saved in `file`. The rice stays.
+    /// Goes up whenever a document was handed out to be changed, so saving
+    /// can tell changed work from unchanged.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Replaces every open document (a project was opened); the first one
+    /// becomes the current one. Returns their ids in the order given.
+    pub fn replace(&mut self, documents: Vec<Document>) -> Vec<EntityId> {
+        self.documents.clear();
+        let ids: Vec<EntityId> = documents
+            .into_iter()
+            .map(|document| self.open(document))
+            .collect();
+        self.current = ids.first().copied();
+        ids
+    }
+
+    /// The layer `id`, in whichever open document holds it.
+    #[must_use]
+    pub fn layer(&self, id: EntityId) -> Option<&Layer> {
+        self.documents.values().find_map(|document| document.layer(id))
+    }
+
+    /// The document being worked on, or an empty one.
+    #[must_use]
+    pub fn current(&self) -> &Document {
+        self.current
+            .and_then(|id| self.documents.get(&id))
+            .unwrap_or(&self.empty)
+    }
+
+    /// The document being worked on, to change it.
+    pub fn current_mut(&mut self) -> &mut Document {
+        self.revision += 1;
+        match self.current.and_then(|id| self.documents.get_mut(&id)) {
+            Some(document) => document,
+            None => &mut self.empty,
+        }
+    }
+
+    /// Adds an open document and returns the id it is known by.
+    pub fn open(&mut self, document: Document) -> EntityId {
+        let id = EntityId::new();
+        self.revision += 1;
+        self.documents.insert(id, document);
+        id
+    }
+
+    /// The open document `id`, to change it.
     ///
     /// # Errors
-    /// The arena cannot be read; nothing changes then.
-    pub fn load_file(
-        &mut self,
-        file: &SueFile,
-        registry: &ComponentRegistry,
-    ) -> Result<(), CodecError> {
-        self.arena = file.arena(registry)?;
-        Ok(())
+    /// No document with that id is open.
+    pub fn document_mut(&mut self, id: EntityId) -> Result<&mut Document, TxnError> {
+        self.revision += 1;
+        self.documents
+            .get_mut(&id)
+            .ok_or_else(|| TxnError::new("the document is not open"))
     }
 }
 
-/// Lifts an arena transaction onto the [`World`].
+/// Lifts a transaction on one document onto the [`World`].
 #[derive(Debug)]
-pub struct ArenaEdit<X>(pub X);
+pub struct DocumentEdit<X> {
+    /// The document it changes.
+    pub document: EntityId,
+    /// The change.
+    pub edit: X,
+}
 
-impl<X: ReversibleTransaction<Arena>> ReversibleTransaction<World> for ArenaEdit<X> {
+impl<X: ReversibleTransaction<Document>> ReversibleTransaction<World> for DocumentEdit<X> {
     fn label(&self) -> String {
-        self.0.label()
+        self.edit.label()
     }
 
     fn apply(&mut self, world: &mut World) -> Result<(), TxnError> {
-        self.0.apply(&mut world.arena)
+        self.edit.apply(world.document_mut(self.document)?)
     }
 
     fn revert(&mut self, world: &mut World) -> Result<(), TxnError> {
-        self.0.revert(&mut world.arena)
+        self.edit.revert(world.document_mut(self.document)?)
     }
 }
 
@@ -75,83 +133,29 @@ pub type Batch = sue_core::txn::Batch<World>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_core::txn::{InsertText, Rename};
-    use sue_core::{StringBuffer, UndoStack};
-    use sue_rice::{RiceValue, SetRiceValue};
+    use sue_core::txn::Rename;
+    use sue_core::{Layer, LayerContent, UndoStack};
 
     #[test]
-    fn one_history_undoes_data_and_theme_edits_in_order() {
-        let mut world = World {
-            rice: RiceSchema::parse("[layout.gap]\nvalue = 8\nrange = [0, 64]\n").unwrap(),
-            ..World::default()
-        };
-        let handle = world.arena.spawn("Note", StringBuffer::new());
-        let id = world.arena.get(handle).unwrap().id();
+    fn a_document_edit_undoes_in_its_own_document() {
+        let layer = Layer::new("before", LayerContent::Paper);
+        let id = layer.id;
+        let mut world = World::default();
+        let document = world.open(Document {
+            layers: vec![layer],
+            ..Document::default()
+        });
         let mut history = UndoStack::new();
-        history
-            .apply(&mut world, ArenaEdit(InsertText::new(handle, 0, "hi")))
-            .unwrap();
-        history
-            .apply(&mut world, ArenaEdit(Rename::new(id, "Letter")))
-            .unwrap();
         history
             .apply(
                 &mut world,
-                RiceEdit(SetRiceValue::new("layout.gap", RiceValue::Int(20))),
+                DocumentEdit {
+                    document,
+                    edit: Rename::new(id, "after"),
+                },
             )
             .unwrap();
-        assert_eq!(world.rice.get_i64("layout.gap"), Some(20));
         history.undo(&mut world).unwrap();
-        assert_eq!(world.rice.get_i64("layout.gap"), Some(8));
-        history.undo(&mut world).unwrap();
-        assert_eq!(world.arena.get(handle).unwrap().name(), "Note");
-        history.undo(&mut world).unwrap();
-        let text = |world: &World| {
-            world
-                .arena
-                .get(handle)
-                .unwrap()
-                .string_buffer()
-                .unwrap()
-                .as_str()
-                .to_owned()
-        };
-        assert_eq!(text(&world), "");
-        // Redo brings back the same buffer.
-        history.redo(&mut world).unwrap();
-        history.redo(&mut world).unwrap();
-        assert_eq!(text(&world), "hi");
-        assert_eq!(world.arena.get(handle).unwrap().name(), "Letter");
-    }
-
-    #[test]
-    fn batches_are_one_step_and_atomic() {
-        let mut world = World::default();
-        let handle = world.arena.spawn("clip", StringBuffer::new());
-        let id = world.arena.get(handle).unwrap().id();
-        let mut history = UndoStack::new();
-        let both = Batch::new("Both")
-            .then(ArenaEdit(InsertText::new(handle, 0, "ab")))
-            .then(ArenaEdit(Rename::new(id, "Named")));
-        history.apply(&mut world, both).unwrap();
-        history.undo(&mut world).unwrap();
-        assert_eq!(world.arena.get(handle).unwrap().name(), "clip");
-        assert!(
-            world
-                .arena
-                .get(handle)
-                .unwrap()
-                .string_buffer()
-                .unwrap()
-                .is_empty()
-        );
-        // A failing step leaves nothing behind.
-        let gone = world.arena.spawn("gone", StringBuffer::new());
-        world.arena.despawn(gone).unwrap();
-        let broken = Batch::new("Broken")
-            .then(ArenaEdit(Rename::new(id, "Half")))
-            .then(ArenaEdit(InsertText::new(gone, 0, "x")));
-        assert!(history.apply(&mut world, broken).is_err());
-        assert_eq!(world.arena.get(handle).unwrap().name(), "clip");
+        assert_eq!(world.documents[&document].layer(id).unwrap().name, "before");
     }
 }

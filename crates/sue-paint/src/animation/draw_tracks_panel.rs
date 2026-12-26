@@ -5,6 +5,7 @@
 //! drag or Shift and a click; what is picked moves by a drag; a right
 //! click opens the commands for that frame.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_wm::ui::DotPaint;
 use egui::{
     Align2, CornerRadius, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2,
@@ -95,7 +96,7 @@ impl SuePaint {
         let names = Rect::from_min_max(area.min, pos2(area.left() + names_width, area.bottom()));
         ui.painter()
             .vline(names.right(), area.y_range(), theme.hairline());
-        let Some((picture, sequence, length, previewing)) = self.timeline_shown(&cx.world.arena)
+        let Some((picture, sequence, length, previewing)) = self.timeline_shown(cx.world.current())
         else {
             // No timeline yet: say how to make one, with the button.
             let inner = names.shrink(pad);
@@ -115,7 +116,7 @@ impl SuePaint {
             }
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let (frame, current_track) = self.doc().map_or((0, 0), |doc| (doc.frame, doc.track));
         let fps = anim::fps(&sequence).round().max(1.0) as u32;
         let settings = anim::setup::Settings::of(arena, picture);
@@ -147,7 +148,7 @@ impl SuePaint {
                 depth,
                 folded,
                 keys: track.kind == anim::CELS
-                    && arena.get_by_id(layer).is_ok_and(anim::motion::keyframes_on),
+                    && arena.find_layer(layer).is_ok_and(anim::motion::keyframes_on),
             }
         });
         // The folders whose rows have rows inside them: they fold.
@@ -164,10 +165,7 @@ impl SuePaint {
         let ruler = row_size * 1.5;
         let ruler_half = ruler / 2.0;
         // The shape of the cels' pictures: the canvas's, kept in reason.
-        let aspect = arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(sue_model::picture::size)
+        let aspect = sue_model::picture::size(arena)
             .map_or(1.0, |[w, h]| (w as f32 / h.max(1) as f32).clamp(0.5, 2.5));
         let frames_area = Rect::from_min_max(pos2(names.right(), area.top()), area.max);
         let content = ruler + layout.last().map_or(0.0, |row| row.top + row.height);
@@ -457,7 +455,7 @@ impl SuePaint {
             }
         }
         // Timeline labels: a tag and the name over their frame.
-        for label in anim::setup::labels(&cx.world.arena, picture) {
+        for label in anim::setup::labels(cx.world.current(), picture) {
             let x = column(label.frame);
             sue_wm::icons::paint(
                 &painter,
@@ -488,7 +486,7 @@ impl SuePaint {
             && (ruler_response.clicked() || ruler_response.dragged())
             && let Some(pos) = ruler_response.interact_pointer_pos()
         {
-            self.go_to_frame(&cx.world.arena, i64::from(at_pointer(pos).min(length - 1)));
+            self.go_to_frame(cx.world.current(), i64::from(at_pointer(pos).min(length - 1)));
         }
 
         // ----- The rows.

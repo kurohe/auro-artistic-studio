@@ -17,6 +17,7 @@ sue-lang.workspace = true
 sue-io.workspace = true
 sue-model.workspace = true
 sue-picture.workspace = true
+sue-3d = { path = "../sue-3d" }
 sue-platform.workspace = true
 sue-rice.workspace = true
 sue-type.workspace = true

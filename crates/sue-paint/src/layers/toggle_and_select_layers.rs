@@ -1,5 +1,6 @@
 //! Commands that toggle, select and group layers.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 /// Set as Mask Layer: the current layer's pixels mask the layers below
@@ -9,14 +10,12 @@ pub(super) fn toggle_mask_layer(paint: &mut SuePaint, cx: &mut AppletContext<'_>
     let Some(layer) = paint.layer() else {
         return;
     };
-    let on = doc::is_masking(&cx.world.arena, layer);
+    let on = doc::is_masking(cx.world.current(), layer);
     let mut edit = doc::set(layer, doc::MASKING, !on);
     if !on {
         for key in [picture::DRAFT, doc::REFERENCE] {
-            let now = cx
-                .world
-                .arena
-                .get_by_id(layer)
+            let now = cx.world.current()
+                .find_layer(layer)
                 .ok()
                 .and_then(|entity| entity.property(key))
                 .and_then(sue_core::Value::as_bool)
@@ -65,7 +64,7 @@ pub(super) fn pick_layers(paint: &mut SuePaint, cx: &mut AppletContext<'_>, all:
     };
     let current = paint.layer();
     let stack = if all {
-        doc::layers(&cx.world.arena, picture)
+        doc::layers(cx.world.current())
     } else {
         Vec::new()
     };
@@ -93,7 +92,7 @@ pub(super) fn select_next(paint: &mut SuePaint, cx: &mut AppletContext<'_>, abov
     let Some(picture) = paint.picture() else {
         return;
     };
-    let stack = doc::layers(&cx.world.arena, picture);
+    let stack = doc::layers(cx.world.current());
     let at = paint
         .layer()
         .and_then(|layer| stack.iter().position(|info| info.id == layer));
@@ -117,31 +116,24 @@ pub(super) fn select_below(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: 
 
 /// A new folder over the current layer; `insert` puts the layer in it.
 pub(super) fn folder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, insert: bool) {
-    let Some(picture) = paint.picture() else {
+    if paint.picture().is_none() {
         return;
-    };
+    }
     let layer = paint
         .layer()
-        .filter(|layer| !doc::is_folder(&cx.world.arena, *layer));
-    let (mut edit, folder) =
-        doc::new_folder(&cx.world.arena, picture, layer.or(paint.layer()), insert);
-    // A cel wrapped in a folder: the folder becomes the cel (TR-1).
-    if insert
-        && let Some(wrap) =
-            layer.and_then(|cel| crate::anim::cels::wrap_cel(&cx.world.arena, picture, cel, folder))
-    {
-        edit = edit.then(wrap);
-    }
+        .filter(|layer| !doc::is_folder(cx.world.current(), *layer));
+    let (edit, folder) =
+        doc::new_folder(cx.world.current(), layer.or(paint.layer()), insert);
     apply_and_pick(paint, cx, edit, folder);
 }
 
 /// Create Folder and Insert Layer: every picked layer goes into one new
 /// folder, in their order (one layer alone as before).
 pub(super) fn folder_insert(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let picked = paint.picked_layers(&cx.world.arena);
+    let picked = paint.picked_layers(cx.world.current());
     if picked.len() > 1
         && let Some(picture) = paint.picture()
-        && let Some((edit, folder)) = doc::folder_insert(&cx.world.arena, picture, &picked)
+        && let Some((edit, folder)) = doc::folder_insert(cx.world.current(), &picked)
     {
         apply_and_pick(paint, cx, edit, folder);
         if let Some(doc) = paint.doc_mut() {
@@ -160,7 +152,7 @@ pub(super) fn reorder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, order: O
     let Some(picture) = paint.picture() else {
         return;
     };
-    let stack = doc::layers(&cx.world.arena, picture);
+    let stack = doc::layers(cx.world.current());
     let Some(at) = paint
         .layer()
         .and_then(|layer| stack.iter().position(|info| info.id == layer))
@@ -201,7 +193,7 @@ pub(super) fn order_back(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 
 pub(super) fn merge_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) {
-        match doc::merge_down(&cx.world.arena, picture, layer) {
+        match doc::merge_down(cx.world.current(), layer) {
             Ok((edit, into)) => apply_and_pick(paint, cx, edit, into),
             Err(error) => cx.fail(error),
         }
@@ -214,29 +206,21 @@ pub(super) fn ungroup(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<
     let (Some(picture), Some(folder)) = (paint.picture(), paint.layer()) else {
         return;
     };
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     if !doc::is_folder(arena, folder) {
         cx.fail(tr!("pick-a-layer-folder-first"));
         return;
     }
     let outer = doc::folder_of(arena, folder);
     let mut edit = doc::Edit::new(tr!("ungroup-layer-folder"));
-    for layer in doc::layers(arena, picture) {
+    for layer in doc::layers(arena) {
         if doc::folder_of(arena, layer.id) == Some(folder)
             && let Some(moved) = doc::set_folder(arena, layer.id, outer)
         {
             edit = edit.then(moved);
         }
     }
-    if let Some(sequence) = crate::anim::timeline(arena, picture)
-        && let Some(track) = crate::anim::track_of(sequence, folder)
-    {
-        edit = edit.then(sue_core::txn::SetExtension::set(
-            picture,
-            crate::anim::without_track(sequence, track),
-        ));
-    }
-    edit = edit.then(sue_core::txn::DespawnEntity::new(folder));
+    edit = edit.then(sue_core::txn::RemoveLayer::new(folder));
     if SuePaint::apply(cx, edit)
         && let Some(doc) = paint.doc_mut()
     {
@@ -250,8 +234,8 @@ pub(super) fn delete_some(paint: &mut SuePaint, cx: &mut AppletContext<'_>, hidd
     let Some(picture) = paint.picture() else {
         return;
     };
-    let arena = &cx.world.arena;
-    let stack = doc::layers(arena, picture);
+    let arena = cx.world.current();
+    let stack = doc::layers(arena);
     let gone: Vec<EntityId> = stack
         .iter()
         .filter(|info| info.kind == LayerKind::Raster && !doc::is_folder(arena, info.id))
@@ -282,7 +266,7 @@ pub(super) fn delete_some(paint: &mut SuePaint, cx: &mut AppletContext<'_>, hidd
         tr!("empty-layers")
     });
     for id in gone {
-        edit = edit.then(sue_core::txn::DespawnEntity::new(id));
+        edit = edit.then(sue_core::txn::RemoveLayer::new(id));
     }
     if SuePaint::apply(cx, edit)
         && let Some(doc) = paint.doc_mut()
@@ -304,7 +288,7 @@ pub(super) fn hide_drafts(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
         return;
     };
     let mut edit = doc::Edit::new(tr!("hide-all-visible-draft-layers"));
-    for info in doc::layers(&cx.world.arena, picture) {
+    for info in doc::layers(cx.world.current()) {
         if info.style.draft && info.style.visible {
             edit = edit.then(SetProperty::new(info.id, picture::VISIBLE, false));
         }
@@ -317,7 +301,7 @@ pub(super) fn hide_drafts(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
 /// The current layer's name, ready to be typed over in the Layer
 /// palette.
 pub(super) fn rename(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(info) = paint.layer_info(&cx.world.arena) {
+    if let Some(info) = paint.layer_info(cx.world.current()) {
         paint.panels.layer = true;
         paint.layer_tab = 0;
         paint.renaming = Some((info.id, info.name));
@@ -330,13 +314,13 @@ pub(super) fn merge_visible_here(paint: &mut SuePaint, cx: &mut AppletContext<'_
     let Some(picture) = paint.picture() else {
         return;
     };
-    let arena = &cx.world.arena;
-    match doc::merge_visible(arena, picture, false) {
+    let arena = cx.world.current();
+    match doc::merge_visible(arena, false) {
         Ok((merged, id)) => {
             let mut edit = doc::Edit::new(tr!("merge-visible-layers")).then(merged);
-            for info in doc::layers(arena, picture) {
+            for info in doc::layers(arena) {
                 if info.style.visible && !doc::is_folder(arena, info.id) {
-                    edit = edit.then(sue_core::txn::DespawnEntity::new(info.id));
+                    edit = edit.then(sue_core::txn::RemoveLayer::new(info.id));
                 }
             }
             apply_and_pick(paint, cx, edit, id);
@@ -347,7 +331,7 @@ pub(super) fn merge_visible_here(paint: &mut SuePaint, cx: &mut AppletContext<'_
 
 pub(super) fn transfer_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let (Some(picture), Some(layer)) = (paint.picture(), paint.layer()) {
-        match doc::transfer_down(&cx.world.arena, picture, layer) {
+        match doc::transfer_down(cx.world.current(), layer) {
             Ok((edit, _)) => {
                 SuePaint::apply(cx, edit);
             }
@@ -360,7 +344,7 @@ pub(super) fn transfer_down(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _:
 /// layer merged into one.
 pub(super) fn merge_all(paint: &mut SuePaint, cx: &mut AppletContext<'_>, flatten: bool) {
     if let Some(picture) = paint.picture() {
-        match doc::merge_visible(&cx.world.arena, picture, flatten) {
+        match doc::merge_visible(cx.world.current(), flatten) {
             Ok((edit, id)) => apply_and_pick(paint, cx, edit, id),
             Err(error) => cx.fail(error),
         }
@@ -377,19 +361,13 @@ pub(super) fn flatten(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<
 
 /// The picked layers and the current one merged into one.
 pub(super) fn merge_selected(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let (Some(picture), Some(doc)) = (paint.picture(), paint.doc()) else {
+    let Some(doc) = paint.doc() else {
         return;
     };
     let mut ids = doc.picked.clone();
-    ids.extend(folder_cel_around(paint, &cx.world.arena).or(doc.layer));
-    match doc::merge_layers(&cx.world.arena, picture, &ids) {
+    ids.extend(folder_cel_around(paint, cx.world.current()).or(doc.layer));
+    match doc::merge_layers(cx.world.current(), &ids) {
         Ok((edit, into)) => {
-            // A folder cel merged stays the cel: its frames show the layer
-            // it became.
-            let edit = match crate::anim::cels::rekeyed(&cx.world.arena, picture, &ids, into) {
-                Some(kept) => edit.then(kept),
-                None => edit,
-            };
             if SuePaint::apply(cx, edit)
                 && let Some(doc) = paint.doc_mut()
             {
@@ -404,7 +382,7 @@ pub(super) fn merge_selected(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _
 /// Change Palette Color: the color popup, for the current and every
 /// picked layer.
 pub(super) fn choose_palette_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.open_palette_color_settings(&cx.world.arena);
+    paint.open_palette_color_settings(cx.world.current());
 }
 
 /// No Palette Color, on the current and every picked layer.
@@ -414,7 +392,7 @@ pub(super) fn no_palette_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>,
 
 /// Convert Layer: its dialog, set to the kind the layer is not.
 pub(super) fn convert(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(info) = paint.layer_info(&cx.world.arena) {
+    if let Some(info) = paint.layer_info(cx.world.current()) {
         paint.dialog = Some(Dialog::Convert(ConvertDialog::new(
             info.id,
             0,

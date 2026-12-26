@@ -2,7 +2,8 @@
 //! (comps, rulers, the timeline), taken from Sue to a `.clip` and back,
 //! on pictures made here only.
 
-use sue_core::{Arena, Color, EntityId, ReversibleTransaction, Time};
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use sue_core::{Document, Color, EntityId, ReversibleTransaction, Time};
 use sue_model::{Sequence, picture};
 
 use super::*;
@@ -10,31 +11,28 @@ use crate::anim::{self, motion};
 use crate::doc::{self, NewPicture};
 use crate::camera;
 
-fn apply(arena: &mut Arena, mut edit: impl ReversibleTransaction<Arena>) {
+fn apply(arena: &mut Document, mut edit: impl ReversibleTransaction<Document>) {
     edit.apply(arena).expect("the edit applies");
 }
 
 /// Where each named layer of `picture` is.
-fn named(arena: &Arena, picture: EntityId, name: &str) -> EntityId {
-    doc::layers(arena, picture)
+fn named(arena: &Document, picture: EntityId, name: &str) -> EntityId {
+    doc::layers(arena)
         .into_iter()
         .find(|info| info.name == name)
         .unwrap_or_else(|| panic!("a layer named {name}"))
         .id
 }
 
-fn opened(bytes: &[u8]) -> (Arena, EntityId, Report) {
+fn opened(bytes: &[u8]) -> (Document, EntityId, Report) {
     let mut arena = Arena::new();
-    let (opened, report) = open(&arena, bytes, "Opened", "Open").unwrap();
-    let Opened::Layers(edit, picture) = opened else {
-        panic!("opened from a copy of Auro Artistic Studio's project");
-    };
+    let (edit, picture, report) = open(bytes, "Opened", "Open").unwrap();
     apply(&mut arena, edit);
     (arena, picture, report)
 }
 
 /// A disc of `rgba` at `center`, `radius` across, painted on `layer`.
-fn disc(arena: &mut Arena, layer: EntityId, center: [f32; 2], radius: f32, rgba: [u8; 4]) {
+fn disc(arena: &mut Document, layer: EntityId, center: [f32; 2], radius: f32, rgba: [u8; 4]) {
     let raster = doc::raster_mut(arena, layer).unwrap();
     let (width, height) = (raster.width(), raster.height());
     let bytes = raster.bytes_mut().unwrap();
@@ -53,7 +51,7 @@ fn disc(arena: &mut Arena, layer: EntityId, center: [f32; 2], radius: f32, rgba:
 
 /// A white picture `width` by `height` with one raster layer named
 /// `Sketch` holding a dark disc.
-fn base(arena: &mut Arena, width: u32, height: u32) -> EntityId {
+fn base(arena: &mut Document, width: u32, height: u32) -> EntityId {
     let (edit, picture) = doc::create(&NewPicture {
         width,
         height,
@@ -63,7 +61,7 @@ fn base(arena: &mut Arena, width: u32, height: u32) -> EntityId {
     .unwrap();
     apply(arena, edit);
     let (spawn, sketch) =
-        doc::add_raster_layer(arena, picture, None, "Sketch".to_owned(), None).unwrap();
+        doc::add_raster_layer(arena, None, "Sketch".to_owned(), None).unwrap();
     apply(arena, spawn);
     disc(
         arena,
@@ -79,7 +77,7 @@ fn base(arena: &mut Arena, width: u32, height: u32) -> EntityId {
 /// steps leave the file: 24 frames at 24 a second, an animation folder
 /// of five cels (the ball high, falling, squashed on the ground, rising,
 /// high again), the sketch under it, and the camera moving in a little.
-fn a_bouncing_ball(arena: &mut Arena) -> EntityId {
+fn a_bouncing_ball(arena: &mut Document) -> EntityId {
     let picture = base(arena, 640, 360);
     apply(
         arena,
@@ -154,13 +152,13 @@ fn the_bouncing_ball_of_the_tutorial_converts_both_ways() {
     assert!(report.exact(), "{}", report.summary());
     let theirs = anim::timeline(&back, again).unwrap();
     let ours = anim::timeline(&arena, picture).unwrap();
-    let frames = |arena: &Arena, sequence: &Sequence| -> Vec<(u32, Option<String>)> {
+    let frames = |arena: &Document, sequence: &Sequence| -> Vec<(u32, Option<String>)> {
         anim::keys(&sequence.tracks[anim::folders(sequence)[0]], sequence.rate)
             .into_iter()
             .map(|(frame, cel)| {
                 (
                     frame,
-                    cel.map(|cel| arena.get_by_id(cel).unwrap().name().to_owned()),
+                    cel.map(|cel| arena.find_layer(cel).unwrap().name().to_owned()),
                 )
             })
             .collect()

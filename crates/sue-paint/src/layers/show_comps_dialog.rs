@@ -28,7 +28,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return Outcome::Cancel;
         };
-        let mut comps = crate::comps::read(&cx.world.arena, picture);
+        let mut comps = crate::comps::read(cx.world.current());
         dialog.chosen = dialog.chosen.min(comps.len().saturating_sub(1));
         let rows = ListRow::height(theme, sue_wm::ui::Density::of(ui), false);
         egui::ScrollArea::vertical()
@@ -49,7 +49,7 @@ impl SuePaint {
                     }
                     // A double-click shows it.
                     if row.response.double_clicked() {
-                        let edit = crate::comps::apply(&cx.world.arena, picture, comp, &comp.name);
+                        let edit = crate::comps::apply(cx.world.current(), comp, &comp.name);
                         Self::apply(cx, edit);
                         self.refresh_comp(cx);
                     }
@@ -72,7 +72,7 @@ impl SuePaint {
             let label = tr!("new-layer-comp");
             let pressed = button("sue-paint-comp-new", &label).show(ui, theme);
             if tip(pressed, &label, "", theme).clicked() {
-                comps.push(crate::comps::capture(&cx.world.arena, picture, &name));
+                comps.push(crate::comps::capture(cx.world.current(), &name));
                 dialog.chosen = comps.len() - 1;
                 store = Some(label);
             }
@@ -84,7 +84,7 @@ impl SuePaint {
             if tip(pressed, &label, "", theme).clicked()
                 && let Some(comp) = &chosen
             {
-                let edit = crate::comps::apply(&cx.world.arena, picture, comp, &comp.name);
+                let edit = crate::comps::apply(cx.world.current(), comp, &comp.name);
                 Self::apply(cx, edit);
                 self.refresh_comp(cx);
             }
@@ -95,7 +95,7 @@ impl SuePaint {
             if tip(pressed, &label, "", theme).clicked()
                 && let Some(comp) = comps.get_mut(dialog.chosen)
             {
-                *comp = crate::comps::capture(&cx.world.arena, picture, &comp.name);
+                *comp = crate::comps::capture(cx.world.current(), &comp.name);
                 store = Some(label);
             }
             let label = tr!("rename");
@@ -118,7 +118,7 @@ impl SuePaint {
             }
         });
         if let Some(label) = store {
-            Self::apply(cx, crate::comps::store(picture, &comps, &label));
+            Self::apply(cx, crate::comps::store(&comps, &label));
         }
         let label = tr!("export-layer-comps-ellipsis");
         let pressed = button("sue-paint-comp-export", &label)
@@ -134,7 +134,7 @@ impl SuePaint {
     fn refresh_comp(&mut self, cx: &AppletContext<'_>) {
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
     }
 }

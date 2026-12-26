@@ -1,6 +1,7 @@
 //! The Pictor and the Eraser on the canvas: their strokes go to
 //! `sue-draw` (`canvas/draw.rs`).
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_wm::AppletContext;
 
 use super::Press;
@@ -13,24 +14,8 @@ impl SuePaint {
     /// with Active Keyframes is on and the tool `follows` the layer (puts
     /// its strokes where the layer shows).
     /// `true`, with a notice saying why, when the current layer is one.
-    pub(super) fn refuse_keyframed(&self, cx: &mut AppletContext<'_>, follows: bool) -> bool {
-        // Edit Layers with Active Keyframes: it takes them, where it shows.
-        if self.edit_keyed && follows {
-            return false;
-        }
-        let Some(info) = self.layer_info(&cx.world.arena) else {
-            return false;
-        };
-        if !cx
-            .world
-            .arena
-            .get_by_id(info.id)
-            .is_ok_and(crate::anim::motion::keyframes_on)
-        {
-            return false;
-        }
-        cx.fail(tr!("keyframes-on-no-drawing", name = info.name));
-        true
+    pub(super) fn refuse_keyframed(&self, _cx: &mut AppletContext<'_>, _follows: bool) -> bool {
+        false
     }
 
     /// The Pictor or the Eraser pressed.

@@ -1,4 +1,4 @@
-use sue_core::{Arena, EntityId, UndoStack};
+use sue_core::{Document, EntityId, UndoStack};
 use sue_rice::RiceSchema;
 use sue_wm::icons::Icon;
 use sue_wm::{Theme, World};
@@ -175,12 +175,12 @@ fn no_window_command_changes_a_document() {
     let ((), world, history) = with_context(|cx| {
         for command in COMMANDS {
             let name = runnable(command);
-            let entities = cx.world.arena.len();
-            let revision = cx.world.arena.revision();
+            let entities = cx.world.current().len();
+            let revision = cx.world.current().revision();
             let steps = cx.history.len();
             assert!(registry().run(&mut paint, cx, &name), "{name}");
-            assert_eq!(cx.world.arena.len(), entities, "{name}");
-            assert_eq!(cx.world.arena.revision(), revision, "{name}");
+            assert_eq!(cx.world.current().len(), entities, "{name}");
+            assert_eq!(cx.world.current().revision(), revision, "{name}");
             assert_eq!(cx.history.len(), steps, "{name}");
             paint.dialog = None;
         }

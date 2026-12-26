@@ -9,6 +9,6 @@ fn every_subsystem_passes() {
     let mut subject = Subject { host, runtime };
     let report = run(&mut subject);
     assert!(report.passed(), "{report}");
-    assert_eq!(report.checks.len(), 11);
+    assert_eq!(report.checks.len(), 8);
     let _ = std::fs::remove_dir_all(&root);
 }

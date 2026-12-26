@@ -1,140 +1,78 @@
-//! Saving the project and keeping unsaved work, on a background job.
-//!
-//! The interface thread takes a snapshot of the arena (a clone shares
-//! every raster's pixels, D21) and hands it, with the open project's
-//! [`SueFile`], to a job in the transfers list, so people go on working
-//! while the file is written. The job saves into that `SueFile`, which is
-//! incremental: only tiles changed since the last save are read, hashed
-//! and encoded (D12). It adds the project's preview (`THMB`) and streams
-//! the file into a temporary one that replaces the old file, so a save
-//! that fails at any point leaves the old file whole. The `SueFile`
-//! comes back with the result, for the next save.
-//!
-//! Unsaved work goes the same way into the Hub's kept work, as a record
-//! of its changes ([`sue_wm::Autosave::write`]).
+//! Writing the `.sue` project: a zip holding one `.suepaint` per open
+//! document, encoded from a snapshot on a background job, so people go on
+//! working while the file is written. A save that fails at any point leaves
+//! the old file whole.
 
+use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sue_core::file::{Chunk, THUMBNAIL};
-use sue_core::pixels::PixelOptions;
-use sue_core::{Arena, JobContext, SueFile};
-use sue_paint::composite::{RenderOptions, flatten};
+use sue_core::{Document, EntityId, JobContext};
 
-/// The version of the `THMB` chunk this build writes: PNG bytes.
-const PREVIEW_VERSION: u32 = 1;
+/// The open documents, as a save takes them: cloned rasters share pixels.
+pub(crate) type Documents = BTreeMap<EntityId, Document>;
 
-/// The project's preview for the Hub's cards: its first picture flattened
-/// on its paper, at most [`sue_wm::files::thumbs::SIDE`] pixels on its
-/// long edge, as PNG. `None` when the project holds no picture.
-pub(crate) fn preview(arena: &Arena) -> Option<Chunk> {
-    let picture = arena
+/// The bytes of a `.sue` project holding `documents`, each under its name
+/// (numbered where two names meet).
+pub(crate) fn encode(documents: &Documents) -> Vec<u8> {
+    let mut used = HashSet::new();
+    let named: Vec<(String, &Document)> = documents
+        .values()
+        .map(|document| {
+            let base = sue_model::picture::name(document)
+                .unwrap_or("untitled")
+                .replace(['/', '\\'], " ");
+            let mut name = base.clone();
+            let mut number = 2;
+            while !used.insert(name.clone()) {
+                name = format!("{base} {number}");
+                number += 1;
+            }
+            (name, document)
+        })
+        .collect();
+    let entries: Vec<(&str, &Document)> = named
         .iter()
-        .find(|(_, entity)| sue_model::picture::is_picture(entity))
-        .map(|(_, entity)| entity.id())?;
-    preview_of(arena, picture)
-}
-
-/// The preview of `picture` in `arena`, as [`preview`] makes it.
-pub(crate) fn preview_of(arena: &Arena, picture: sue_core::EntityId) -> Option<Chunk> {
-    let flat = flatten(
-        arena,
-        picture,
-        RenderOptions {
-            paper: true,
-            drafts: false,
-        },
-    )?;
-    let thumb = sue_wm::files::thumbs::shrink(&flat, sue_wm::files::thumbs::SIDE);
-    let png = sue_io::encode_png_rgba(thumb.size[0], thumb.size[1], &thumb.pixels).ok()?;
-    Some(Chunk {
-        tag: THUMBNAIL,
-        version: PREVIEW_VERSION,
-        payload: png,
-    })
-}
-
-/// `arena` saved into `file` (incrementally) with its preview, the way
-/// Save writes a project. The preview of a project without a picture is
-/// removed, so no card shows what the project no longer holds.
-/// As [`fill`], for one picture: when `root` is given, only that picture
-/// and what it points at are saved (one file per illustration), with its
-/// preview; otherwise the whole arena, previewed by its first picture.
-pub(crate) fn fill_of(
-    file: &mut SueFile,
-    arena: &Arena,
-    options: &PixelOptions,
-    job: Option<&JobContext>,
-    root: Option<sue_core::EntityId>,
-) {
-    let preview_chunk = match root {
-        Some(root) => {
-            let keep = super::picture_closure(arena, root);
-            file.set_arena_with(arena, &|entity| keep.contains(&entity.id()), options);
-            preview_of(arena, root)
-        }
-        None => {
-            file.set_arena_with(arena, &|_| true, options);
-            preview(arena)
-        }
-    };
-    if let Some(job) = job {
-        job.set_progress(0.5);
-    }
-    match preview_chunk {
-        Some(chunk) => file.set(chunk),
-        None => {
-            file.remove(THUMBNAIL);
-        }
-    }
-    if let Some(job) = job {
-        job.set_progress(0.7);
-    }
+        .map(|(name, document)| (name.as_str(), *document))
+        .collect();
+    sue_paint::sue_project::write(&entries)
 }
 
 /// What a project save takes to its job.
 pub(crate) struct SaveInput {
-    /// The open project's file (chunks this build does not know survive),
-    /// copied by the job only if a keep's job still holds it too.
-    pub file: Arc<SueFile>,
-    /// A snapshot of the document.
-    pub arena: Arena,
+    /// A snapshot of the documents.
+    pub documents: Documents,
     /// Where it goes.
     pub path: PathBuf,
     /// A test makes the write fail after this many bytes.
     pub fail_after: Option<u64>,
-    /// The picture this file saves (one file per illustration), if any.
-    pub root: Option<sue_core::EntityId>,
 }
 
-/// Saves `input` to its path; the file comes back either way, with the
-/// error as people read it on failure.
-pub(crate) fn save(input: SaveInput, job: Option<&JobContext>) -> (SueFile, Result<(), String>) {
+/// Saves `input` to its path, with the error as people read it on failure.
+pub(crate) fn save(input: SaveInput, job: Option<&JobContext>) -> Result<(), String> {
     let SaveInput {
-        file,
-        arena,
+        documents,
         path,
         fail_after,
-        root,
     } = input;
-    let mut file = Arc::unwrap_or_clone(file);
-    fill_of(&mut file, &arena, &PixelOptions::SAVE, job, root);
-    // The snapshot's pixels are let go before the write, so a stroke made
-    // meanwhile copies nothing more than it must.
-    drop(arena);
-    let result = write_sue(&path, &file, fail_after).map_err(|error| error.to_string());
+    let bytes = encode(&documents);
+    drop(documents);
+    if let Some(job) = job {
+        job.set_progress(0.7);
+    }
+    let result = write_sue(&path, &bytes, fail_after).map_err(|error| error.to_string());
     if let Some(job) = job {
         job.set_progress(1.0);
     }
-    (file, result)
+    result
 }
 
-/// Writes `file` to `path` atomically, streamed.
-pub(crate) fn write_sue(path: &Path, file: &SueFile, fail_after: Option<u64>) -> io::Result<()> {
-    sue_platform::write_atomic_with(path, |mut out| match fail_after {
-        Some(left) => file.write_to(&mut FailAfter { out, left }),
-        None => file.write_to(&mut out),
+/// Writes `bytes` to `path` atomically.
+fn write_sue(path: &Path, bytes: &[u8], fail_after: Option<u64>) -> io::Result<()> {
+    sue_platform::write_atomic_with(path, |out| match fail_after {
+        Some(left) => FailAfter { out, left }.write_all(bytes),
+        None => out.write_all(bytes),
     })
 }
 
@@ -168,7 +106,7 @@ pub(crate) struct Running<T> {
     slot: Arc<Mutex<Option<T>>>,
     /// Its entry in the transfers list.
     pub transfer: u64,
-    /// The arena's revision of the snapshot it works on.
+    /// The world's revision of the snapshot it works on.
     pub revision: u64,
 }
 

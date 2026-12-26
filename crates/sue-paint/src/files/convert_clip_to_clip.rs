@@ -6,7 +6,8 @@
 //! written from Sue's model and its kept data is left out. What the file
 //! held beyond its layers comes back while the canvas keeps its size.
 
-use sue_core::{Arena, ComponentKind, Entity, EntityId, PixelFormat, RasterTile2D};
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use sue_core::{Document, ComponentKind, Entity, EntityId, PixelFormat, RasterTile2D};
 use sue_io::clip::{
     ClipBitmap, ClipContent, ClipDocument, ClipLayer, ClipLayerPath, ClipMask, RASTER,
 };
@@ -73,7 +74,7 @@ fn lost(entity: &Entity) -> Outcome {
 }
 
 struct Writing<'a> {
-    arena: &'a Arena,
+    arena: &'a Document,
     picture: EntityId,
     size: [u32; 2],
     dpi: f64,
@@ -109,7 +110,7 @@ impl Writing<'_> {
                 }
                 continue;
             }
-            let Ok(entity) = self.arena.get_by_id(info.id) else {
+            let Ok(entity) = self.arena.find_layer(info.id) else {
                 continue;
             };
             let mask_layer = stack
@@ -181,7 +182,7 @@ impl Writing<'_> {
                 layer.mask = Some(mask);
                 layer.set_mask_enabled(
                     self.arena
-                        .get_by_id(id)
+                        .find_layer(id)
                         .is_ok_and(|entity| LayerStyle::of(entity).visible),
                 );
             }
@@ -267,7 +268,7 @@ impl Writing<'_> {
                 }
             }
             LayerKind::Other => {
-                let shown = crate::psd_io::shown_alone(self.arena, self.picture, info.id);
+                let shown = crate::psd_io::shown_alone(self.arena, info.id);
                 let (pixels, [x, y]) = match &shown {
                     Some((raster, at)) => (
                         ClipBitmap::color(raster.width(), raster.height(), &rgba(raster)?),
@@ -317,7 +318,7 @@ impl Writing<'_> {
     /// `layer`'s mask, as a one channel bitmap where it sits.
     fn mask(&self, id: EntityId, layer: &ClipLayer) -> Option<ClipMask> {
         let raster = doc::raster(self.arena, id)?;
-        let at = LayerStyle::of(self.arena.get_by_id(id).ok()?).offset;
+        let at = LayerStyle::of(self.arena.find_layer(id).ok()?).offset;
         let (w, h) = (raster.width(), raster.height());
         let mut values = Vec::with_capacity(w as usize * h as usize);
         for y in 0..i64::from(h) {
@@ -334,7 +335,7 @@ impl Writing<'_> {
 }
 
 /// `true` if `layer` is directly in `folder`.
-fn folder_is(arena: &Arena, layer: EntityId, folder: EntityId) -> bool {
+fn folder_is(arena: &Document, layer: EntityId, folder: EntityId) -> bool {
     doc::folder_of(arena, layer) == Some(folder)
 }
 
@@ -342,13 +343,11 @@ fn folder_is(arena: &Arena, layer: EntityId, folder: EntityId) -> bool {
 ///
 /// # Errors
 /// When the picture has no size.
-pub fn document(arena: &Arena, picture: EntityId) -> Result<(ClipDocument, Report), String> {
-    let entity = arena
-        .get_by_id(picture)
-        .map_err(|_| tr!("this-picture-has-no-size"))?;
-    let [width, height] = picture::size(entity).ok_or_else(|| tr!("this-picture-has-no-size"))?;
-    let dpi = entity
-        .property(picture::DPI)
+pub fn document(arena: &Document, picture: EntityId) -> Result<(ClipDocument, Report), String> {
+    let [width, height] = picture::size(arena).ok_or_else(|| tr!("this-picture-has-no-size"))?;
+    let dpi = arena
+        .properties
+        .get(picture::DPI)
         .and_then(sue_core::Value::as_f64)
         .unwrap_or(72.0);
     let mut writing = Writing {
@@ -373,7 +372,7 @@ pub fn document(arena: &Arena, picture: EntityId) -> Result<(ClipDocument, Repor
         }
     };
     doc.dpi = dpi;
-    let stack = doc::layers(arena, writing.picture);
+    let stack = doc::layers(arena);
     doc.root.children = writing.layers(&stack, None, &mut Vec::new());
     // What belongs to the picture as a whole: while Sue makes of it what
     // it made when the file was opened, it goes back as the file held it;

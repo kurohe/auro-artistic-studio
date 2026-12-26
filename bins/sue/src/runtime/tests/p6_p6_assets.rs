@@ -613,38 +613,6 @@ fn label_of_text(key: &str) -> String {
 
 // C. Preferences, New and templates.
 
-/// The opaque rectangles one frame paints, by color.
-fn fills(paint: &mut PaintDriver) -> Vec<egui::Color32> {
-    let raw = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
-        time: Some(paint.ctx.input(|input| input.time) + 0.016),
-        ..egui::RawInput::default()
-    };
-    paint.now += Duration::from_millis(16);
-    let runtime = &mut paint.runtime;
-    let now = paint.now;
-    let output = paint
-        .ctx
-        .run_ui(raw, |ui| runtime.ui(ui, &mut NoTextures, now));
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        let mut take = |shape: &egui::Shape| {
-            if let egui::Shape::Rect(rect) = shape
-                && rect.fill.a() == 255
-                && rect.rect.intersect(clipped.clip_rect).is_positive()
-            {
-                found.push(rect.fill);
-            }
-        };
-        match &clipped.shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(&mut take),
-            shape => take(shape),
-        }
-    }
-    output.drop_without_applying_deltas();
-    found
-}
-
 /// 00:41:10 and 00:46:11, FG-18: Edit, Register Material, Template keeps
 /// a canvas's layers as a template (a `.clip` file); File, New with
 /// Template starts a canvas with them; and Sue Paint's own frame

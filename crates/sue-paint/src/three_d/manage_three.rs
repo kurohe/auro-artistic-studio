@@ -1,6 +1,7 @@
 //! 3D layers, drawing figures and their poses, and lines and tones
 //! from 3D.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::Path;
 
 use sue_core::txn::{ReplaceComponent, SetProperty};
@@ -17,12 +18,12 @@ impl SuePaint {
         &mut self,
         cx: &mut AppletContext<'_>,
         name: &str,
-        model: sue_core::Entity,
+        model: sue_core::Layer,
     ) {
         let Some(picture) = self.picture() else {
             return;
         };
-        match crate::three::new_layer(&cx.world.arena, picture, self.layer(), name, model) {
+        match crate::three::new_layer(cx.world.current(), picture, self.layer(), name, model) {
             Ok((edit, id)) => {
                 if Self::apply(cx, edit)
                     && let Some(doc) = self.doc_mut()
@@ -65,18 +66,16 @@ impl SuePaint {
     /// the body is posed.
     pub(crate) fn toggle_pin(&mut self, cx: &mut AppletContext<'_>) {
         let Some((model, end)) = self.layer().and_then(|layer| {
-            let model = crate::figure::of_layer(&cx.world.arena, layer)?;
-            let body = crate::figure::Body::of(cx.world.arena.get_by_id(model).ok()?);
+            let model = crate::figure::of_layer(cx.world.current(), layer)?;
+            let body = crate::figure::Body::of(cx.world.current().find_layer(model).ok()?);
             let limb = crate::figure::limb_of(&body, self.figure_joint?)?;
             Some((model, *limb.last()?))
         }) else {
             cx.notify(tr!("pick-a-hand-or-foot-to-pin"));
             return;
         };
-        let mut pins = cx
-            .world
-            .arena
-            .get_by_id(model)
+        let mut pins = cx.world.current()
+            .find_layer(model)
             .map(crate::figure::pins_of)
             .unwrap_or_default();
         match pins.iter().position(|pin| *pin == end) {
@@ -103,18 +102,18 @@ impl SuePaint {
         layer: EntityId,
         view: &crate::three::View3D,
     ) {
-        let Some(raster) = doc::raster(&cx.world.arena, layer) else {
+        let Some(raster) = doc::raster(cx.world.current(), layer) else {
             return;
         };
         let size = [raster.width(), raster.height()];
-        self.begin_draft(&cx.world.arena, layer);
-        let model = crate::three::model_of(&cx.world.arena, layer);
+        self.begin_draft(cx.world.current(), layer);
+        let model = crate::three::model_of(cx.world.current(), layer);
         let place = self.pending_place.take().filter(|(id, _)| *id == layer);
         let look = self.pending_look.take().filter(|(id, _)| *id == layer);
         if let Some(model) = model
-            && let Ok(entity) = cx.world.arena.get_by_id_mut(model)
+            && let Ok(entity) = cx.world.current_mut().find_layer_mut(model)
         {
-            let properties = entity.properties_mut();
+            let properties = &mut entity.properties;
             if let Some((_, place)) = place {
                 for (key, value) in place.values() {
                     properties.set(key, value);
@@ -126,14 +125,14 @@ impl SuePaint {
                 }
             }
         }
-        if let Ok(entity) = cx.world.arena.get_by_id_mut(layer) {
-            let properties = entity.properties_mut();
+        if let Ok(entity) = cx.world.current_mut().find_layer_mut(layer) {
+            let properties = &mut entity.properties;
             for (key, value) in view.values() {
                 properties.set(key, value);
             }
         }
         if let Some(draft) = self.three_draft.as_mut() {
-            draft.shown = shown_now(&cx.world.arena, layer, draft.model);
+            draft.shown = shown_now(cx.world.current(), layer, draft.model);
         }
         if self.go_live(cx, layer) {
             return;
@@ -143,7 +142,7 @@ impl SuePaint {
             fast: true,
             ..*view
         };
-        let Some(drawn) = crate::three::buffers_of(&cx.world.arena, layer, &quick, size)
+        let Some(drawn) = crate::three::buffers_of(cx.world.current(), layer, &quick, size)
             .and_then(|buffers| crate::three::draw(&buffers, &quick))
         else {
             return;
@@ -162,7 +161,7 @@ impl SuePaint {
         drawn: &sue_core::RasterTile2D,
     ) {
         let width = drawn.width() as usize;
-        let Some(changed) = doc::raster_mut(&mut cx.world.arena, layer)
+        let Some(changed) = doc::raster_mut(cx.world.current_mut(), layer)
             .and_then(sue_core::RasterTile2D::bytes_mut)
             .zip(drawn.bytes())
             .filter(|(into, from)| into.len() == from.len())
@@ -172,7 +171,7 @@ impl SuePaint {
         };
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh_rects(&cx.world.arena, &[changed], Some(layer));
+                .refresh_rects(cx.world.current(), &[changed], Some(layer));
         }
     }
 
@@ -183,7 +182,7 @@ impl SuePaint {
     /// second finger) is dropped when anything has changed the layer or
     /// its model since that drag last showed them (an undo, a command),
     /// so a drag never records against a state that is gone.
-    fn begin_draft(&mut self, arena: &sue_core::Arena, layer: EntityId) {
+    fn begin_draft(&mut self, arena: &sue_core::Document, layer: EntityId) {
         let model = crate::three::model_of(arena, layer);
         if self.three_draft.as_ref().is_some_and(|draft| {
             draft.layer == layer
@@ -216,12 +215,12 @@ impl SuePaint {
         pose: &crate::figure::Pose,
         stands: Option<[f32; 3]>,
     ) {
-        let Some(model) = crate::figure::of_layer(&cx.world.arena, layer) else {
+        let Some(model) = crate::figure::of_layer(cx.world.current(), layer) else {
             return;
         };
-        if let Ok(entity) = cx.world.arena.get_by_id_mut(model) {
+        if let Ok(entity) = cx.world.current_mut().find_layer_mut(model) {
             entity
-                .properties_mut()
+                .properties
                 .set(crate::figure::POSE, pose.to_text());
             if let Some(stands) = stands {
                 stand_at(entity, stands);
@@ -230,21 +229,19 @@ impl SuePaint {
         if self.go_live(cx, layer) {
             return;
         }
-        let Some(raster) = doc::raster(&cx.world.arena, layer) else {
+        let Some(raster) = doc::raster(cx.world.current(), layer) else {
             return;
         };
         let size = [raster.width(), raster.height()];
-        let Some(view) = cx
-            .world
-            .arena
-            .get_by_id(layer)
+        let Some(view) = cx.world.current()
+            .find_layer(layer)
             .ok()
             .map(crate::three::View3D::of)
         else {
             return;
         };
         let view = crate::three::View3D { fast: true, ..view };
-        let Some(drawn) = crate::three::buffers_of(&cx.world.arena, layer, &view, size)
+        let Some(drawn) = crate::three::buffers_of(cx.world.current(), layer, &view, size)
             .and_then(|buffers| crate::three::draw(&buffers, &view))
         else {
             return;
@@ -263,22 +260,18 @@ impl SuePaint {
         before: &[u8],
         stood: Option<[Option<f32>; 3]>,
     ) {
-        let Some(model) = crate::figure::of_layer(&cx.world.arena, layer) else {
+        let Some(model) = crate::figure::of_layer(cx.world.current(), layer) else {
             return;
         };
-        let Some(now) = cx
-            .world
-            .arena
-            .get_by_id(model)
+        let Some(now) = cx.world.current()
+            .find_layer(model)
             .ok()
             .map(crate::figure::Pose::of)
         else {
             return;
         };
-        let stands = cx
-            .world
-            .arena
-            .get_by_id(model)
+        let stands = cx.world.current()
+            .find_layer(model)
             .ok()
             .map(|entity| crate::three::Placement::of(entity).position);
         // Where it was moved to, when it was moved at all.
@@ -289,24 +282,24 @@ impl SuePaint {
         if now == *base && went.is_none() {
             return;
         }
-        if let Ok(entity) = cx.world.arena.get_by_id_mut(model) {
+        if let Ok(entity) = cx.world.current_mut().find_layer_mut(model) {
             entity
-                .properties_mut()
+                .properties
                 .set(crate::figure::POSE, base.to_text());
             if let (Some(stood), Some(_)) = (stood, went) {
                 stand_back(entity, stood);
             }
         }
-        crate::studio::lift::put_down(&mut cx.world.arena, layer, before);
+        crate::studio::lift::put_down(cx.world.current_mut(), layer, before);
         let edit = match went {
             Some(stands) => crate::figure::set_pose_placed(
-                &cx.world.arena,
+                cx.world.current(),
                 layer,
                 &now,
                 stands,
                 &tr!("figure-move"),
             ),
-            None => crate::figure::set_pose(&cx.world.arena, layer, &now, &tr!("pose")),
+            None => crate::figure::set_pose(cx.world.current(), layer, &now, &tr!("pose")),
         };
         if let Some(edit) = edit {
             Self::apply(cx, edit);
@@ -330,12 +323,12 @@ impl SuePaint {
             self.finish_view3d_plain(cx, layer, base, before);
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let Some(raster) = doc::raster(arena, layer) else {
             return;
         };
         let size = [raster.width(), raster.height()];
-        let Some(view) = arena.get_by_id(layer).ok().map(crate::three::View3D::of) else {
+        let Some(view) = arena.find_layer(layer).ok().map(crate::three::View3D::of) else {
             return;
         };
         let drawn = crate::three::buffers_of(arena, layer, &view, size)
@@ -356,14 +349,14 @@ impl SuePaint {
         let layer_changed = changed(&draft.layer_props, layer_now);
         let model_changed = changed(&draft.model_props, model_now);
         // Back as it was.
-        restore(&mut cx.world.arena, layer, &draft.layer_props);
+        restore(cx.world.current_mut(), layer, &draft.layer_props);
         if let Some(model) = draft.model {
-            restore(&mut cx.world.arena, model, &draft.model_props);
+            restore(cx.world.current_mut(), model, &draft.model_props);
         }
-        crate::studio::lift::put_down(&mut cx.world.arena, layer, &draft.pixels);
+        crate::studio::lift::put_down(cx.world.current_mut(), layer, &draft.pixels);
         if let Some(doc) = self.doc_mut() {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
         let (Some(drawn), false) = (drawn, layer_changed.is_empty() && model_changed.is_empty())
         else {
@@ -398,10 +391,8 @@ impl SuePaint {
         base: crate::three::View3D,
         before: &[u8],
     ) {
-        let Some(now) = cx
-            .world
-            .arena
-            .get_by_id(layer)
+        let Some(now) = cx.world.current()
+            .find_layer(layer)
             .ok()
             .map(crate::three::View3D::of)
         else {
@@ -410,22 +401,22 @@ impl SuePaint {
         if now == base {
             return;
         }
-        if let Ok(entity) = cx.world.arena.get_by_id_mut(layer) {
-            let properties = entity.properties_mut();
+        if let Ok(entity) = cx.world.current_mut().find_layer_mut(layer) {
+            let properties = &mut entity.properties;
             for (key, value) in base.values() {
                 properties.set(key, value);
             }
         }
-        crate::studio::lift::put_down(&mut cx.world.arena, layer, before);
+        crate::studio::lift::put_down(cx.world.current_mut(), layer, before);
         if let Some(edit) =
-            crate::three::set_view(&cx.world.arena, layer, &now, &tr!("move-camera"))
+            crate::three::set_view(cx.world.current(), layer, &now, &tr!("move-camera"))
         {
             Self::apply(cx, edit);
         }
     }
 
     /// The current layer when it is a 3D layer, and the model it shows.
-    pub(crate) fn object_3d(&self, arena: &sue_core::Arena) -> Option<(EntityId, EntityId)> {
+    pub(crate) fn object_3d(&self, arena: &sue_core::Document) -> Option<(EntityId, EntityId)> {
         let layer = self
             .layer()
             .filter(|layer| crate::three::is_3d(arena, *layer))?;
@@ -439,20 +430,20 @@ impl SuePaint {
         &mut self,
         cx: &mut AppletContext<'_>,
         label: &str,
-        next: impl FnOnce(crate::three::Placement, &sue_core::Entity) -> Option<crate::three::Placement>,
+        next: impl FnOnce(crate::three::Placement, &sue_core::Layer) -> Option<crate::three::Placement>,
     ) {
-        let Some((layer, model)) = self.object_3d(&cx.world.arena) else {
+        let Some((layer, model)) = self.object_3d(cx.world.current()) else {
             cx.notify(tr!("pick-a-3d-layer"));
             return;
         };
-        let Ok(entity) = cx.world.arena.get_by_id(model) else {
+        let Ok(entity) = cx.world.current().find_layer(model) else {
             return;
         };
         let now = crate::three::Placement::of(entity);
         let Some(next) = next(now, entity).filter(|next| *next != now) else {
             return;
         };
-        if let Some(edit) = crate::three::set_placement(&cx.world.arena, layer, &next, label) {
+        if let Some(edit) = crate::three::set_placement(cx.world.current(), layer, &next, label) {
             Self::apply(cx, edit);
         }
     }
@@ -493,7 +484,7 @@ type Shown = (
 );
 
 /// What [`Draft3d::shown`] compares: layer `layer` and model `model` now.
-fn shown_now(arena: &sue_core::Arena, layer: EntityId, model: Option<EntityId>) -> Shown {
+fn shown_now(arena: &sue_core::Document, layer: EntityId, model: Option<EntityId>) -> Shown {
     (
         snapshot(arena, layer, &view_keys()),
         model
@@ -562,11 +553,11 @@ fn view_keys() -> Vec<&'static str> {
 
 /// The values of `keys` on entity `id` now.
 fn snapshot(
-    arena: &sue_core::Arena,
+    arena: &sue_core::Document,
     id: EntityId,
     keys: &[&'static str],
 ) -> Vec<(&'static str, Option<Value>)> {
-    let entity = arena.get_by_id(id).ok();
+    let entity = arena.find_layer(id).ok();
     keys.iter()
         .map(|key| {
             (
@@ -579,9 +570,9 @@ fn snapshot(
 
 /// Puts the values `props` back on entity `id`, taking away those it did
 /// not have.
-fn restore(arena: &mut sue_core::Arena, id: EntityId, props: &[(&'static str, Option<Value>)]) {
-    if let Ok(entity) = arena.get_by_id_mut(id) {
-        let properties = entity.properties_mut();
+fn restore(arena: &mut sue_core::Document, id: EntityId, props: &[(&'static str, Option<Value>)]) {
+    if let Ok(entity) = arena.find_layer_mut(id) {
+        let properties = &mut entity.properties;
         for (key, value) in props {
             match value {
                 Some(value) => {
@@ -597,13 +588,13 @@ fn restore(arena: &mut sue_core::Arena, id: EntityId, props: &[(&'static str, Op
 
 /// Stands the figure model `entity` at `position`, in place (a preview;
 /// the pose's undo step records it).
-fn stand_at(entity: &mut sue_core::Entity, position: [f32; 3]) {
+fn stand_at(entity: &mut sue_core::Layer, position: [f32; 3]) {
     for (key, value) in [
         (crate::three::OBJECT_X, position[0]),
         (crate::three::OBJECT_Y, position[1]),
         (crate::three::OBJECT_Z, position[2]),
     ] {
-        entity.properties_mut().set(key, f64::from(value));
+        entity.properties.set(key, f64::from(value));
     }
 }
 
@@ -611,15 +602,15 @@ fn stand_at(entity: &mut sue_core::Entity, position: [f32; 3]) {
 /// preview moved it: a place it had no property for (nothing had moved
 /// it yet) loses the property again, so undo finds the model exactly
 /// as it was.
-fn stand_back(entity: &mut sue_core::Entity, stood: [Option<f32>; 3]) {
+fn stand_back(entity: &mut sue_core::Layer, stood: [Option<f32>; 3]) {
     for (key, value) in [
         (crate::three::OBJECT_X, stood[0]),
         (crate::three::OBJECT_Y, stood[1]),
         (crate::three::OBJECT_Z, stood[2]),
     ] {
         let _ = match value {
-            Some(value) => entity.properties_mut().set(key, f64::from(value)),
-            None => entity.properties_mut().remove(key),
+            Some(value) => entity.properties.set(key, f64::from(value)),
+            None => entity.properties.remove(key),
         };
     }
 }

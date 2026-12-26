@@ -148,6 +148,17 @@ fn blurred(what: &Chunked<'_>, [left, top]: [u32; 2], size: [u32; 2], step: u32)
     out
 }
 
+/// The host's texture store, as [`shapes`] calls it.
+type Upload<'a> = dyn FnMut(
+        u64,
+        u64,
+        [u32; 2],
+        &[u8],
+        bool,
+        &dyn Fn(u64) -> Option<Vec<[u32; 4]>>,
+    ) -> Option<TextureId>
+    + 'a;
+
 /// The shapes that draw `what`; `None` when the host has no textures.
 /// `upload` is the host's texture store: key, version, size, pixels,
 /// whether to sample nearest, and the texels changed since an older version
@@ -157,14 +168,7 @@ pub(super) fn shapes(
     ctx: &egui::Context,
     what: &Chunked<'_>,
     changed: &dyn Fn(u64) -> Option<Vec<[u32; 4]>>,
-    upload: &mut dyn FnMut(
-        u64,
-        u64,
-        [u32; 2],
-        &[u8],
-        bool,
-        &dyn Fn(u64) -> Option<Vec<[u32; 4]>>,
-    ) -> Option<TextureId>,
+    upload: &mut Upload<'_>,
 ) -> Option<Vec<Shape>> {
     let [width, height] = what.size;
     let [x0, y0, x1, y1] = what.visible;

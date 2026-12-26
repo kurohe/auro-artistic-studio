@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use sue_core::{Arena, ComponentKind, EntityId, PixelFormat, RasterTile2D};
+use sue_core::{Document, EntityId, LayerContent, PixelFormat, RasterTile2D, Value};
 use sue_model::picture::{self, LayerKind, LayerStyle};
 
 use super::{Compositor, FrameView, LiveStroke, RenderOptions, split};
@@ -67,7 +67,7 @@ pub(super) enum Source<'a> {
 }
 
 pub(super) struct Layer<'a> {
-    /// The layer's entity (none for a thumbnail's stand-in).
+    /// The layer's id (none for a thumbnail's stand-in).
     pub(super) id: Option<EntityId>,
     pub(super) source: Source<'a>,
     pub(super) style: LayerStyle,
@@ -375,81 +375,54 @@ impl Layer<'_> {
     }
 }
 
-pub(super) fn gather(arena: &Arena, picture: EntityId, options: RenderOptions) -> Vec<Layer<'_>> {
-    gather_view(arena, picture, options, None)
+pub(super) fn gather(document: &Document, options: RenderOptions) -> Vec<Layer<'_>> {
+    gather_view(document, options, None)
 }
 
 /// What every layer of a gather needs to know.
-struct Gathering<'v> {
+struct Gathering<'a, 'v> {
+    document: &'a Document,
     options: RenderOptions,
     view: Option<&'v FrameView>,
     dpi: f64,
 }
 
-/// How a folder lays its layers on: Through (the default, and what every
-/// folder of 0.0.75 did) or as one composite of their own with its mode.
-fn isolated(arena: &Arena, folder: EntityId) -> bool {
-    crate::doc::folder_blend(arena, folder) != sue_model::BlendMode::Through
+/// What the folders around a layer pass on to it.
+struct Around {
+    /// No folder around it is hidden.
+    visible: bool,
+    /// The opacity of the Through folders up to the first folder that is
+    /// composited on its own.
+    opacity: f32,
+    /// The effects of the nearest folder with a layer color on.
+    color: crate::effects::Effects,
 }
 
-/// `style` of layer `id` as the Through folders around it pass it on:
-/// hidden with any folder around it, and as see-through as each Through
-/// folder up to the first folder that is composited on its own.
-fn passed_through(
-    arena: &Arena,
-    id: EntityId,
-    view: Option<&FrameView>,
-    style: &mut LayerStyle,
-) {
-    let mut through = true;
-    for folder in crate::doc::folders_around(arena, id) {
-        let Ok(entity) = arena.get_by_id(folder) else {
-            continue;
-        };
-        let mut around = LayerStyle::of(entity);
-        if let Some(opacity) = view.and_then(|view| view.opacity_of(folder)) {
-            around.opacity = opacity;
-        }
-        style.visible &= around.visible;
-        if !through {
-            continue;
-        }
-        if isolated(arena, folder) {
-            through = false;
-            continue;
-        }
-        style.opacity *= around.opacity;
+impl Around {
+    /// `style` as these folders pass it on.
+    fn pass(&self, style: &mut LayerStyle) {
+        style.visible &= self.visible;
+        style.opacity *= self.opacity;
     }
-}
-
-/// The layer color the folders around `id` give it when it has none of
-/// its own: the nearest folder's with one on.
-fn inherited_color(arena: &Arena, id: EntityId, dpi: f64) -> crate::effects::Effects {
-    crate::doc::folders_around(arena, id)
-        .into_iter()
-        .filter_map(|folder| arena.get_by_id(folder).ok())
-        .map(|folder| crate::effects::Effects::of(folder, dpi))
-        .find(|effects| effects.color.is_some())
-        .unwrap_or_default()
 }
 
 /// One layer of the stack (not a folder), ready to composite.
 fn gather_layer<'a>(
-    arena: &'a Arena,
-    entity: &'a sue_core::Entity,
-    how: &Gathering<'_>,
+    layer: &'a sue_core::Layer,
+    around: &Around,
+    how: &Gathering<'a, '_>,
 ) -> Option<Layer<'a>> {
-    let mut style = LayerStyle::of(entity);
-    if let Some(opacity) = how.view.and_then(|view| view.opacity_of(entity.id())) {
+    let mut style = LayerStyle::of(layer);
+    if let Some(opacity) = how.view.and_then(|view| view.opacity_of(layer.id)) {
         style.opacity = opacity;
     }
-    passed_through(arena, entity.id(), how.view, &mut style);
+    around.pass(&mut style);
     let mut tint = None;
     let mut placed = None;
     if let Some(view) = how.view
-        && view.hidden.contains(&entity.id())
+        && view.hidden.contains(&layer.id)
     {
-        match view.onion.iter().find(|skin| skin.cel == entity.id()) {
+        match view.onion.iter().find(|skin| skin.cel == layer.id) {
             Some(skin) => {
                 style.opacity *= skin.opacity;
                 tint = Some((skin.color, skin.tint));
@@ -464,55 +437,67 @@ fn gather_layer<'a>(
     if style.draft && !how.options.drafts {
         style.visible = false;
     }
-    let source = match LayerKind::of(entity) {
-        LayerKind::Raster => Source::Raster {
-            raster: entity.component(ComponentKind::RasterTile2D)?.as_raster()?,
-            offset: style.offset,
+    let source = match LayerKind::of(layer) {
+        LayerKind::Raster => match &layer.content {
+            LayerContent::Raster(raster) => Source::Raster {
+                raster,
+                offset: style.offset,
+            },
+            _ => return None,
         },
         LayerKind::Paper => {
             if !how.options.paper {
                 style.visible = false;
             }
-            let color = picture::paper_color(entity).to_space(sue_core::ColorSpace::Srgb);
+            let color = picture::paper_color(layer).to_space(sue_core::ColorSpace::Srgb);
             Source::Paper(color.rgb)
         }
-        LayerKind::Other if entity.class() == crate::doc::FILL_LAYER => {
-            let color = match entity.property(crate::doc::FILL_COLOR) {
-                Some(sue_core::Value::Color(color)) => {
-                    let srgb = color.to_space(sue_core::ColorSpace::Srgb);
-                    [srgb.rgb[0], srgb.rgb[1], srgb.rgb[2], srgb.alpha]
-                }
-                _ => [1.0; 4],
-            };
-            Source::Solid(color)
-        }
-        LayerKind::Other if entity.class() == crate::doc::MATERIAL_LAYER => Source::Material {
-            image: crate::doc::material_image(arena, entity.id())?,
-            place: crate::doc::Placement::of(entity),
+        LayerKind::Other => match crate::doc::live_kind(layer) {
+            Some(crate::doc::FILL_LAYER) => {
+                let color = match layer.properties.get(crate::doc::FILL_COLOR) {
+                    Some(Value::Color(color)) => {
+                        let srgb = color.to_space(sue_core::ColorSpace::Srgb);
+                        [srgb.rgb[0], srgb.rgb[1], srgb.rgb[2], srgb.alpha]
+                    }
+                    _ => [1.0; 4],
+                };
+                Source::Solid(color)
+            }
+            Some(crate::doc::MATERIAL_LAYER) => Source::Material {
+                image: crate::doc::material_image(how.document, layer.id)?,
+                place: crate::doc::Placement::of(layer),
+            },
+            Some(crate::doc::CORRECTION) => {
+                let filter = layer
+                    .properties
+                    .get(crate::doc::CORRECTION_FILTER)
+                    .and_then(Value::as_str)
+                    .and_then(crate::filters::Filter::from_text)?;
+                Source::Correction(Correction::of(filter))
+            }
+            // Text and comic layers carry a kind but show their own pixels.
+            _ => match &layer.content {
+                LayerContent::Raster(raster) => Source::Raster {
+                    raster,
+                    offset: style.offset,
+                },
+                _ => return None,
+            },
         },
-        LayerKind::Other if entity.class() == crate::doc::CORRECTION => {
-            let filter = entity
-                .property(crate::doc::CORRECTION_FILTER)
-                .and_then(sue_core::Value::as_str)
-                .and_then(crate::filters::Filter::from_text)?;
-            Source::Correction(Correction::of(filter))
-        }
-        LayerKind::Other => return None,
     };
     // Seen through the camera and keyed folders around it and its own
     // keyframes.
-    let warp = placed.or_else(|| how.view?.warp(arena, entity.id()));
+    let warp = placed.or_else(|| how.view?.warp(how.document, layer.id));
     let effects = if matches!(source, Source::Raster { .. }) {
-        let mut effects = crate::effects::Effects::of(entity, how.dpi);
+        let mut effects = crate::effects::Effects::of(layer, how.dpi);
         if effects.color.is_none() {
-            let around = inherited_color(arena, entity.id(), how.dpi);
-            effects.color = around.color;
-            effects.sub_color = around.sub_color;
+            effects.color = around.color.color;
+            effects.sub_color = around.color.sub_color;
         }
         // Shown in its palette color, the picture itself unchanged.
         if effects.color.is_none()
             && how.view.is_some_and(|view| view.palette_colors)
-            && let Some(sue_core::Value::Color(color)) = entity.property(crate::doc::PALETTE_COLOR)
+            && let Some(Value::Color(color)) = layer.properties.get(crate::doc::PALETTE_COLOR)
         {
             effects.color = Some(color.to_space(sue_core::ColorSpace::Srgb).rgb);
         }
@@ -521,7 +506,7 @@ fn gather_layer<'a>(
         crate::effects::Effects::default()
     };
     Some(Layer {
-        id: Some(entity.id()),
+        id: Some(layer.id),
         tint,
         warp,
         effects,
@@ -532,78 +517,70 @@ fn gather_layer<'a>(
 /// A folder composited on its own, holding `members`: laid on as one
 /// layer with the folder's visibility, opacity, mode, clipping and mask.
 fn gather_group<'a>(
-    arena: &'a Arena,
-    folder: EntityId,
+    folder: &sue_core::Layer,
     members: Vec<Layer<'a>>,
-    how: &Gathering<'_>,
-) -> Option<Layer<'a>> {
-    let entity = arena.get_by_id(folder).ok()?;
-    let mut style = LayerStyle::of(entity);
-    style.blend = crate::doc::folder_blend(arena, folder);
+    around: &Around,
+    how: &Gathering<'a, '_>,
+) -> Layer<'a> {
+    let mut style = LayerStyle::of(folder);
+    style.blend = crate::doc::folder_blend(how.document, folder.id);
     style.offset = [0, 0];
-    if let Some(opacity) = how.view.and_then(|view| view.opacity_of(folder)) {
+    if let Some(opacity) = how.view.and_then(|view| view.opacity_of(folder.id)) {
         style.opacity = opacity;
     }
-    passed_through(arena, folder, how.view, &mut style);
-    if let Some(view) = how.view
-        && view.hidden.contains(&folder)
+    around.pass(&mut style);
+    if how
+        .view
+        .is_some_and(|view| view.hidden.contains(&folder.id))
     {
         style.visible = false;
     }
     if style.draft && !how.options.drafts {
         style.visible = false;
     }
-    Some(Layer {
-        id: Some(folder),
+    Layer {
+        id: Some(folder.id),
         ..Layer::new(Source::Group(members), style)
-    })
+    }
 }
 
 /// A layer in Mask mode, met while gathering: the layers gathered so far
-/// in its folder (`stack` holds them, the picture's paper excepted)
+/// in its folder (`stack` from `floor` up, the picture's paper excepted)
 /// become one group that the layer's pixels mask, by their opacity, and
 /// the layer itself is not drawn. Hidden, it masks nothing. Answers
 /// `false` for a layer with no pixels to mask by, which is gathered as
 /// any other.
 fn mask_below<'a>(
-    arena: &'a Arena,
-    entity: &'a sue_core::Entity,
+    layer: &'a sue_core::Layer,
     stack: &mut Vec<Layer<'a>>,
-    how: &Gathering<'_>,
+    floor: usize,
+    nested: bool,
+    around: &Around,
+    how: &Gathering<'a, '_>,
 ) -> bool {
-    let Some(raster) = entity
-        .component(ComponentKind::RasterTile2D)
-        .and_then(|component| component.as_raster())
-    else {
+    let LayerContent::Raster(raster) = &layer.content else {
         return false;
     };
-    let mut style = LayerStyle::of(entity);
-    passed_through(arena, entity.id(), how.view, &mut style);
-    if how
-        .view
-        .is_some_and(|view| view.hidden.contains(&entity.id()))
-    {
+    // A fill or a correction layer holds no pixels of its own.
+    if matches!(
+        crate::doc::live_kind(layer),
+        Some(crate::doc::FILL_LAYER | crate::doc::CORRECTION)
+    ) {
+        return false;
+    }
+    let mut style = LayerStyle::of(layer);
+    around.pass(&mut style);
+    if how.view.is_some_and(|view| view.hidden.contains(&layer.id)) {
         style.visible = false;
     }
     if !style.visible {
         return true;
     }
     // The layers below it that are in its folder (or, with none around
-    // it, the whole stack): the stack's tail, since a folder's layers
-    // come together.
-    let parent = crate::doc::folders_around(arena, entity.id())
-        .into_iter()
-        .next();
+    // it, the whole stack). In a folder, an earlier mask's group (it has
+    // no id) ends them.
     let mut start = stack.len();
-    while start > 0 {
-        let inside = match (parent, stack[start - 1].id) {
-            (None, _) => true,
-            (Some(folder), Some(id)) => crate::doc::folders_around(arena, id).contains(&folder),
-            (Some(_), None) => false,
-        };
-        if !inside {
-            break;
-        }
+    while start > floor && (!nested || stack[start - 1].id.is_some()) {
         start -= 1;
     }
     // The paper is what the picture stands on, not something to mask.
@@ -628,93 +605,99 @@ fn mask_below<'a>(
     true
 }
 
-/// The layers of `picture`, bottom first, ready to composite: each folder
-/// that is not Through becomes one layer holding its members (see
-/// [`Source::Group`]), and a Through folder's layers stay in the stack
-/// the folder is in, passed its visibility, opacity and mask.
-pub(super) fn gather_view<'a>(
-    arena: &'a Arena,
-    picture: EntityId,
-    options: RenderOptions,
-    view: Option<&FrameView>,
-) -> Vec<Layer<'a>> {
-    let how = Gathering {
-        options,
-        view,
-        dpi: arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(|entity| entity.property(picture::DPI))
-            .and_then(sue_core::Value::as_f64)
-            .unwrap_or(72.0),
-    };
-    // The folders composited on their own that are open, outermost first,
-    // each with the members gathered so far; the picture's own stack is
-    // the first.
-    let mut open: Vec<(Option<EntityId>, Vec<Layer<'a>>)> = vec![(None, Vec::new())];
-    let close = |open: &mut Vec<(Option<EntityId>, Vec<Layer<'a>>)>| {
-        if let Some((Some(folder), members)) = open.pop()
-            && let Some(group) = gather_group(arena, folder, members, &how)
-            && let Some((_, stack)) = open.last_mut()
+/// Gathers `layers`, the layers of one folder (or of the picture, with
+/// `nested` unset), onto `stack`.
+fn gather_into<'a>(
+    layers: &'a [sue_core::Layer],
+    stack: &mut Vec<Layer<'a>>,
+    nested: bool,
+    around: &Around,
+    how: &Gathering<'a, '_>,
+) {
+    // Where this folder's layers begin in the stack.
+    let floor = stack.len();
+    for layer in layers {
+        if let LayerContent::Folder(inside) = &layer.content {
+            let mut style = LayerStyle::of(layer);
+            if let Some(opacity) = how.view.and_then(|view| view.opacity_of(layer.id)) {
+                style.opacity = opacity;
+            }
+            // Through (the default) or composited on its own.
+            let isolated =
+                crate::doc::folder_blend(how.document, layer.id) != sue_model::BlendMode::Through;
+            let own = crate::effects::Effects::of(layer, how.dpi);
+            let within = Around {
+                visible: around.visible && style.visible,
+                opacity: if isolated {
+                    1.0
+                } else {
+                    around.opacity * style.opacity
+                },
+                color: if own.color.is_some() {
+                    own
+                } else {
+                    around.color
+                },
+            };
+            if isolated {
+                let mut members = Vec::new();
+                gather_into(inside, &mut members, true, &within, how);
+                if !members.is_empty() {
+                    stack.push(gather_group(layer, members, around, how));
+                }
+            } else {
+                gather_into(inside, stack, true, &within, how);
+            }
+            continue;
+        }
+        if crate::doc::is_masking(how.document, layer.id)
+            && mask_below(layer, stack, floor, nested, around, how)
         {
-            stack.push(group);
-        }
-    };
-    for id in picture::layers(arena, picture) {
-        let Ok(entity) = arena.get_by_id(id) else {
-            continue;
-        };
-        // The folders composited on their own around it, outermost first.
-        let mut chain: Vec<EntityId> = crate::doc::folders_around(arena, id)
-            .into_iter()
-            .filter(|folder| isolated(arena, *folder))
-            .collect();
-        chain.reverse();
-        let shared = open[1..]
-            .iter()
-            .zip(&chain)
-            .take_while(|((folder, _), around)| *folder == Some(**around))
-            .count();
-        // A folder's own row comes right above its layers: what is open
-        // and not around this one is finished.
-        while open.len() > shared + 1 {
-            close(&mut open);
-        }
-        if crate::doc::is_folder(arena, id) {
-            continue;
-        }
-        for folder in &chain[shared..] {
-            open.push((Some(*folder), Vec::new()));
-        }
-        let masked = crate::doc::is_masking(arena, id)
-            && open
-                .last_mut()
-                .is_some_and(|(_, stack)| mask_below(arena, entity, stack, &how));
-        if masked {
             // With Switch Using Layer Color on, a mask shows itself too:
             // drawn in its layer color over the layers it masks.
-            let tinted = entity
-                .property(crate::effects::COLOR)
-                .and_then(sue_core::Value::as_bool)
+            let tinted = layer
+                .properties
+                .get(crate::effects::COLOR)
+                .and_then(Value::as_bool)
                 .unwrap_or(false);
-            if tinted
-                && let Some(layer) = gather_layer(arena, entity, &how)
-                && let Some((_, stack)) = open.last_mut()
-            {
+            if tinted && let Some(layer) = gather_layer(layer, around, how) {
                 stack.push(layer);
             }
             continue;
         }
-        if let Some(layer) = gather_layer(arena, entity, &how)
-            && let Some((_, stack)) = open.last_mut()
-        {
+        if let Some(layer) = gather_layer(layer, around, how) {
             stack.push(layer);
         }
     }
-    while open.len() > 1 {
-        close(&mut open);
-    }
-    open.pop().map(|(_, stack)| stack).unwrap_or_default()
+}
+
+/// The layers of `document`, bottom first, ready to composite: each folder
+/// that is not Through becomes one layer holding its members (see
+/// [`Source::Group`]), and a Through folder's layers stay in the stack
+/// the folder is in, passed its visibility, opacity and mask.
+pub(super) fn gather_view<'a>(
+    document: &'a Document,
+    options: RenderOptions,
+    view: Option<&FrameView>,
+) -> Vec<Layer<'a>> {
+    let how = Gathering {
+        document,
+        options,
+        view,
+        dpi: document
+            .properties
+            .get(picture::DPI)
+            .and_then(Value::as_f64)
+            .unwrap_or(72.0),
+    };
+    let around = Around {
+        visible: true,
+        opacity: 1.0,
+        color: crate::effects::Effects::default(),
+    };
+    let mut stack = Vec::new();
+    gather_into(&document.layers, &mut stack, false, &around, &how);
+    stack
 }
 
 impl Compositor {
@@ -722,7 +705,7 @@ impl Compositor {
     /// `find`, layers without one get it worked out (on every core), as a
     /// full composite does; a stroke's refresh does not, so the layer being
     /// painted is read everywhere.
-    pub(super) fn attach(&mut self, arena: &Arena, layers: &mut [Layer<'_>], find: bool) {
+    pub(super) fn attach(&mut self, layers: &mut [Layer<'_>], find: bool) {
         let mut all = Vec::new();
         every_layer(layers, &mut all);
         if let Some(sketch) = self.sketch {
@@ -748,12 +731,8 @@ impl Compositor {
             let (Some(id), Source::Raster { raster, offset }) = (layer.id, &layer.source) else {
                 continue;
             };
-            let Ok(entity) = arena.get_by_id(id) else {
-                continue;
-            };
-            // By the pixels' own revisions, not the entity's: a new
-            // name or a lock does not make the layer be read again.
-            let _ = entity;
+            // By the pixels' own revisions: a new name or a lock does not
+            // make the layer be read again.
             let revision = pixel_stamp(raster);
             match self.occupancy.get(&id) {
                 Some((seen, at, tiles)) if *seen == revision && at == offset => {

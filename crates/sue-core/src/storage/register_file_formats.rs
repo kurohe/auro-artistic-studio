@@ -1,146 +1,26 @@
 //! File formats and bundles. Every importer turns bytes into a [`Bundle`]
-//! (entities plus the relations between them) and every exporter turns
-//! entities back into bytes, through one [`FormatRegistry`]. So any format
-//! a feature teaches Sue opens everywhere: drop a `.csv` on the window, put
-//! it in a slideshow or feed it to a node graph, it is the same entity.
-//!
-//! Bundles are also the clipboard and the "insert from another document"
-//! unit: [`Bundle::copy_from`] lifts entities out of an arena and
-//! [`InsertBundle`] puts them in as one undo step.
+//! of layers and every exporter turns layers back into bytes, through one
+//! [`FormatRegistry`].
 
-use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::codec::{CodecError, Reader, Writer};
+use crate::codec::CodecError;
 use crate::{
-    Arena, AssetHandle, CHILD, ComponentRegistry, CoreError, Entity, EntityId, Properties,
-    PropertyDef, Relation, ReversibleTransaction, TxnError,
+    CoreError, Document, EntityId, Layer, Properties, PropertyDef, ReversibleTransaction, TxnError,
 };
 
-/// Entities and the relations between them, outside any arena.
+/// Layers outside any document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bundle {
-    /// The entities.
-    pub entities: Vec<Entity>,
-    /// Relations among them (or to entities the target arena already has).
-    pub relations: Vec<Relation>,
+    /// The layers, bottom first.
+    pub layers: Vec<Layer>,
 }
 
-impl Bundle {
-    /// An empty bundle.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A bundle of one entity.
-    #[must_use]
-    pub fn single(entity: Entity) -> Self {
-        Self {
-            entities: vec![entity],
-            relations: Vec::new(),
-        }
-    }
-
-    /// Adds an entity, returning its id.
-    pub fn add(&mut self, entity: Entity) -> EntityId {
-        let id = entity.id();
-        self.entities.push(entity);
-        id
-    }
-
-    /// Entities that are no other bundle entity's child, in order.
-    #[must_use]
-    pub fn roots(&self) -> Vec<EntityId> {
-        let children: BTreeSet<EntityId> = self
-            .relations
-            .iter()
-            .filter(|relation| relation.kind == CHILD)
-            .map(|relation| relation.to)
-            .collect();
-        self.entities
-            .iter()
-            .map(Entity::id)
-            .filter(|id| !children.contains(id))
-            .collect()
-    }
-
-    /// Copies `ids` (and, with `descendants`, everything under them) out of
-    /// `arena`, with the relations among the copied entities.
-    ///
-    /// # Errors
-    /// [`CoreError::UnknownId`] for an id that is not live.
-    pub fn copy_from(
-        arena: &Arena,
-        ids: &[EntityId],
-        descendants: bool,
-    ) -> Result<Self, CoreError> {
-        let mut chosen = Vec::new();
-        let mut seen = BTreeSet::new();
-        let mut queue: Vec<EntityId> = ids.iter().rev().copied().collect();
-        while let Some(id) = queue.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            chosen.push(arena.get_by_id(id)?.clone());
-            if descendants {
-                queue.extend(arena.relations().children(id).into_iter().rev());
-            }
-        }
-        let relations = arena
-            .relations()
-            .iter()
-            .filter(|relation| seen.contains(&relation.from) && seen.contains(&relation.to))
-            .collect();
-        Ok(Self {
-            entities: chosen,
-            relations,
-        })
-    }
-
-    /// Writes the bundle (the clipboard format).
-    pub fn encode(&self, out: &mut Writer) {
-        out.len(self.entities.len());
-        for entity in &self.entities {
-            out.nested(|out| entity.encode(out));
-        }
-        out.len(self.relations.len());
-        for relation in &self.relations {
-            relation.encode(out);
-        }
-    }
-
-    /// Reads a bundle.
-    ///
-    /// # Errors
-    /// If the bytes are malformed.
-    pub fn decode(
-        input: &mut Reader<'_>,
-        registry: &ComponentRegistry,
-    ) -> Result<Self, CodecError> {
-        let count = input.len(1)?;
-        let mut entities = Vec::with_capacity(count);
-        for _ in 0..count {
-            entities.push(Entity::decode(&mut input.nested()?, registry)?);
-        }
-        let count = input.len(34)?;
-        let relations = (0..count)
-            .map(|_| Relation::decode(input))
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            entities,
-            relations,
-        })
-    }
-}
-
-/// Puts a bundle into the arena as one undo step, optionally under a
-/// parent. Undo takes it all out again; redo brings back the same buffers.
+/// Puts a bundle on top of a document as one undo step.
 #[derive(Debug)]
 pub struct InsertBundle {
     label: String,
-    pending: Vec<(Option<AssetHandle>, Entity)>,
-    relations: Vec<Relation>,
+    pending: Vec<Layer>,
     ids: Vec<EntityId>,
 }
 
@@ -149,109 +29,36 @@ impl InsertBundle {
     pub fn new(label: impl Into<String>, bundle: Bundle) -> Self {
         Self {
             label: label.into(),
-            ids: bundle.entities.iter().map(Entity::id).collect(),
-            pending: bundle
-                .entities
-                .into_iter()
-                .map(|entity| (None, entity))
-                .collect(),
-            relations: bundle.relations,
+            ids: bundle.layers.iter().map(|layer| layer.id).collect(),
+            pending: bundle.layers,
         }
     }
 
-    /// Also puts the bundle's roots under `parent`, after its children.
-    #[must_use]
-    pub fn under(mut self, arena: &Arena, parent: EntityId) -> Self {
-        let roots = {
-            let children: BTreeSet<EntityId> = self
-                .relations
-                .iter()
-                .filter(|relation| relation.kind == CHILD)
-                .map(|relation| relation.to)
-                .collect();
-            self.ids
-                .iter()
-                .copied()
-                .filter(|id| !children.contains(id))
-                .collect::<Vec<_>>()
-        };
-        let last = arena
-            .relations()
-            .children(parent)
-            .last()
-            .and_then(|child| arena.relations().get(parent, CHILD, *child))
-            .map(|relation| relation.order);
-        let orders = crate::OrderKey::sequence(last.as_ref(), roots.len());
-        for (root, order) in roots.into_iter().zip(orders) {
-            self.relations
-                .push(Relation::new(parent, CHILD, root).ordered(order));
-        }
-        self
-    }
-
-    /// The ids of the inserted entities.
+    /// The ids of the inserted layers.
     #[must_use]
     pub fn ids(&self) -> &[EntityId] {
         &self.ids
     }
 }
 
-impl ReversibleTransaction<Arena> for InsertBundle {
+impl ReversibleTransaction<Document> for InsertBundle {
     fn label(&self) -> String {
         self.label.clone()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        for (_, entity) in &self.pending {
-            if entity.id().is_nil() || arena.handle_of(entity.id()).is_some() {
-                return Err(CoreError::DuplicateId(entity.id()).into());
-            }
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        if let Some(id) = self.ids.iter().find(|id| document.layer(**id).is_some()) {
+            return Err(CoreError::DuplicateId(*id).into());
         }
-        let mut placed = Vec::with_capacity(self.pending.len());
-        for (handle, entity) in self.pending.drain(..) {
-            let handle = match handle {
-                Some(handle) => arena.restore(handle, entity),
-                None => arena.insert_keep_id(entity)?,
-            };
-            placed.push(handle);
-        }
-        for (done, relation) in self.relations.iter().enumerate() {
-            if let Err(error) = arena.relate(relation.clone()) {
-                for relation in &self.relations[..done] {
-                    arena.unrelate(relation.from, &relation.kind, relation.to);
-                }
-                for handle in placed.into_iter().rev() {
-                    if let Ok(entity) = arena.despawn(handle) {
-                        self.pending.insert(0, (Some(handle), entity));
-                    }
-                }
-                return Err(error.into());
-            }
-        }
+        document.layers.append(&mut self.pending);
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let mut relations: Vec<Relation> = Vec::new();
-        let mut taken = Vec::with_capacity(self.ids.len());
-        for id in self.ids.iter().rev() {
-            let handle = arena.handle_of(*id).ok_or(CoreError::UnknownId(*id))?;
-            let (entity, removed) = arena.despawn_with_relations(handle)?;
-            for relation in removed {
-                let duplicate = relations.iter().any(|known| {
-                    known.from == relation.from
-                        && known.kind == relation.kind
-                        && known.to == relation.to
-                });
-                if !duplicate {
-                    relations.push(relation);
-                }
-            }
-            taken.push((Some(handle), entity));
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        for id in &self.ids {
+            self.pending
+                .push(document.remove(*id).ok_or(CoreError::UnknownId(*id))?);
         }
-        taken.reverse();
-        self.pending = taken;
-        self.relations = relations;
         Ok(())
     }
 }
@@ -338,18 +145,18 @@ pub trait FormatHandler: Send + Sync {
         )))
     }
 
-    /// `true` if it can write `entity`.
-    fn can_export(&self, _entity: &Entity) -> bool {
+    /// `true` if it can write `layer`.
+    fn can_export(&self, _layer: &Layer) -> bool {
         false
     }
 
-    /// Writes the entities `ids`.
+    /// Writes the layers `ids`.
     ///
     /// # Errors
-    /// Why the entities could not be written.
+    /// Why the layers could not be written.
     fn export(
         &self,
-        _arena: &Arena,
+        _document: &Document,
         _ids: &[EntityId],
         _options: &Properties,
     ) -> Result<Vec<u8>, FormatError> {

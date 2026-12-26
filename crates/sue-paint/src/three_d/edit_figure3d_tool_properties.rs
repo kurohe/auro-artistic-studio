@@ -36,7 +36,7 @@ impl SuePaint {
         &mut self,
         ui: &mut Ui,
         theme: &Theme,
-        model: &sue_core::Entity,
+        model: &sue_core::Layer,
     ) -> (Option<Vec<(&'static str, sue_core::Value)>>, Slid) {
         let mut slid = Slid::default();
         let mut set = Vec::new();

@@ -294,10 +294,8 @@ impl Engine {
             WmConfig::from_rice(&rice).map_err(|error| format!("window manager: {error}"))?;
         let profile = HardwareProfile::resolve(&config.hardware_profile, host.capabilities());
 
-        let world = World {
-            rice,
-            ..World::default()
-        };
+        let mut world = World::default();
+        world.rice = rice;
         let mut engine = Self {
             form_factor: host.form_factor(),
             capabilities: host.capabilities().clone(),

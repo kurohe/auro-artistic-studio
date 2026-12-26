@@ -10,8 +10,6 @@
 //! Each dialog says what it needs in [`Dialog::look`]; there is no table
 //! of fixed sizes.
 
-#[path = "../animation/show_anim_dialog.rs"]
-mod anim;
 #[path = "../materials/show_assets_dialog.rs"]
 pub(crate) mod assets;
 #[path = "../files/show_canvas_dialog.rs"]
@@ -55,11 +53,9 @@ use sue_wm::{AppletContext, Theme};
 use crate::filters::Filter;
 use crate::studio::SuePaint;
 
-pub(crate) use anim::AnimDialog;
-use anim::{onion_ui, timeline_ui};
 use canvas::{
     canvas_properties_ui, canvas_ui, convert_ui, grid_ui, print_ui, proof_ui,
-    resolution_ui, shape_3d_ui,
+    resolution_ui,
 };
 use colorize::colorize_ui;
 use fill::outline_ui;
@@ -100,8 +96,6 @@ pub(crate) enum Dialog {
     Pressure(PressureDialog),
     /// Layer Comps (Clip Studio Paint EX).
     Comps(CompsDialog),
-    /// The exposure sheet (Clip Studio Paint EX).
-    Exposure,
     Frame(crate::comic::FrameSpec),
     /// Several pictures came in at once: what they become.
     ImportMany(crate::studio::import_many::ImportMany),
@@ -113,8 +107,6 @@ pub(crate) enum Dialog {
     /// correction, its setting when the dialog opened, and whether the
     /// layer was just made (Cancel takes it away again).
     Correction(EntityId, Filter, String, bool),
-    /// Onion Skin Settings.
-    Onion(crate::anim::Onion),
     /// Export Timelapse: the video's size, length and shape, and its
     /// preview.
     Timelapse(Box<TimelapseDialog>),
@@ -129,10 +121,6 @@ pub(crate) enum Dialog {
     /// Export Webtoon: the height each piece is cut at and the width the
     /// pieces are scaled to, in pixels.
     Webtoon(u32, u32),
-    /// Edit Timeline: frames a second and length in frames.
-    Timeline(u32, u32),
-    /// New 3D Layer: which of Sue Paint's shapes.
-    Shape3D(usize),
     /// Register Workspace: its name.
     Workspace(String),
     /// Manage Workspaces.
@@ -167,9 +155,6 @@ pub(crate) enum Dialog {
     DeleteFolders(bool),
     /// New Layer, Tone: Simple Tone Settings.
     SimpleTone(crate::panels::SimpleTone),
-    /// A dialog of the timeline (New Timeline, the animation exports,
-    /// Audio Clip Settings and the rest).
-    Anim(Box<AnimDialog>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,23 +332,17 @@ impl Dialog {
                 .room(14.0)
                 .enter_is_the_bodys(),
             Dialog::Comps(_) => Look::new(tr!("layer-comps"), Form, Footer::close()),
-            Dialog::Exposure => Look::new(tr!("exposure-sheet"), Wide, Footer::none())
-                .room(14.0)
-                .enter_is_the_bodys(),
             Dialog::Frame(_) => Look::new(tr!("new-frame-border-folder"), Form, ok()),
             Dialog::ImportMany(_) => Look::new(tr!("import-pictures-title"), Form, ok()),
             Dialog::Canvas(_) => Look::new(tr!("change-canvas-size"), Narrow, ok()),
             Dialog::Resolution(_) => Look::new(tr!("change-image-resolution"), Narrow, ok()),
             Dialog::Text(..) => Look::new(tr!("text"), Wide, ok()).enter_is_the_bodys(),
-            Dialog::Onion(_) => Look::new(tr!("onion-skin-settings"), Form, ok()),
             Dialog::Timelapse(_) => Look::new(tr!("export-timelapse"), Form, ok()),
             Dialog::Material(_) => Look::new(tr!("register-material"), Form, ok()),
             Dialog::Template(_) => Look::new(tr!("register-template"), Form, ok()),
             Dialog::WebtoonDisplay(_) => Look::new(tr!("webtoon-display-settings"), Form, ok()),
             Dialog::Outline(_) => Look::new(tr!("outline-selection"), Narrow, ok()),
             Dialog::Webtoon(..) => Look::new(tr!("export-webtoon"), Form, ok()),
-            Dialog::Timeline(..) => Look::new(tr!("change-frame-rate"), Narrow, ok()),
-            Dialog::Shape3D(_) => Look::new(tr!("new-3d-layer"), Narrow, ok()),
             Dialog::Workspace(_) => Look::new(tr!("register-workspace"), Form, ok()),
             Dialog::Workspaces => Look::new(tr!("manage-workspaces"), Form, Footer::none()),
             Dialog::Message(title, _) => Look::new(title.clone(), Wide, Footer::close()).room(11.5),
@@ -412,15 +391,6 @@ impl Dialog {
                 tr!("simple-tone-settings"),
                 Width::Points(crate::panels::SIMPLE_TONE_SIZE.x),
                 Footer::none(),
-            ),
-            Dialog::Anim(dialog) => Look::new(
-                dialog.title(),
-                Width::Points(dialog.size().x),
-                if matches!(**dialog, AnimDialog::StopTimelapse(..)) {
-                    Footer::none()
-                } else {
-                    ok()
-                },
             ),
             Dialog::Fonts(_) => Look::new(
                 tr!("manage-fonts"),
@@ -563,11 +533,9 @@ impl SuePaint {
             Dialog::Filter(filter) => self.filter_dialog_ui(ui, filter, cx, theme),
             Dialog::Pressure(pressure) => pressure_ui(ui, pressure, theme),
             Dialog::Comps(comps) => self.comps_ui(ui, comps, cx, theme),
-            Dialog::Exposure => self.exposure_ui(ui, cx, theme),
             Dialog::Frame(frame) => frame_ui(ui, frame, theme),
             Dialog::ImportMany(many) => crate::studio::import_many::import_many_ui(ui, many, theme),
             Dialog::Text(_, lettering) => text_ui(ui, lettering, self.main, self.sub, theme),
-            Dialog::Onion(onion) => onion_ui(ui, onion, theme),
             Dialog::Outline(amount) => outline_ui(ui, amount, theme),
             Dialog::Workspace(name) => workspace_ui(ui, name, theme),
             Dialog::Workspaces => self.workspaces_ui(ui, cx, theme),
@@ -581,8 +549,6 @@ impl SuePaint {
             Dialog::Message(_, paragraphs) => message_ui(ui, paragraphs, room, theme),
             Dialog::Webtoon(height, width) => webtoon_ui(ui, height, width, theme),
             Dialog::DivideFrame(spec) => crate::comic::divide_frame_ui(ui, spec, theme),
-            Dialog::Timeline(fps, length) => timeline_ui(ui, fps, length, theme),
-            Dialog::Shape3D(kind) => shape_3d_ui(ui, kind, theme),
             Dialog::Material(form) => register::register_ui(ui, form, theme),
             Dialog::Template(name) => assets::template_ui(ui, name, theme),
             Dialog::WebtoonDisplay(display) => assets::webtoon_display_ui(ui, display, theme),
@@ -594,7 +560,6 @@ impl SuePaint {
             Dialog::Shortcuts => shortcuts_ui(ui, cx, room, change_keys, theme),
             Dialog::DeleteFolders(quiet) => Self::delete_folders_ui(ui, quiet, theme),
             Dialog::SimpleTone(tone) => Self::simple_tone_ui(ui, tone, theme),
-            Dialog::Anim(dialog) => dialog.ui(ui, theme),
             Dialog::Color(color) => self.color_dialog_ui(ui, color, theme),
             Dialog::Fonts(manager) => {
                 if sue_wm::fonts::manage_ui(ui, manager, theme) {
@@ -659,9 +624,6 @@ impl SuePaint {
             Dialog::Grid(picture, grid) => Self::grid_ok(cx, picture, grid),
             Dialog::Webtoon(height, width) => self.ask_export_webtoon(cx, height, width),
             Dialog::DivideFrame(spec) => self.divide_frame_ok(cx, &spec),
-            Dialog::Shape3D(kind) => self.shape_3d_ok(cx, kind),
-            Dialog::Timeline(fps, length) => self.timeline_ok(cx, fps, length),
-            Dialog::Onion(onion) => self.onion_ok(cx, &onion),
             Dialog::Correction(layer, filter, before, made) => {
                 Self::correction_ok(cx, layer, &filter, &before, made);
             }
@@ -669,13 +631,11 @@ impl SuePaint {
             Dialog::Resolution(resolution) => self.resolution_ok(cx, &resolution),
             Dialog::DeleteFolders(quiet) => self.delete_folders_ok(cx, quiet),
             Dialog::SimpleTone(tone) => self.simple_tone_ok(cx, &tone),
-            Dialog::Anim(dialog) => self.anim_dialog_ok(cx, *dialog),
             Dialog::Color(color) => self.color_dialog_ok(cx, color),
             Dialog::Colorize(colorize) => self.colorize_ok(cx, &colorize),
             Dialog::Message(..)
             | Dialog::Shortcuts
             | Dialog::Comps(_)
-            | Dialog::Exposure
             | Dialog::Fonts(_) => {}
         }
     }
@@ -697,21 +657,17 @@ impl SuePaint {
             | Dialog::AdvancedFill
             | Dialog::Pressure(_)
             | Dialog::Comps(_)
-            | Dialog::Exposure
             | Dialog::Frame(_)
             | Dialog::ImportMany(_)
             | Dialog::Canvas(_)
             | Dialog::Resolution(_)
             | Dialog::Text(..)
-            | Dialog::Onion(_)
             | Dialog::Timelapse(_)
             | Dialog::Material(_)
             | Dialog::Template(_)
             | Dialog::WebtoonDisplay(_)
             | Dialog::Outline(..)
             | Dialog::Webtoon(..)
-            | Dialog::Timeline(..)
-            | Dialog::Shape3D(_)
             | Dialog::Workspace(_)
             | Dialog::Message(..)
             | Dialog::Print(..)
@@ -725,7 +681,6 @@ impl SuePaint {
             | Dialog::DivideFrame(_)
             | Dialog::DeleteFolders(_)
             | Dialog::SimpleTone(_)
-            | Dialog::Anim(_)
             | Dialog::Colorize(_) => {}
             Dialog::Color(color) => self.color_dialog_cancel(cx, color),
         }

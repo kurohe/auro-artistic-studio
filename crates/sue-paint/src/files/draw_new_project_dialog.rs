@@ -581,19 +581,13 @@ impl SuePaint {
     pub(in super::super) fn new_ok(&mut self, cx: &mut AppletContext<'_>, new: &NewDialog) {
         let spec = new.spec();
         let before = self.picture();
-        match new.project {
-            Project::Illustration | Project::Webtoon if new.moving => {
-                self.make_animation(cx, &spec, new.frames, new.fps);
-            }
-            Project::Illustration | Project::Webtoon => self.make_picture(cx, &spec),
-            Project::Comic | Project::Fanzine | Project::ComicAll => self.make_picture(cx, &spec),
-            Project::Animation => self.make_animation(cx, &spec, new.frames, new.fps),
-        }
+        // The timeline is switched off, so every project starts as a picture.
+        self.make_picture(cx, &spec);
         // Nothing more when the work could not be made.
         let Some(picture) = self.picture().filter(|now| Some(*now) != before) else {
             return;
         };
-        if let Some(edit) = settings_edit(&cx.world.arena, picture, new)
+        if let Some(edit) = settings_edit(cx.world.current(), picture, new)
             && !edit.is_empty()
         {
             Self::apply(cx, edit);
@@ -634,7 +628,7 @@ impl SuePaint {
 /// The edit that gives the new work made from `new` (`picture` is its
 /// first page) what the dialog set beyond its canvas.
 pub(crate) fn settings_edit(
-    arena: &sue_core::Arena,
+    arena: &sue_core::Document,
     picture: EntityId,
     new: &NewDialog,
 ) -> Option<Edit> {
@@ -649,7 +643,7 @@ pub(crate) fn settings_edit(
             ));
             // The layer a new work starts with shows in the expression
             // color at once.
-            for layer in doc::layers(arena, *page) {
+            for layer in doc::layers(arena) {
                 if layer.kind == sue_model::picture::LayerKind::Raster {
                     edit = edit.then(SetProperty::new(
                         layer.id,
@@ -665,23 +659,6 @@ pub(crate) fn settings_edit(
                     .then(SetProperty::new(*page, TONE_FREQUENCY, new.frequency));
             }
         }
-    }
-    if let Some(frame) = new.output_frame() {
-        let settings = Settings {
-            name: if new.timeline.trim().is_empty() {
-                tr!("timeline-1")
-            } else {
-                new.timeline.trim().to_owned()
-            },
-            scene: new.scene,
-            shot: new.shot,
-            division: new.division.max(1),
-            start: 0,
-            end: None,
-        };
-        edit = edit
-            .then(frame.apply(picture))
-            .then(settings.apply(picture));
     }
     Some(edit)
 }

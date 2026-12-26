@@ -16,11 +16,11 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let mut rulers = crate::rulers::Rulers::of(&cx.world.arena, picture);
+        let mut rulers = crate::rulers::Rulers::of(cx.world.current());
         rulers.paths.push(path);
         let text = rulers.text(crate::rulers::PATHS);
         let edit =
-            crate::rulers::edit_shown(&cx.world.arena, picture, crate::rulers::PATHS, text, label);
+            crate::rulers::edit_shown(cx.world.current(), crate::rulers::PATHS, text, label);
         let sub = self.toolbox.current().clone();
         if self.apply_ruler(cx, edit, &sub, label)
             && let Some(doc) = self.doc_mut()
@@ -64,13 +64,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return false;
         };
-        let (spawn, layer) = match crate::doc::add_raster_layer(
-            &cx.world.arena,
-            picture,
-            self.layer(),
-            tr!("ruler-layer"),
-            None,
-        ) {
+        let (spawn, layer) = match crate::doc::add_raster_layer(cx.world.current(), self.layer(), tr!("ruler-layer"), None) {
             Ok(made) => made,
             Err(error) => {
                 cx.fail(error);
@@ -88,7 +82,7 @@ impl SuePaint {
         if !Self::apply(cx, whole) {
             return false;
         }
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         if let Some(doc) = self.doc_mut() {
             doc.layer = Some(layer);
         }

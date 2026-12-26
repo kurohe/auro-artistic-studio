@@ -310,21 +310,6 @@ fn pick_sub(paint: &mut PaintDriver, tool: &str, sub: &str) {
     paint.settle(4);
 }
 
-/// A click on the Layer palette's row of the layer named `name` (the
-/// palette is on the right of the window).
-fn click_layer_row(paint: &mut PaintDriver, name: &str) {
-    paint.settle(2);
-    let at = paint
-        .texts
-        .iter()
-        .filter(|(text, rect)| text == name && rect.left() > 1000.0)
-        .map(|(_, rect)| *rect)
-        .min_by(|a, b| a.top().total_cmp(&b.top()))
-        .unwrap_or_else(|| panic!("a layer row {name:?}: {:?}", paint.texts))
-        .center();
-    click_at(paint, at);
-}
-
 /// Picks sub tool `sub` of `tool`; the rows its Tool Property shows.
 fn rows_of(paint: &mut PaintDriver, tool: &str, sub: &str) -> Vec<String> {
     pick_sub(paint, tool, sub);

@@ -1,14 +1,13 @@
 //! Making, copying, merging and removing layers: raster, vector, paper,
 //! text and correction layers, and reference layers.
 
-use sue_core::txn::{DespawnEntity, RasterEdit, RasterPatch, SpawnEntity};
+use sue_core::txn::{AddLayer, RasterEdit, RasterPatch, RemoveLayer};
 use sue_core::{
-    Arena, CHILD, Color, Entity, EntityId, OrderKey, PixelFormat, RasterTile2D, Relation, Value,
+    Color, Document, EntityId, Layer, LayerContent, PixelFormat, RasterTile2D, Value,
 };
-use sue_model::class;
 use sue_model::picture::{self, LayerKind, LayerStyle};
 
-use super::{Edit, MEMBER, bytes, is_folder, landing, layers, raster, size_of, unit};
+use super::{Edit, bytes, is_folder, landing, layers, raster, size_of, unit};
 use crate::composite::{RenderOptions, render};
 
 // ----- Text layers -------------------------------------------------------------------
@@ -24,20 +23,39 @@ pub const CORRECTION: &str = "sue.paint.correction";
 /// A correction layer's correction (`Text`, `Filter::to_text`).
 pub const CORRECTION_FILTER: &str = "correction.filter";
 
+/// The content of a layer that is drawn live and holds no pixels.
+///
+/// # Errors
+/// If a tile cannot be made.
+pub(super) fn no_pixels() -> Result<RasterTile2D, String> {
+    RasterTile2D::blank(1, 1, PixelFormat::Rgba8).map_err(|error| error.to_string())
+}
+
 /// The edit that puts a correction layer named `name` doing `text` right
 /// above `layer` (or on top), and its id.
-#[must_use]
+///
+/// # Errors
+/// If the layer cannot be made.
 pub fn new_correction(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     layer: Option<EntityId>,
     name: &str,
     text: &str,
-) -> (Edit, EntityId) {
-    let correction = Entity::empty(name, CORRECTION).with_property(CORRECTION_FILTER, text);
-    let id = correction.id();
-    let edit = Edit::new(tr!("new", name = name)).then(landed(arena, picture, layer, correction));
-    (edit, id)
+) -> Result<(Edit, EntityId), String> {
+    let mut correction = Layer::new(name, LayerContent::Raster(no_pixels()?));
+    correction.properties.set(picture::KIND, CORRECTION);
+    correction.properties.set(CORRECTION_FILTER, text);
+    let id = correction.id;
+    let edit = Edit::new(tr!("new", name = name)).then(landed(document, layer, correction));
+    Ok((edit, id))
+}
+
+/// The step that adds `layer` where a new layer goes with `current` picked
+/// (see [`landing`]). Every maker of a new layer adds it through this.
+#[must_use]
+pub fn landed(document: &Document, current: Option<EntityId>, layer: Layer) -> AddLayer {
+    let (parent, index) = landing(document, current);
+    AddLayer::new(parent, index, layer)
 }
 
 /// A new raster layer right above `below` (or at the top), clear or filled
@@ -46,64 +64,28 @@ pub fn new_correction(
 /// # Errors
 /// If the picture has no size.
 pub fn add_raster_layer(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     below: Option<EntityId>,
     name: String,
     fill: Option<[u8; 4]>,
-) -> Result<(SpawnEntity, EntityId), String> {
-    let (keys, folder) = landing(arena, picture, below, 1);
-    let (spawn, id) = add_raster_layer_at(
-        arena,
-        picture,
-        keys.into_iter().next().unwrap_or_default(),
-        name,
-        fill,
-    )?;
-    Ok((joined(spawn, folder, id), id))
+) -> Result<(AddLayer, EntityId), String> {
+    let (parent, index) = landing(document, below);
+    add_raster_layer_at(document, parent, index, name, fill)
 }
 
-/// `spawn` (of layer `id`) also putting the layer in `folder`, if any.
-fn joined(spawn: SpawnEntity, folder: Option<EntityId>, id: EntityId) -> SpawnEntity {
-    match folder {
-        Some(folder) => spawn.with_relation(Relation::new(folder, MEMBER, id)),
-        None => spawn,
-    }
-}
-
-/// The spawn of `layer` where a new layer goes with `current` picked (see
-/// [`landing`]): in its place in the stack and in its folder. Every maker
-/// of a new layer spawns it through this.
-#[must_use]
-pub fn landed(
-    arena: &Arena,
-    picture: EntityId,
-    current: Option<EntityId>,
-    layer: Entity,
-) -> SpawnEntity {
-    let (keys, folder) = landing(arena, picture, current, 1);
-    let id = layer.id();
-    let order = keys.into_iter().next().unwrap_or_default();
-    joined(
-        SpawnEntity::new(layer).with_relation(Relation::new(picture, CHILD, id).ordered(order)),
-        folder,
-        id,
-    )
-}
-
-/// A new raster layer at `order` in `picture`'s stack, clear or filled
+/// A new raster layer at `index` in the folder `parent`, clear or filled
 /// with `fill` (straight RGBA).
 ///
 /// # Errors
 /// If the picture has no size.
 pub fn add_raster_layer_at(
-    arena: &Arena,
-    picture: EntityId,
-    order: OrderKey,
+    document: &Document,
+    parent: Option<EntityId>,
+    index: usize,
     name: String,
     fill: Option<[u8; 4]>,
-) -> Result<(SpawnEntity, EntityId), String> {
-    let [width, height] = size_of(arena, picture)?;
+) -> Result<(AddLayer, EntityId), String> {
+    let [width, height] = size_of(document)?;
     let raster = match fill {
         Some(rgba) => RasterTile2D::from_bytes(
             width,
@@ -114,12 +96,9 @@ pub fn add_raster_layer_at(
         None => RasterTile2D::blank(width, height, PixelFormat::Rgba8),
     }
     .map_err(|error| error.to_string())?;
-    let layer = Entity::new(name, raster).with_class(class::LAYER);
-    let id = layer.id();
-    Ok((
-        SpawnEntity::new(layer).with_relation(Relation::new(picture, CHILD, id).ordered(order)),
-        id,
-    ))
+    let layer = Layer::new(name, LayerContent::Raster(raster));
+    let id = layer.id;
+    Ok((AddLayer::new(parent, index, layer), id))
 }
 
 /// A new raster layer named `name` right above `below` (or at the top),
@@ -128,50 +107,41 @@ pub fn add_raster_layer_at(
 /// # Errors
 /// If `raster` is not the picture's size.
 pub fn add_layer_pixels(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     below: Option<EntityId>,
     name: String,
     raster: RasterTile2D,
-) -> Result<(SpawnEntity, EntityId), String> {
-    let [width, height] = size_of(arena, picture)?;
-    if raster.width() != width || raster.height() != height {
-        return Err(tr!("layer-not-pictures-size"));
-    }
-    let layer = Entity::new(name, raster).with_class(class::LAYER);
-    let id = layer.id();
-    Ok((landed(arena, picture, below, layer), id))
+) -> Result<(AddLayer, EntityId), String> {
+    let (mut steps, ids) = add_layers_pixels(document, below, vec![(name, raster)])?;
+    steps
+        .pop()
+        .zip(ids.first().copied())
+        .ok_or_else(|| tr!("layer-not-picture"))
 }
 
 /// New raster layers right above `below` (or at the top), in the order
 /// given (the first lowest), each named and holding its raster (the
-/// picture's size); their spawns and ids.
+/// picture's size); their steps, to apply in order, and ids.
 ///
 /// # Errors
 /// If a raster is not the picture's size.
 pub fn add_layers_pixels(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     below: Option<EntityId>,
     layers_in: Vec<(String, RasterTile2D)>,
-) -> Result<(Vec<SpawnEntity>, Vec<EntityId>), String> {
-    let [width, height] = size_of(arena, picture)?;
-    let (keys, folder) = landing(arena, picture, below, layers_in.len());
-    let (mut spawns, mut ids) = (Vec::new(), Vec::new());
-    for ((name, raster), order) in layers_in.into_iter().zip(keys) {
+) -> Result<(Vec<AddLayer>, Vec<EntityId>), String> {
+    let [width, height] = size_of(document)?;
+    let (parent, index) = landing(document, below);
+    let (mut steps, mut ids) = (Vec::new(), Vec::new());
+    for (offset, (name, raster)) in layers_in.into_iter().enumerate() {
         if raster.width() != width || raster.height() != height {
             return Err(tr!("layer-not-pictures-size"));
         }
-        let layer = Entity::new(name, raster).with_class(class::LAYER);
-        let id = layer.id();
-        spawns.push(joined(
-            SpawnEntity::new(layer).with_relation(Relation::new(picture, CHILD, id).ordered(order)),
-            folder,
-            id,
-        ));
-        ids.push(id);
+        let layer = Layer::new(name, LayerContent::Raster(raster));
+        ids.push(layer.id);
+        steps.push(AddLayer::new(parent, index + offset, layer));
     }
-    Ok((spawns, ids))
+    Ok((steps, ids))
 }
 
 /// A layer whose pixels are a mask for the layers below it in its folder
@@ -182,11 +152,10 @@ pub const MASKING: &str = "layer.masking";
 
 /// `true` if `layer` is a mask for the layers below it.
 #[must_use]
-pub fn is_masking(arena: &Arena, layer: EntityId) -> bool {
-    arena
-        .get_by_id(layer)
-        .ok()
-        .and_then(|entity| entity.property(MASKING))
+pub fn is_masking(document: &Document, layer: EntityId) -> bool {
+    document
+        .layer(layer)
+        .and_then(|layer| layer.properties.get(MASKING))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
@@ -197,11 +166,10 @@ pub const REFERENCE: &str = "layer.reference";
 
 /// `true` if `layer` is a reference layer.
 #[must_use]
-pub fn is_reference(arena: &Arena, layer: EntityId) -> bool {
-    arena
-        .get_by_id(layer)
-        .ok()
-        .and_then(|entity| entity.property(REFERENCE))
+pub fn is_reference(document: &Document, layer: EntityId) -> bool {
+    document
+        .layer(layer)
+        .and_then(|layer| layer.properties.get(REFERENCE))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
@@ -214,27 +182,17 @@ pub fn is_reference(arena: &Arena, layer: EntityId) -> bool {
 ///
 /// # Errors
 /// If fewer than two layers and no folder are picked, or one is locked.
-pub fn merge_layers(
-    arena: &Arena,
-    picture: EntityId,
-    ids: &[EntityId],
-) -> Result<(Edit, EntityId), String> {
-    super::merge_picked(arena, picture, ids)
+pub fn merge_layers(document: &Document, ids: &[EntityId]) -> Result<(Edit, EntityId), String> {
+    super::merge_picked(document, ids)
 }
 
 /// A paper layer under every other layer.
 #[must_use]
-pub fn add_paper(arena: &Arena, picture: EntityId, color: Color) -> (SpawnEntity, EntityId) {
-    let first = layers(arena, picture)
-        .first()
-        .map(|layer| layer.order.clone());
-    let order = OrderKey::between(None, first.as_ref());
-    let paper = Entity::empty(tr!("paper-2"), class::PAPER).with_property(picture::COLOR, color);
-    let id = paper.id();
-    (
-        SpawnEntity::new(paper).with_relation(Relation::new(picture, CHILD, id).ordered(order)),
-        id,
-    )
+pub fn add_paper(color: Color) -> (AddLayer, EntityId) {
+    let mut paper = Layer::new(tr!("paper-2"), LayerContent::Paper);
+    paper.properties.set(picture::COLOR, color);
+    let id = paper.id;
+    (AddLayer::new(None, 0, paper), id)
 }
 
 /// A copy of `layer` right above it, under a new id, in the folder it is
@@ -243,20 +201,16 @@ pub fn add_paper(arena: &Arena, picture: EntityId, color: Color) -> (SpawnEntity
 ///
 /// # Errors
 /// If the layer is gone.
-pub fn duplicate(
-    arena: &Arena,
-    picture: EntityId,
-    layer: EntityId,
-) -> Result<(Edit, EntityId), String> {
-    let (edit, copies) = super::duplicate_layers(arena, picture, &[layer])?;
+pub fn duplicate(document: &Document, layer: EntityId) -> Result<(Edit, EntityId), String> {
+    let (edit, copies) = super::duplicate_layers(document, &[layer])?;
     let id = copies.first().copied().ok_or(tr!("layer-not-picture"))?;
     Ok((edit, id))
 }
 
 /// Removes a layer (undo brings it back in its place).
 #[must_use]
-pub fn delete(layer: EntityId) -> DespawnEntity {
-    DespawnEntity::new(layer)
+pub fn delete(layer: EntityId) -> RemoveLayer {
+    RemoveLayer::new(layer)
 }
 
 /// Merges `layer` into the raster layer below it, with its blend mode and
@@ -265,17 +219,16 @@ pub fn delete(layer: EntityId) -> DespawnEntity {
 /// # Errors
 /// If there is no raster layer right below, or either is not 8-bit RGBA.
 pub fn merge_down(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     layer: EntityId,
 ) -> Result<(Edit, EntityId), String> {
-    let stack = layers(arena, picture);
+    let stack = layers(document);
     let index = stack
         .iter()
         .position(|info| info.id == layer)
         .ok_or(tr!("layer-not-picture"))?;
     // Under a folder is what lies under all it holds.
-    let block = super::with_members(arena, picture, &[layer]);
+    let block = super::with_members(document, &[layer]);
     let lowest = stack
         .iter()
         .position(|info| block.first() == Some(&info.id))
@@ -283,18 +236,18 @@ pub fn merge_down(
     let below = lowest
         .checked_sub(1)
         .and_then(|at| stack.get(at))
-        .filter(|info| info.kind == LayerKind::Raster && !is_folder(arena, info.id))
+        .filter(|info| info.kind == LayerKind::Raster && !is_folder(document, info.id))
         .ok_or(tr!("there-no-raster-layer-below-merge"))?;
     if below.locked {
         return Err(tr!("is-locked", name = below.name));
     }
-    if !super::picked::merges_plainly(arena, layer) {
+    if !super::picked::merges_plainly(document, layer) {
         // A folder, or a layer with a mask or effects: baked.
-        let edit = super::picked::merge_down_baked(arena, picture, layer, below.id)?;
-        return Ok((forget_absorbed(arena, layer, edit), below.id));
+        let edit = super::picked::merge_down_baked(document, layer, below.id)?;
+        return Ok((edit, below.id));
     }
-    let upper = raster(arena, layer).ok_or(tr!("only-raster-layers-merge"))?;
-    let lower = raster(arena, below.id).ok_or(tr!("only-raster-layers-merge"))?;
+    let upper = raster(document, layer).ok_or(tr!("only-raster-layers-merge"))?;
+    let lower = raster(document, below.id).ok_or(tr!("only-raster-layers-merge"))?;
     if upper.format() != PixelFormat::Rgba8 || lower.format() != PixelFormat::Rgba8 {
         return Err(tr!("only-rgba-layers-merge"));
     }
@@ -305,10 +258,7 @@ pub fn merge_down(
     {
         edit = edit.then(RasterEdit::new(below.id, tr!("merge-2"), vec![patch]));
     }
-    Ok((
-        forget_absorbed(arena, layer, edit.then(DespawnEntity::new(layer))),
-        below.id,
-    ))
+    Ok((edit.then(RemoveLayer::new(layer)), below.id))
 }
 
 /// Lays selection layer `layer` onto `target`, one it took from, wherever
@@ -316,18 +266,19 @@ pub fn merge_down(
 ///
 /// # Errors
 /// If `target` is locked, or either is not an 8-bit RGBA raster.
-pub fn merge_into(arena: &Arena, layer: EntityId, target: EntityId) -> Result<Edit, String> {
-    let upper = raster(arena, layer).ok_or(tr!("only-raster-layers-merge"))?;
-    let lower = raster(arena, target).ok_or(tr!("only-raster-layers-merge"))?;
+pub fn merge_into(document: &Document, layer: EntityId, target: EntityId) -> Result<Edit, String> {
+    let upper = raster(document, layer).ok_or(tr!("only-raster-layers-merge"))?;
+    let lower = raster(document, target).ok_or(tr!("only-raster-layers-merge"))?;
     if upper.format() != PixelFormat::Rgba8 || lower.format() != PixelFormat::Rgba8 {
         return Err(tr!("only-rgba-layers-merge"));
     }
-    let above = arena.get_by_id(layer).map_err(|error| error.to_string())?;
-    let below = arena.get_by_id(target).map_err(|error| error.to_string())?;
+    let missing = || tr!("layer-not-picture");
+    let above = document.layer(layer).ok_or_else(missing)?;
+    let below = document.layer(target).ok_or_else(missing)?;
     let style = LayerStyle::of(above);
     let under = LayerStyle::of(below);
     if picture::is_locked(below) {
-        return Err(tr!("is-locked", name = below.name()));
+        return Err(tr!("is-locked", name = below.name));
     }
     let mut edit = Edit::new(tr!("merge-2"));
     if style.visible
@@ -335,20 +286,7 @@ pub fn merge_into(arena: &Arena, layer: EntityId, target: EntityId) -> Result<Ed
     {
         edit = edit.then(RasterEdit::new(target, tr!("merge-2"), vec![patch]));
     }
-    Ok(forget_absorbed(
-        arena,
-        layer,
-        edit.then(DespawnEntity::new(layer)),
-    ))
-}
-
-/// `edit` and, if `layer` is a selection layer, the pieces it kept: merged
-/// down, what it took stays taken (the edited pixels are kept).
-fn forget_absorbed(arena: &Arena, layer: EntityId, mut edit: Edit) -> Edit {
-    for piece in super::absorbed_of(arena, layer) {
-        edit = edit.then(DespawnEntity::new(piece));
-    }
-    edit
+    Ok(edit.then(RemoveLayer::new(layer)))
 }
 
 /// Transfer To Lower Layer: `layer`'s pixels are laid onto the raster
@@ -358,11 +296,10 @@ fn forget_absorbed(arena: &Arena, layer: EntityId, mut edit: Edit) -> Edit {
 /// # Errors
 /// As [`merge_down`].
 pub fn transfer_down(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     layer: EntityId,
 ) -> Result<(Edit, EntityId), String> {
-    let stack = layers(arena, picture);
+    let stack = layers(document);
     let index = stack
         .iter()
         .position(|info| info.id == layer)
@@ -375,8 +312,8 @@ pub fn transfer_down(
     if below.locked || stack[index].locked {
         return Err(tr!("is-locked", name = below.name));
     }
-    let upper = raster(arena, layer).ok_or(tr!("only-raster-layers-merge"))?;
-    let lower = raster(arena, below.id).ok_or(tr!("only-raster-layers-merge"))?;
+    let upper = raster(document, layer).ok_or(tr!("only-raster-layers-merge"))?;
+    let lower = raster(document, below.id).ok_or(tr!("only-raster-layers-merge"))?;
     if upper.format() != PixelFormat::Rgba8 || lower.format() != PixelFormat::Rgba8 {
         return Err(tr!("only-rgba-layers-merge"));
     }
@@ -470,46 +407,29 @@ fn merged_patch(
 ///
 /// # Errors
 /// If the picture has no size.
-pub fn merge_visible(
-    arena: &Arena,
-    picture: EntityId,
-    flatten: bool,
-) -> Result<(Edit, EntityId), String> {
-    let [width, height] = size_of(arena, picture)?;
-    let pixels = render(
-        arena,
-        picture,
-        [0, 0, width, height],
-        RenderOptions::default(),
-    );
+pub fn merge_visible(document: &Document, flatten: bool) -> Result<(Edit, EntityId), String> {
+    let [width, height] = size_of(document)?;
+    let pixels = render(document, [0, 0, width, height], RenderOptions::default());
     let raster = RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels)
         .map_err(|error| error.to_string())?;
-    let stack = layers(arena, picture);
     let name = if flatten {
         tr!("layer-number", number = 1)
     } else {
         tr!("merged")
     };
-    let layer = Entity::new(name, raster).with_class(class::LAYER);
-    let id = layer.id();
+    let layer = Layer::new(name, LayerContent::Raster(raster));
+    let id = layer.id;
     let mut edit = Edit::new(if flatten {
         tr!("flatten-image")
     } else {
         tr!("merge-visible-to-new-layer")
     });
+    let mut index = document.layers.len();
     if flatten {
-        for info in &stack {
-            edit = edit.then(DespawnEntity::new(info.id));
+        for old in &document.layers {
+            edit = edit.then(RemoveLayer::new(old.id));
         }
-        edit = edit.then(
-            SpawnEntity::new(layer)
-                .with_relation(Relation::new(picture, CHILD, id).ordered(OrderKey::default())),
-        );
-    } else {
-        let order = arena.relations().next_order(picture, CHILD);
-        edit = edit.then(
-            SpawnEntity::new(layer).with_relation(Relation::new(picture, CHILD, id).ordered(order)),
-        );
+        index = 0;
     }
-    Ok((edit, id))
+    Ok((edit.then(AddLayer::new(None, index, layer)), id))
 }

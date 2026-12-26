@@ -9,10 +9,11 @@
 //! leaves the canvas ([`Flags::LEAVES_CANVAS`]): Color Profile, Preview
 //! Settings opens a dialog of the studio, which Esc closes.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::collections::VecDeque;
 
 use egui::{Color32, Rect, Stroke, Ui, pos2, vec2};
-use sue_core::{Arena, EntityId, Value};
+use sue_core::{Document, EntityId, Value};
 use sue_model::picture::{self, LayerKind};
 use sue_platform::time::Instant;
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState, Theme};
@@ -104,26 +105,30 @@ impl ViewMarks {
 
 /// `true` while strokes may snap to the special rulers of `picture`, as
 /// far as the picture's own switch goes.
-pub(crate) fn special_snaps(arena: &Arena, picture: EntityId) -> bool {
+pub(crate) fn special_snaps(arena: &Document, picture: EntityId) -> bool {
     arena
-        .get_by_id(picture)
-        .ok()
-        .and_then(|entity| entity.property(SPECIAL_SNAP))
+        .properties
+        .get(SPECIAL_SNAP)
         .and_then(Value::as_str)
         != Some("off")
 }
 
 /// `true` when `picture` has a symmetrical ruler.
-fn has_special_ruler(arena: &Arena, picture: EntityId) -> bool {
-    let rulers = crate::rulers::Rulers::of(arena, picture);
+fn has_special_ruler(arena: &Document, picture: EntityId) -> bool {
+    let rulers = crate::rulers::Rulers::of(arena);
     rulers.symmetry.is_some()
 }
 
 /// The layer ids under `parent`, folders opened, bottom first.
-fn all_layers(arena: &Arena, parent: EntityId, out: &mut Vec<EntityId>) {
-    for child in arena.relations().children(parent) {
-        out.push(child);
-        all_layers(arena, child, out);
+fn all_layers(arena: &Document, parent: EntityId, out: &mut Vec<EntityId>) {
+    let Some(layer) = arena.layer(parent) else {
+        return;
+    };
+    if let sue_core::LayerContent::Folder(inside) = &layer.content {
+        for child in inside {
+            out.push(child.id);
+            all_layers(arena, child.id, out);
+        }
     }
 }
 
@@ -142,7 +147,7 @@ impl SuePaint {
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let view = doc.view;
         let _screen = |[x, y]: [f32; 2]| view.to_screen(viewport, size, pos2(x, y));
         let painter = ui.painter().with_clip_rect(viewport);
@@ -154,7 +159,7 @@ impl SuePaint {
                     all_layers(arena, doc.picture, &mut out);
                     out.retain(|layer| {
                         arena
-                            .get_by_id(*layer)
+                            .find_layer(*layer)
                             .is_ok_and(|entity| picture::LayerStyle::of(entity).visible)
                     });
                     out
@@ -187,9 +192,9 @@ fn doc_open(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
 }
 
 /// The paper layer of the picture in focus.
-fn paper(paint: &SuePaint, arena: &Arena) -> Option<doc::LayerInfo> {
+fn paper(paint: &SuePaint, arena: &Document) -> Option<doc::LayerInfo> {
     paint.picture().and_then(|picture| {
-        doc::layers(arena, picture)
+        doc::layers(arena)
             .into_iter()
             .find(|info| info.kind == LayerKind::Paper)
     })
@@ -255,7 +260,7 @@ fn flip_v_on(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
 }
 
 fn paper_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    paper(paint, facts.arena).map_or(ItemState::off(), |paper| flag(paper.style.visible))
+    paper(paint, facts.document).map_or(ItemState::off(), |paper| flag(paper.style.visible))
 }
 
 fn paths_selected_on(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
@@ -292,23 +297,17 @@ fn points_item(paint: &SuePaint, which: PointsOn) -> ItemState {
 }
 
 /// Show Playback FPS: on a picture with a timeline.
-fn playback_fps_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let animated = paint
-        .picture()
-        .is_some_and(|picture| crate::anim::timeline(facts.arena, picture).is_some());
-    if animated {
-        flag(paint.view_marks.playback_fps)
-    } else {
-        ItemState::off()
-    }
+fn playback_fps_on(_: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
+    // There is no timeline to play.
+    ItemState::off()
 }
 
 /// Toggle Special Ruler Snapping: on a picture with a symmetrical ruler,
 /// checked while it snaps.
 fn special_snap_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     match paint.picture() {
-        Some(picture) if has_special_ruler(facts.arena, picture) => {
-            flag(special_snaps(facts.arena, picture))
+        Some(picture) if has_special_ruler(facts.document, picture) => {
+            flag(special_snaps(facts.document, picture))
         }
         _ => ItemState::off(),
     }
@@ -357,7 +356,7 @@ fn reset_display(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) 
 }
 
 fn paper_toggle(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(paper) = paper(paint, &cx.world.arena) {
+    if let Some(paper) = paper(paint, cx.world.current()) {
         SuePaint::apply(
             cx,
             doc::set(paper.id, picture::VISIBLE, !paper.style.visible),
@@ -430,7 +429,7 @@ fn fit(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// View, Grid Settings: the picture's grid, in a dialog.
 fn grid_settings(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(picture) = paint.picture() {
-        let grid = crate::grid::Grid::of(&cx.world.arena, picture);
+        let grid = crate::grid::Grid::of(cx.world.current(), picture);
         paint.dialog = Some(Dialog::Grid(picture, grid));
     }
 }
@@ -454,8 +453,7 @@ fn fit_navigator(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) 
 fn print_size(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let dpi = paint
         .picture()
-        .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-        .and_then(|entity| entity.property(picture::DPI))
+        .and_then(|_| cx.world.current().properties.get(picture::DPI))
         .and_then(Value::as_f64)
         .unwrap_or(72.0) as f32;
     // A screen shows about 96 points an inch.
@@ -508,15 +506,15 @@ fn special_snap(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     // (Auto Actions run a command without asking its item).
     let Some(picture) = paint
         .picture()
-        .filter(|picture| has_special_ruler(&cx.world.arena, *picture))
+        .filter(|picture| has_special_ruler(cx.world.current(), *picture))
     else {
         return;
     };
-    let value = special_snaps(&cx.world.arena, picture).then(|| "off".to_owned());
+    let value = special_snaps(cx.world.current(), picture).then(|| "off".to_owned());
     let label = tr!("switch-special-ruler-snap");
     SuePaint::apply(
         cx,
-        crate::rulers::edit(picture, SPECIAL_SNAP, value, &label),
+        crate::rulers::edit(SPECIAL_SNAP, value, &label),
     );
 }
 
@@ -799,15 +797,10 @@ mod tests {
         })
         .expect("a picture");
         assert!(SuePaint::apply(&mut cx, edit));
-        let ruler = crate::rulers::edit(
-            picture,
-            crate::rulers::SYMMETRY,
-            Some("100,50,1.5707964".to_owned()),
-            "ruler",
-        );
+        let ruler = crate::rulers::edit(crate::rulers::SYMMETRY, Some("100,50,1.5707964".to_owned()), "ruler");
         assert!(SuePaint::apply(&mut cx, ruler));
         let mut paint = SuePaint::default();
-        paint.sync_docs(&cx.world.arena);
+        paint.sync_docs(&cx.world);
         work(&mut paint, &mut cx, picture);
     }
 
@@ -838,9 +831,8 @@ mod tests {
                 // Esc closes what opened (Preview Settings).
                 paint.dialog = None;
             }
-            for name in ["view.playback_fps"] {
-                assert!(!item(paint, cx, name).enabled, "{name}");
-            }
+            let name = "view.playback_fps";
+            assert!(!item(paint, cx, name).enabled, "{name}");
         });
     }
 
@@ -868,9 +860,7 @@ mod tests {
     fn toggle_special_ruler_snapping_is_an_edit_that_undoes_and_redoes() {
         with_picture(|paint, cx, picture| {
             let state = |cx: &AppletContext<'_>| {
-                let mut entities: Vec<String> = cx
-                    .world
-                    .arena
+                let mut entities: Vec<String> = cx.world.current()
                     .iter()
                     .map(|(_, entity)| format!("{:?} {:?}", entity.id(), entity.properties()))
                     .collect();
@@ -882,9 +872,9 @@ mod tests {
                 item(paint, cx, "view.special_ruler_snapping"),
                 ItemState::check(true)
             );
-            assert!(special_snaps(&cx.world.arena, picture));
+            assert!(special_snaps(cx.world.current(), picture));
             super::super::registry().run(paint, cx, "view.special_ruler_snapping");
-            assert!(!special_snaps(&cx.world.arena, picture));
+            assert!(!special_snaps(cx.world.current(), picture));
             assert_eq!(
                 item(paint, cx, "view.special_ruler_snapping"),
                 ItemState::check(false)
@@ -893,11 +883,11 @@ mod tests {
             assert_ne!(before, after);
             cx.history.undo(cx.world).expect("one step to undo");
             assert_eq!(state(cx), before, "undone, as before, ids and all");
-            assert!(special_snaps(&cx.world.arena, picture));
+            assert!(special_snaps(cx.world.current(), picture));
             cx.history.redo(cx.world).expect("one step to redo");
             assert_eq!(state(cx), after, "redone, as after");
             // Without a special ruler the item is grayed.
-            let none = crate::rulers::edit(picture, crate::rulers::SYMMETRY, None, "ruler");
+            let none = crate::rulers::edit(crate::rulers::SYMMETRY, None, "ruler");
             assert!(SuePaint::apply(cx, none));
             assert!(!item(paint, cx, "view.special_ruler_snapping").enabled);
             let depth = cx.history.depth();

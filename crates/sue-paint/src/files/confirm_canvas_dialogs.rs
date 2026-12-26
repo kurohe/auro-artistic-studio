@@ -1,20 +1,21 @@
 //! What OK does in the canvas dialogs.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 /// The edit that converts `layer` as `convert` asks, and the id the
 /// layer has after it (a new one when its type changes).
 pub(super) fn convert_edit(
-    arena: &Arena,
+    arena: &Document,
     picture: EntityId,
     layer: EntityId,
     convert: &ConvertDialog,
 ) -> Result<(Edit, EntityId), String> {
     let (mut edit, id) = match (convert.kind, false) {
-        (0, true) => doc::rasterize(arena, picture, layer)?,
+        (0, true) => doc::rasterize(arena, layer)?,
         _ => (Edit::new(tr!("convert-layer")), layer),
     };
-    let entity = arena.get_by_id(layer).map_err(|error| error.to_string())?;
+    let entity = arena.find_layer(layer).map_err(|error| error.to_string())?;
     let name = convert.name.trim();
     if !name.is_empty() && (id != layer || name != entity.name()) {
         edit = edit.then(sue_core::txn::Rename::new(id, name));
@@ -102,16 +103,16 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let made = if convert.keep {
-            doc::duplicate(arena, picture, convert.layer).map(|(first, copy)| {
+            doc::duplicate(arena, convert.layer).map(|(first, copy)| {
                 let landed = Arc::new(Mutex::new(copy));
                 let found = Arc::clone(&landed);
                 let settings = convert.clone();
                 let step = Then {
                     label: tr!("convert-layer"),
                     first,
-                    then: Some(move |arena: &Arena| {
+                    then: Some(move |arena: &Document| {
                         let (edit, id) = convert_edit(arena, picture, copy, &settings)?;
                         if let Ok(mut landed) = found.lock() {
                             *landed = id;
@@ -149,7 +150,7 @@ impl SuePaint {
     /// Grid Settings' OK: the picture's new grid, as one undo step (none
     /// when nothing changed).
     pub(in super::super) fn grid_ok(cx: &mut AppletContext<'_>, picture: EntityId, grid: crate::grid::Grid) {
-        if let Some(edit) = grid.apply(&cx.world.arena, picture) {
+        if let Some(edit) = grid.apply(cx.world.current(), picture) {
             Self::apply(cx, edit);
         }
     }
@@ -193,13 +194,6 @@ impl SuePaint {
         Self::apply(cx, edit);
     }
 
-    /// Adds a 3D layer with shape `kind`.
-    pub(in super::super) fn shape_3d_ok(&mut self, cx: &mut AppletContext<'_>, kind: usize) {
-        let name = crate::three::SHAPES[kind.min(crate::three::SHAPES.len() - 1)];
-        let model = sue_core::Entity::empty(crate::localize(name), sue_model::class::MODEL)
-            .with_ext(crate::three::shape(kind));
-        self.add_3d_layer(cx, name, model);
-    }
 
     /// Changes the canvas size.
     pub(in super::super) fn canvas_ok(&mut self, cx: &mut AppletContext<'_>, canvas: &CanvasDialog) {
@@ -210,14 +204,13 @@ impl SuePaint {
             && self.picture() == canvas.picture
             && self
                 .picture()
-                .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-                .and_then(sue_model::picture::size)
+                .and_then(|_| sue_model::picture::size(cx.world.current()))
                 == Some(canvas.old);
         if !same {
             return;
         }
         if let Some(picture) = self.picture() {
-            match doc::resize_canvas(&cx.world.arena, picture, canvas.size, canvas.shift()) {
+            match doc::resize_canvas(cx.world.current(), canvas.size, canvas.shift()) {
                 Ok(edit) => {
                     Self::apply(cx, edit);
                     if let Some(doc) = self.doc_mut() {
@@ -236,7 +229,7 @@ impl SuePaint {
         resolution: &ResolutionDialog,
     ) {
         if let Some(picture) = self.picture() {
-            match doc::resample(&cx.world.arena, picture, resolution.size, resolution.dpi) {
+            match doc::resample(cx.world.current(), resolution.size, resolution.dpi) {
                 Ok(edit) => {
                     Self::apply(cx, edit);
                     if let Some(doc) = self.doc_mut() {

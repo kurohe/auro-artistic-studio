@@ -1,11 +1,11 @@
 //! Changing a whole picture's size, resolution and orientation, and
 //! turning a layer from one kind into another (Rasterize, Convert Layer).
 
-use sue_core::txn::SetProperty;
-use sue_core::{Arena, EntityId, PixelFormat, RasterTile2D, Value};
+use sue_core::txn::{SetPictureProperty, SetPixels, SetProperty};
+use sue_core::{Document, EntityId, PixelFormat, RasterTile2D, Value};
 use sue_model::picture;
 
-use super::{Edit, MAX_SIDE, layers, raster, size_of};
+use super::{Edit, MAX_SIDE, layers, live_kind, raster, size_of};
 
 /// RGBA8 pixels resized to `to`: averaged over each new pixel's area when
 /// smaller, bilinear when larger, premultiplied so edges stay clean.
@@ -121,15 +121,14 @@ pub(super) fn move_shapes(text: &str, shift: [f32; 2], scale: [f32; 2]) -> Strin
     out
 }
 
-/// The edit that changes `picture`'s canvas to `size`, every layer's
+/// The edit that changes the picture's canvas to `size`, every layer's
 /// pixels moved by `shift` (where the old top left corner lands) and cut
 /// or widened to the new canvas: Change Canvas Size and Crop.
 ///
 /// # Errors
 /// If the size is out of range.
 pub fn resize_canvas(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     size: [u32; 2],
     shift: [i64; 2],
 ) -> Result<Edit, String> {
@@ -138,21 +137,17 @@ pub fn resize_canvas(
         return Err(tr!("canvas-must-1-pixels-side", MAX_SIDE = MAX_SIDE));
     }
     let mut edit = Edit::new(tr!("change-canvas-size"))
-        .then(SetProperty::new(picture, picture::WIDTH, i64::from(width)))
-        .then(SetProperty::new(
-            picture,
-            picture::HEIGHT,
-            i64::from(height),
-        ));
-    for info in layers(arena, picture) {
+        .then(SetPictureProperty::new(picture::WIDTH, i64::from(width)))
+        .then(SetPictureProperty::new(picture::HEIGHT, i64::from(height)));
+    for info in layers(document) {
         edit = live_moved(
-            arena,
+            document,
             info.id,
             edit,
             [shift[0] as f32, shift[1] as f32],
             [1.0, 1.0],
         );
-        let Some(raster) = raster(arena, info.id) else {
+        let Some(raster) = raster(document, info.id) else {
             continue;
         };
         let (Some(bytes), PixelFormat::Rgba8) = (raster.bytes(), raster.format()) else {
@@ -180,7 +175,7 @@ pub fn resize_canvas(
         }
         let tile = RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels)
             .map_err(|error| error.to_string())?;
-        edit = edit.then(sue_core::txn::ReplaceComponent::new(
+        edit = edit.then(SetPixels::new(
             info.id,
             tile,
             tr!("change-canvas-size"),
@@ -191,7 +186,7 @@ pub fn resize_canvas(
                 .then(SetProperty::new(info.id, picture::Y, 0_i64));
         }
         edit = shapes_moved(
-            arena,
+            document,
             info.id,
             edit,
             [shift[0] as f32, shift[1] as f32],
@@ -203,17 +198,17 @@ pub fn resize_canvas(
 
 /// `edit` followed by moving a frame's or balloon layer's shapes too.
 fn shapes_moved(
-    arena: &Arena,
+    document: &Document,
     layer: EntityId,
     mut edit: Edit,
     shift: [f32; 2],
     scale: [f32; 2],
 ) -> Edit {
-    let Ok(entity) = arena.get_by_id(layer) else {
+    let Some(entry) = document.layer(layer) else {
         return edit;
     };
     for key in [crate::manga::PANELS, crate::manga::SHAPES] {
-        if let Some(text) = entity.property(key).and_then(Value::as_str) {
+        if let Some(text) = entry.properties.get(key).and_then(Value::as_str) {
             edit = edit.then(SetProperty::new(
                 layer,
                 key,
@@ -233,14 +228,13 @@ fn resampled(pixels: &[u8], from: [u32; 2], to: [u32; 2]) -> Vec<u8> {
     sue_io::picture_ops::resize(pixels, from, to, sue_io::picture_ops::Filter::Bicubic)
 }
 
-/// The edit that resamples `picture` and every layer to `size`, at
+/// The edit that resamples the picture and every layer to `size`, at
 /// `dpi`: Change Image Resolution.
 ///
 /// # Errors
 /// If the size is out of range.
 pub fn resample(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     size: [u32; 2],
     dpi: f64,
 ) -> Result<Edit, String> {
@@ -248,19 +242,15 @@ pub fn resample(
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
         return Err(tr!("picture-must-1-pixels-side", MAX_SIDE = MAX_SIDE));
     }
-    let [old_w, old_h] = size_of(arena, picture)?;
+    let [old_w, old_h] = size_of(document)?;
     let scale = [width as f32 / old_w as f32, height as f32 / old_h as f32];
     let mut edit = Edit::new(tr!("change-image-resolution"))
-        .then(SetProperty::new(picture, picture::WIDTH, i64::from(width)))
-        .then(SetProperty::new(
-            picture,
-            picture::HEIGHT,
-            i64::from(height),
-        ))
-        .then(SetProperty::new(picture, picture::DPI, dpi));
-    for info in layers(arena, picture) {
-        edit = live_moved(arena, info.id, edit, [0.0, 0.0], scale);
-        let Some(raster) = raster(arena, info.id) else {
+        .then(SetPictureProperty::new(picture::WIDTH, i64::from(width)))
+        .then(SetPictureProperty::new(picture::HEIGHT, i64::from(height)))
+        .then(SetPictureProperty::new(picture::DPI, dpi));
+    for info in layers(document) {
+        edit = live_moved(document, info.id, edit, [0.0, 0.0], scale);
+        let Some(raster) = raster(document, info.id) else {
             continue;
         };
         let (Some(bytes), PixelFormat::Rgba8) = (raster.bytes(), raster.format()) else {
@@ -273,7 +263,7 @@ pub fn resample(
         let pixels = resampled(bytes, [raster.width(), raster.height()], to);
         let tile = RasterTile2D::from_bytes(to[0], to[1], PixelFormat::Rgba8, pixels)
             .map_err(|error| error.to_string())?;
-        edit = edit.then(sue_core::txn::ReplaceComponent::new(
+        edit = edit.then(SetPixels::new(
             info.id,
             tile,
             tr!("change-image-resolution"),
@@ -291,7 +281,7 @@ pub fn resample(
                     (info.style.offset[1] as f32 * scale[1]).round() as i64,
                 ));
         }
-        edit = shapes_moved(arena, info.id, edit, [0.0, 0.0], scale);
+        edit = shapes_moved(document, info.id, edit, [0.0, 0.0], scale);
     }
     Ok(edit)
 }
@@ -304,33 +294,32 @@ pub fn resample(
 /// # Errors
 /// If `layer` is a plain raster layer already, a correction, or locked.
 pub fn rasterize(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     layer: EntityId,
 ) -> Result<(Edit, EntityId), String> {
-    super::rasterize_any(arena, picture, layer)
+    super::rasterize_any(document, layer)
 }
 
-/// The edit that turns `picture` a quarter turn (Rotate 90 Degrees Right
+/// The edit that turns the picture a quarter turn (Rotate 90 Degrees Right
 /// when `clockwise`, else Left): the canvas's sides swap, and every
 /// layer's pixels, mask and vector lines turn with it.
 ///
 /// # Errors
 /// If the picture has no size or a layer will not turn.
-pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Result<Edit, String> {
-    let [width, height] = size_of(arena, picture)?;
+pub fn rotate_canvas(document: &Document, clockwise: bool) -> Result<Edit, String> {
+    let [width, height] = size_of(document)?;
     let label = &if clockwise {
         tr!("rotate-90-degrees-right")
     } else {
         tr!("rotate-90-degrees-left")
     };
     let mut edit = Edit::new(label)
-        .then(SetProperty::new(picture, picture::WIDTH, i64::from(height)))
-        .then(SetProperty::new(picture, picture::HEIGHT, i64::from(width)));
+        .then(SetPictureProperty::new(picture::WIDTH, i64::from(height)))
+        .then(SetPictureProperty::new(picture::HEIGHT, i64::from(width)));
     // Turns `id`'s pixels (8-bit color, or a `Gray8` mask) sitting at
     // picture pixel `offset`, and answers where they sit after.
     let turn = |id: EntityId, offset: [i64; 2], edit: Edit| -> Result<(Edit, [i64; 2]), String> {
-        let Some(raster) = raster(arena, id) else {
+        let Some(raster) = raster(document, id) else {
             return Ok((edit, offset));
         };
         let (Some(bytes), PixelFormat::Rgba8 | PixelFormat::Gray8) =
@@ -362,14 +351,14 @@ pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Resul
             [y, i64::from(width) - (x + i64::from(w))]
         };
         Ok((
-            edit.then(sue_core::txn::ReplaceComponent::new(id, tile, label)),
+            edit.then(SetPixels::new(id, tile, label)),
             moved,
         ))
     };
     // Sets `id`'s place to `at` (left out while it is and stays 0, 0).
     let place = |id: EntityId, at: [i64; 2], edit: Edit| -> Edit {
-        let stored = arena.get_by_id(id).is_ok_and(|entity| {
-            entity.property(picture::X).is_some() || entity.property(picture::Y).is_some()
+        let stored = document.layer(id).is_some_and(|entry| {
+            entry.properties.get(picture::X).is_some() || entry.properties.get(picture::Y).is_some()
         });
         if at == [0, 0] && !stored {
             return edit;
@@ -377,9 +366,9 @@ pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Resul
         edit.then(SetProperty::new(id, picture::X, at[0]))
             .then(SetProperty::new(id, picture::Y, at[1]))
     };
-    for info in layers(arena, picture) {
+    for info in layers(document) {
         edit = live_turned(
-            arena,
+            document,
             info.id,
             edit,
             [width as f32, height as f32],
@@ -395,7 +384,7 @@ pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Resul
     Ok(edit)
 }
 
-/// The edit that mirrors `picture` across (`flip_h`), up and down
+/// The edit that mirrors the picture across (`flip_h`), up and down
 /// (`flip_v`), or both, which is a half turn: Edit, Rotate/Flip Canvas,
 /// Flip Horizontal, Flip Vertical and Rotate 180 Degrees. Every layer's
 /// pixels, its mask, its vector lines and a gradient's line or an image
@@ -404,15 +393,14 @@ pub fn rotate_canvas(arena: &Arena, picture: EntityId, clockwise: bool) -> Resul
 /// mirror of its own); a half turn turns it.
 ///
 /// # Errors
-/// If `picture` is not a picture.
+/// If the picture has no size.
 pub fn flip_canvas(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     flip_h: bool,
     flip_v: bool,
     label: &str,
 ) -> Result<Edit, String> {
-    let [width, height] = size_of(arena, picture)?;
+    let [width, height] = size_of(document)?;
     let mut edit = Edit::new(label);
     if !flip_h && !flip_v {
         return Ok(edit);
@@ -420,7 +408,7 @@ pub fn flip_canvas(
     // Mirrors `id`'s pixels (8-bit color, or a `Gray8` mask) sitting at
     // picture pixel `offset`, and answers where they sit after.
     let mirror = |id: EntityId, offset: [i64; 2], edit: Edit| -> Result<(Edit, [i64; 2]), String> {
-        let Some(raster) = raster(arena, id) else {
+        let Some(raster) = raster(document, id) else {
             return Ok((edit, offset));
         };
         let (Some(bytes), PixelFormat::Rgba8 | PixelFormat::Gray8) =
@@ -456,14 +444,14 @@ pub fn flip_canvas(
             },
         ];
         Ok((
-            edit.then(sue_core::txn::ReplaceComponent::new(id, tile, label)),
+            edit.then(SetPixels::new(id, tile, label)),
             moved,
         ))
     };
     // Sets `id`'s place to `at` (left out while it is and stays 0, 0).
     let place = |id: EntityId, at: [i64; 2], edit: Edit| -> Edit {
-        let stored = arena.get_by_id(id).is_ok_and(|entity| {
-            entity.property(picture::X).is_some() || entity.property(picture::Y).is_some()
+        let stored = document.layer(id).is_some_and(|entry| {
+            entry.properties.get(picture::X).is_some() || entry.properties.get(picture::Y).is_some()
         });
         if at == [0, 0] && !stored {
             return edit;
@@ -477,8 +465,8 @@ pub fn flip_canvas(
             if flip_v { height as f32 - y } else { y },
         ]
     };
-    for info in layers(arena, picture) {
-        edit = live_flipped(arena, info.id, edit, &point, flip_h && flip_v);
+    for info in layers(document) {
+        edit = live_flipped(document, info.id, edit, &point, flip_h && flip_v);
         let (mirrored, moved) = mirror(info.id, info.style.offset, edit)?;
         edit = if moved == info.style.offset {
             mirrored
@@ -492,27 +480,27 @@ pub fn flip_canvas(
 /// `edit` followed by mirroring an image material's
 /// place through `point`; a half turn (`half`) also turns the material.
 fn live_flipped(
-    arena: &Arena,
+    document: &Document,
     layer: EntityId,
     mut edit: Edit,
     point: &dyn Fn([f32; 2]) -> [f32; 2],
     half: bool,
 ) -> Edit {
-    let Ok(entity) = arena.get_by_id(layer) else {
+    let Some(entry) = document.layer(layer) else {
         return edit;
     };
-    let pairs: &[(&str, &str)] = match entity.class() {
-        super::MATERIAL_LAYER => &[(super::MATERIAL_X, super::MATERIAL_Y)],
+    let pairs: &[(&str, &str)] = match live_kind(entry) {
+        Some(super::MATERIAL_LAYER) => &[(super::MATERIAL_X, super::MATERIAL_Y)],
         _ => return edit,
     };
-    let number = |key: &str| entity.property(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let number = |key: &str| entry.properties.get(key).and_then(Value::as_f64).unwrap_or(0.0);
     for (x_key, y_key) in pairs {
         let [nx, ny] = point([number(x_key) as f32, number(y_key) as f32]);
         edit = edit
             .then(SetProperty::new(layer, *x_key, f64::from(nx)))
             .then(SetProperty::new(layer, *y_key, f64::from(ny)));
     }
-    if half && entity.class() == super::MATERIAL_LAYER {
+    if half && live_kind(entry) == Some(super::MATERIAL_LAYER) {
         edit = edit.then(SetProperty::new(
             layer,
             super::MATERIAL_ANGLE,
@@ -522,33 +510,32 @@ fn live_flipped(
     edit
 }
 
-
 /// `edit` followed by moving an image material's
 /// place by `shift`, then scaling them by `scale`.
 fn live_moved(
-    arena: &Arena,
+    document: &Document,
     layer: EntityId,
     mut edit: Edit,
     shift: [f32; 2],
     scale: [f32; 2],
 ) -> Edit {
-    let Ok(entity) = arena.get_by_id(layer) else {
+    let Some(entry) = document.layer(layer) else {
         return edit;
     };
-    let points: &[(&str, usize)] = match entity.class() {
-        super::MATERIAL_LAYER => &[(super::MATERIAL_X, 0), (super::MATERIAL_Y, 1)],
+    let points: &[(&str, usize)] = match live_kind(entry) {
+        Some(super::MATERIAL_LAYER) => &[(super::MATERIAL_X, 0), (super::MATERIAL_Y, 1)],
         _ => return edit,
     };
     for (key, axis) in points {
-        let value = entity.property(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let value = entry.properties.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
         edit = edit.then(SetProperty::new(
             layer,
             *key,
             f64::from((value + shift[*axis]) * scale[*axis]),
         ));
     }
-    if entity.class() == super::MATERIAL_LAYER && scale != [1.0, 1.0] {
-        let size = super::Placement::of(entity).scale * (scale[0] + scale[1]) / 2.0;
+    if live_kind(entry) == Some(super::MATERIAL_LAYER) && scale != [1.0, 1.0] {
+        let size = super::Placement::of(entry).scale * (scale[0] + scale[1]) / 2.0;
         edit = edit.then(SetProperty::new(
             layer,
             super::MATERIAL_SCALE,
@@ -561,20 +548,20 @@ fn live_moved(
 /// `edit` followed by turning an image material's
 /// place a quarter turn with a canvas of `size` (before the turn).
 fn live_turned(
-    arena: &Arena,
+    document: &Document,
     layer: EntityId,
     mut edit: Edit,
     size: [f32; 2],
     clockwise: bool,
 ) -> Edit {
-    let Ok(entity) = arena.get_by_id(layer) else {
+    let Some(entry) = document.layer(layer) else {
         return edit;
     };
-    let pairs: &[(&str, &str)] = match entity.class() {
-        super::MATERIAL_LAYER => &[(super::MATERIAL_X, super::MATERIAL_Y)],
+    let pairs: &[(&str, &str)] = match live_kind(entry) {
+        Some(super::MATERIAL_LAYER) => &[(super::MATERIAL_X, super::MATERIAL_Y)],
         _ => return edit,
     };
-    let number = |key: &str| entity.property(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let number = |key: &str| entry.properties.get(key).and_then(Value::as_f64).unwrap_or(0.0);
     for (x_key, y_key) in pairs {
         let (x, y) = (number(x_key), number(y_key));
         let (nx, ny) = if clockwise {
@@ -586,7 +573,7 @@ fn live_turned(
             .then(SetProperty::new(layer, *x_key, nx))
             .then(SetProperty::new(layer, *y_key, ny));
     }
-    if entity.class() == super::MATERIAL_LAYER {
+    if live_kind(entry) == Some(super::MATERIAL_LAYER) {
         let turn = if clockwise { 90.0 } else { -90.0 };
         edit = edit.then(SetProperty::new(
             layer,

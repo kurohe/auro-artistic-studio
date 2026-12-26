@@ -40,6 +40,10 @@ pub(crate) fn localize(text: &str) -> String {
 mod bar_items;
 #[path = "canvas/define_the_canvas.rs"]
 mod canvas;
+#[path = "files/read_and_write_suepaint.rs"]
+pub mod suepaint;
+#[path = "files/read_and_write_sue_projects.rs"]
+pub mod sue_project;
 #[path = "files/exchange_clip_files.rs"]
 pub mod clip_io;
 #[path = "color/keep_color_sets.rs"]
@@ -97,12 +101,49 @@ mod transform_ui;
 #[path = "navigation/move_the_view.rs"]
 pub mod view;
 
+#[path = "layers/find_layers_by_id.rs"]
+mod find_layers;
+
+#[path = "three_d/pose_imported_models.rs"]
+mod posing;
+
+#[path = "three_d/bridge.rs"]
+pub mod three_d;
+
+// The studio's 3D implementation uses the short `crate::three` path.
+// Keep `three_d` as the public boundary and expose the same bridge under
+// the path used by the layer, rendering and tool code.
+pub use three_d as three;
+
+
 // The picture engine moved to `sue-picture`; these keep every
 // `crate::brush::Tip` and `sue_paint::composite::flatten` path working.
+// Timeline remains switched off. The 3D engine lives in the standalone sue-3d crate.
 pub use sue_picture::{
-    anim, blend, brush, camera, color, colorize, composite, correct, decoration, doc, effects,
-    figure, fill, filters, gradient_map, manga, model3d, print, proof, psd_io,
-    quick, rulers, select, templates, three, timelapse, tools, warp,
+    blend,
+    brush,
+    color,
+    colorize,
+    composite,
+    correct,
+    decoration,
+    doc,
+    effects,
+    fill,
+    filters,
+    gradient_map,
+    light_table,
+    manga,
+    print,
+    proof,
+    psd_io,
+    quick,
+    rulers,
+    select,
+    templates,
+    timelapse,
+    tools,
+    warp,
 };
 // Private in Sue Paint before the move, so private here still.
 use sue_picture::comps;

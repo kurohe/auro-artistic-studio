@@ -8,10 +8,11 @@
 //! own storage of them is observed. Layers are named by their place in
 //! the file's tree ([`ClipLayerPath`]), never by a row id.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::collections::HashMap;
 
 use sue_core::txn::{SetExtension, SetProperty, SpawnEntity};
-use sue_core::{Arena, Entity, EntityId, Rate, Time, Value};
+use sue_core::{Document, Entity, EntityId, Rate, Time, Value};
 use sue_io::clip::{
     ClipAnimationFolder, ClipAudio, ClipCamera, ClipCel, ClipComp, ClipCompState, ClipContent,
     ClipDocument, ClipInterpolation, ClipKey, ClipLayerPath, ClipPicture, ClipRuler, ClipRulerKind,
@@ -153,7 +154,7 @@ fn path_print(print: &mut sue_model::foreign::Fingerprint, path: &ClipLayerPath)
 /// What Sue makes of `picture`'s comps, rulers and timeline, its layers
 /// lying in the file where `paths` says.
 pub(super) fn parts(
-    arena: &Arena,
+    arena: &Document,
     picture: EntityId,
     paths: &[(EntityId, ClipLayerPath)],
 ) -> Parts {
@@ -167,12 +168,12 @@ pub(super) fn parts(
 }
 
 fn comps_out(
-    arena: &Arena,
+    arena: &Document,
     picture: EntityId,
     out: &mut Parts,
     path_of: &HashMap<EntityId, &ClipLayerPath>,
 ) {
-    let comps = comps::read(arena, picture);
+    let comps = comps::read(arena);
     let mut lost = false;
     out.comps = comps
         .iter()
@@ -184,7 +185,7 @@ fn comps_out(
                 .filter_map(|state| {
                     let Some(path) = path_of.get(&state.layer) else {
                         // A layer that is gone, or was not written.
-                        lost |= arena.get_by_id(state.layer).is_ok();
+                        lost |= arena.find_layer(state.layer).is_ok();
                         return None;
                     };
                     Some(ClipCompState {
@@ -214,21 +215,21 @@ fn toward(at: [f32; 2], angle: f32) -> [f32; 2] {
 }
 
 fn rulers_out(
-    arena: &Arena,
+    arena: &Document,
     picture: EntityId,
     out: &mut Parts,
     paths: &[(EntityId, ClipLayerPath)],
     path_of: &HashMap<EntityId, &ClipLayerPath>,
 ) {
-    let found = Rulers::of(arena, picture);
+    let found = Rulers::of(arena);
     if found.is_empty() {
         return;
     }
-    let entity = arena.get_by_id(picture).ok();
-    let owner = entity
-        .and_then(|entity| entity.property(rulers::LAYER))
+    let owner = arena
+        .properties
+        .get(rulers::LAYER)
         .and_then(Value::as_entity);
-    let range = ShowRange::of(arena, picture);
+    let range = ShowRange::of(arena);
     let everywhere = owner.is_none() || range == ShowRange::AllLayers;
     // The layer they belong to, or (belonging to the whole picture) the
     // first layer written.
@@ -303,7 +304,7 @@ fn keys_out(curve: &Curve, rate: Rate) -> (Vec<ClipKey>, bool) {
     reason = "one pass from top to bottom; split up, its steps would be read out of order"
 )]
 fn timeline_out(
-    arena: &Arena,
+    arena: &Document,
     picture: EntityId,
     out: &mut Parts,
     path_of: &HashMap<EntityId, &ClipLayerPath>,
@@ -398,7 +399,7 @@ fn timeline_out(
                     lost = true;
                     continue;
                 };
-                let (Some(path), Ok(entity)) = (path_of.get(&folder), arena.get_by_id(folder))
+                let (Some(path), Ok(entity)) = (path_of.get(&folder), arena.find_layer(folder))
                 else {
                     lost = true;
                     continue;
@@ -432,7 +433,7 @@ fn timeline_out(
                 let mut clips = track.clips().iter();
                 for clip in clips.by_ref() {
                     let Some(pcm) = arena
-                        .get_by_id(clip.source)
+                        .find_layer(clip.source)
                         .ok()
                         .and_then(|entity| entity.component(sue_core::ComponentKind::PCMFloat1D))
                         .and_then(|component| component.as_pcm())
@@ -458,7 +459,7 @@ fn timeline_out(
     }
     // Layer keyframes.
     for (id, path) in path_of {
-        let Ok(entity) = arena.get_by_id(*id) else {
+        let Ok(entity) = arena.find_layer(*id) else {
             continue;
         };
         if camera::is_camera(arena, *id) {
@@ -492,13 +493,10 @@ fn timeline_out(
     tracks.sort_by(|a, b| (&a.layer, &a.property).cmp(&(&b.layer, &b.property)));
     // Other timelines, labels, the output frame, scene and shot numbers,
     // onion skin and playback settings have no place in the file yet.
-    let picture_entity = arena.get_by_id(picture).ok();
     lost |= setup::timelines(arena, picture).len() > 1
-        || picture_entity.is_some_and(|entity| {
-            [setup::LABELS, setup::OUTPUT, setup::PLAYBACK, anim::ONION]
-                .iter()
-                .any(|key| entity.property(key).is_some())
-        });
+        || [setup::LABELS, setup::OUTPUT, setup::PLAYBACK, anim::ONION]
+            .iter()
+            .any(|key| arena.properties.get(key).is_some());
     out.timeline = Some(ClipTimeline {
         name: settings.name,
         fps: anim::fps(sequence) as f32,
@@ -512,10 +510,9 @@ fn timeline_out(
 }
 
 /// A small picture of the whole canvas, at most [`PREVIEW_SIDE`] a side.
-pub(super) fn preview(arena: &Arena, picture: EntityId) -> Option<ClipPicture> {
+pub(super) fn preview(arena: &Document, picture: EntityId) -> Option<ClipPicture> {
     let full = flatten(
         arena,
-        picture,
         RenderOptions {
             paper: true,
             drafts: false,
@@ -616,7 +613,7 @@ pub(super) fn into(
                     .collect(),
             })
             .collect();
-        edit = edit.then(comps::store(picture, &found, ""));
+        edit = edit.then(comps::store(&found, ""));
         parts.push(Line::new(tr!("clip-report-comps"), Outcome::Exact).lost(lost));
     }
     edit = rulers_into(doc, picture, &id_of, edit, parts);

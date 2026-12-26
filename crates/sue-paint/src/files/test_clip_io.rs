@@ -1,14 +1,15 @@
 //! The `.clip` converter's promises, on generated pictures and documents
 //! only: no file made by Clip Studio enters the repository.
 
-use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, ReversibleTransaction};
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use sue_core::{Document, Entity, EntityId, PixelFormat, RasterTile2D, ReversibleTransaction};
 use sue_io::clip::{ClipBitmap, ClipDocument, ClipLayer, read, testkit, write};
 use sue_model::{BlendMode, Foreign, class, picture};
 
 use super::*;
 use crate::doc::{self, NewPicture};
 
-fn apply(arena: &mut Arena, mut edit: impl ReversibleTransaction<Arena>) {
+fn apply(arena: &mut Document, mut edit: impl ReversibleTransaction<Document>) {
     edit.apply(arena).expect("the edit applies");
 }
 
@@ -40,7 +41,7 @@ fn raster(
 /// A picture with paper, moved and masked layers, a folder with its own
 /// blend mode holding a clipped layer, the two glow modes, a hidden layer,
 /// a draft and a reference layer.
-fn a_picture(arena: &mut Arena) -> EntityId {
+fn a_picture(arena: &mut Document) -> EntityId {
     let (edit, picture) = doc::create(&NewPicture {
         width: 300,
         height: 260,
@@ -49,9 +50,9 @@ fn a_picture(arena: &mut Arena) -> EntityId {
     })
     .unwrap();
     apply(arena, edit);
-    let add = |arena: &mut Arena, entity: Entity| {
+    let add = |arena: &mut Document, entity: Entity| {
         let id = entity.id();
-        let spawn = doc::landed(arena, picture, None, entity);
+        let spawn = doc::landed(arena, None, entity);
         apply(arena, spawn);
         id
     };
@@ -100,7 +101,7 @@ fn a_picture(arena: &mut Arena) -> EntityId {
         }),
     );
     apply(arena, doc::set(clipped, picture::CLIP, true));
-    let (folder_edit, folder) = doc::new_folder(arena, picture, Some(clipped), true);
+    let (folder_edit, folder) = doc::new_folder(arena, Some(clipped), true);
     apply(arena, folder_edit);
     if let Some(edit) = doc::set_folder(arena, inside, Some(folder)) {
         apply(arena, edit);
@@ -131,16 +132,10 @@ fn a_picture(arena: &mut Arena) -> EntityId {
 }
 
 /// Opens `bytes` into a fresh arena.
-fn opened(bytes: &[u8]) -> (Arena, EntityId, Report) {
+fn opened(bytes: &[u8]) -> (Document, EntityId, Report) {
     let mut arena = Arena::new();
-    let (opened, report) = open(&arena, bytes, "Opened", "Open").unwrap();
-    let picture = match opened {
-        Opened::Layers(edit, picture) => {
-            apply(&mut arena, edit);
-            picture
-        }
-        Opened::Copy(..) => panic!("opened from a copy of Auro Artistic Studio's project"),
-    };
+    let (edit, picture, report) = open(bytes, "Opened", "Open").unwrap();
+    apply(&mut arena, edit);
     (arena, picture, report)
 }
 
@@ -206,13 +201,13 @@ fn an_edited_layer_loses_its_kept_data_and_only_it_across_a_save_and_reopen() {
         .unwrap()
         .arena(&sue_model::registry())
         .unwrap();
-    let back = doc::layers(&arena, picture)
+    let back = doc::layers(&arena)
         .into_iter()
         .find(|info| info.name == "Back")
         .unwrap()
         .id;
     assert!(
-        arena.get_by_id(back).unwrap().ext::<Foreign>().is_some(),
+        arena.find_layer(back).unwrap().ext::<Foreign>().is_some(),
         "the kept data was saved"
     );
     // One pixel of one layer painted.
@@ -258,26 +253,6 @@ fn an_edited_layer_loses_its_kept_data_and_only_it_across_a_save_and_reopen() {
 }
 
 #[test]
-fn the_clip_sue_0_0_75_wrote_opens_from_its_copy() {
-    let bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../sue-io/tests/golden/picture.clip"),
-    )
-    .unwrap();
-    let (made, report) = open(&Arena::new(), &bytes, "picture", "Open").unwrap();
-    assert!(
-        matches!(made, Opened::Copy(Some(_), _)),
-        "{}",
-        report.summary()
-    );
-    let (arena, picture) = picture_arena(&bytes).unwrap();
-    assert!(doc::layers(&arena, picture).len() > 2);
-    // Opened again while it is open: nothing to bring in, the same canvas.
-    let (again, _) = open(&arena, &bytes, "picture", "Open").unwrap();
-    assert!(matches!(again, Opened::Copy(None, id) if id == picture));
-}
-
-#[test]
 fn opening_is_one_undo_step_that_leaves_nothing_behind() {
     let doc = testkit::raster_subset(40, 30, 3);
     let bytes = write(&ClipDocument { sue: None, ..doc }).unwrap();
@@ -295,7 +270,7 @@ fn opening_is_one_undo_step_that_leaves_nothing_behind() {
     assert_eq!(again.len(), after.len());
     for entity in &after {
         assert_eq!(
-            arena.get_by_id(entity.id()).unwrap(),
+            arena.find_layer(entity.id()).unwrap(),
             entity,
             "redo, same ids"
         );
@@ -312,7 +287,7 @@ fn layers_imported_into_a_picture_land_in_the_picked_folder() {
     })
     .unwrap();
     apply(&mut arena, edit);
-    let (folder_edit, folder) = doc::new_folder(&arena, picture, None, false);
+    let (folder_edit, folder) = doc::new_folder(&arena, None, false);
     apply(&mut arena, folder_edit);
     let mut doc = ClipDocument::new(64, 48, 72.0);
     doc.root.children = vec![
@@ -329,11 +304,11 @@ fn layers_imported_into_a_picture_land_in_the_picked_folder() {
             ClipBitmap::color(8, 8, &[7, 7, 7, 255].repeat(64)),
         ),
     ];
-    let before = doc::layers(&arena, picture).len();
+    let before = doc::layers(&arena).len();
     let (edit, report) = into_picture(&arena, picture, Some(folder), &doc, "Import").unwrap();
     assert!(report.exact());
     apply(&mut arena, edit);
-    let layers = doc::layers(&arena, picture);
+    let layers = doc::layers(&arena);
     assert_eq!(layers.len(), before + 2);
     for name in ["One", "Two"] {
         let id = layers.iter().find(|info| info.name == name).unwrap().id;
@@ -351,7 +326,7 @@ fn a_correction_layer_is_kept_for_sue_and_said() {
     })
     .unwrap();
     apply(&mut arena, edit);
-    let (correction, _) = doc::new_correction(&arena, picture, None, "Posterize", "posterize:4");
+    let (correction, _) = doc::new_correction(&arena, None, "Posterize", "posterize:4");
     apply(&mut arena, correction);
     let (bytes, report) = encode_with_report(&arena, picture).unwrap();
     assert!(!report.exact());
@@ -407,7 +382,7 @@ fn a_changed_layer_clip_studio_drew_from_more_than_pixels_is_said_flattened() {
     assert!(report.exact(), "{}", report.summary());
     // Painted on in Sue: the plain layer is still exact, the other two
     // lose what Clip Studio drew them from, and the report says so.
-    for info in doc::layers(&arena, picture) {
+    for info in doc::layers(&arena) {
         doc::raster_mut(&mut arena, info.id)
             .unwrap()
             .bytes_mut()

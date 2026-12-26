@@ -165,7 +165,7 @@ impl Shell {
             theme.muted,
         );
         let items = [
-            tr!("entities", count = io.world.arena.len()),
+            tr!("entities", count = io.world.documents.len()),
             tr!("undo-depth", depth = io.history.depth()),
             profile_label(self.profile),
             match io.fps {

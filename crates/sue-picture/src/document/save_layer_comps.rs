@@ -16,8 +16,8 @@
 //! `through`, in memory only, so the file and the undo history stay as
 //! they are.
 
-use sue_core::txn::{Batch, SetProperty};
-use sue_core::{Arena, EntityId, Value};
+use sue_core::txn::{Batch, SetPictureProperty, SetProperty};
+use sue_core::{Document, EntityId, Value};
 use sue_model::picture;
 
 /// A picture's layer comps (`Text`).
@@ -26,7 +26,7 @@ pub const COMPS: &str = "picture.layer_comps";
 /// The first line of comps kept by 0.0.8 and later.
 pub const VERSION_LINE: &str = "sue.layer_comps 2";
 
-type Edit = Batch<Arena>;
+type Edit = Batch<Document>;
 
 /// How one layer shows in a comp.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,15 +50,14 @@ pub struct Comp {
     pub states: Vec<LayerState>,
 }
 
-/// `picture`'s comps, in the order they were made. Comps kept before
+/// The picture's comps, in the order they were made. Comps kept before
 /// [`VERSION_LINE`] existed read a folder with no mode stored as Through
 /// (see the module docs).
 #[must_use]
-pub fn read(arena: &Arena, picture: EntityId) -> Vec<Comp> {
-    let Some(text) = arena
-        .get_by_id(picture)
-        .ok()
-        .and_then(|entity| entity.property(COMPS))
+pub fn read(document: &Document) -> Vec<Comp> {
+    let Some(text) = document
+        .properties
+        .get(COMPS)
         .and_then(Value::as_str)
     else {
         return Vec::new();
@@ -66,10 +65,10 @@ pub fn read(arena: &Arena, picture: EntityId) -> Vec<Comp> {
     let mut comps = decode(text);
     if text.lines().next() != Some(VERSION_LINE) {
         for state in comps.iter_mut().flat_map(|comp| comp.states.iter_mut()) {
-            let unset = arena
-                .get_by_id(state.layer)
-                .is_ok_and(|entity| entity.property(picture::BLEND).is_none());
-            if state.blend == "normal" && unset && crate::doc::is_folder(arena, state.layer) {
+            let unset = document
+                .layer(state.layer)
+                .is_some_and(|layer| layer.properties.get(picture::BLEND).is_none());
+            if state.blend == "normal" && unset && crate::doc::is_folder(document, state.layer) {
                 "through".clone_into(&mut state.blend);
             }
         }
@@ -143,12 +142,12 @@ pub fn decode(text: &str) -> Vec<Comp> {
         .collect()
 }
 
-/// A comp named `name` of how `picture`'s layers show now.
+/// A comp named `name` of how the picture's layers show now.
 #[must_use]
-pub fn capture(arena: &Arena, picture: EntityId, name: &str) -> Comp {
+pub fn capture(document: &Document, name: &str) -> Comp {
     Comp {
         name: name.to_owned(),
-        states: crate::doc::layers(arena, picture)
+        states: crate::doc::layers(document)
             .into_iter()
             .map(|info| LayerState {
                 layer: info.id,
@@ -163,8 +162,8 @@ pub fn capture(arena: &Arena, picture: EntityId, name: &str) -> Comp {
 /// The edit that shows `comp`: every layer it knows that still exists set
 /// as it was, each property only where it differs.
 #[must_use]
-pub fn apply(arena: &Arena, picture: EntityId, comp: &Comp, label: &str) -> Edit {
-    let now = crate::doc::layers(arena, picture);
+pub fn apply(document: &Document, comp: &Comp, label: &str) -> Edit {
+    let now = crate::doc::layers(document);
     let mut edit = Edit::new(label);
     for state in &comp.states {
         let Some(info) = now.iter().find(|info| info.id == state.layer) else {
@@ -195,10 +194,10 @@ pub fn apply(arena: &Arena, picture: EntityId, comp: &Comp, label: &str) -> Edit
     edit
 }
 
-/// The edit that keeps `comps` on `picture`.
+/// The edit that keeps `comps` on the picture.
 #[must_use]
-pub fn store(picture: EntityId, comps: &[Comp], label: &str) -> Edit {
-    Edit::new(label).then(SetProperty::new(picture, COMPS, encode(comps)))
+pub fn store(comps: &[Comp], label: &str) -> Edit {
+    Edit::new(label).then(SetPictureProperty::new(COMPS, encode(comps)))
 }
 
 #[cfg(test)]

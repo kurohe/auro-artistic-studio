@@ -33,7 +33,7 @@
 use std::collections::HashMap;
 use std::ops::BitOr;
 
-use sue_core::{Arena, UndoStack};
+use sue_core::{Document, UndoStack};
 use sue_rice::{Keybinds, RiceSchema};
 
 use crate::shortcuts::{self, Shortcut};
@@ -83,8 +83,8 @@ impl BitOr for Flags {
 /// What a command's `state` may look at besides the studio.
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
-    /// The data arena.
-    pub arena: &'a Arena,
+    /// The document being worked on.
+    pub document: &'a Document,
     /// The undo tree of the document in focus.
     pub history: &'a UndoStack<World>,
     /// The live settings.
@@ -96,7 +96,7 @@ impl<'a> Facts<'a> {
     #[must_use]
     pub fn of(cx: &'a AppletContext<'_>) -> Self {
         Self {
-            arena: &cx.world.arena,
+            document: cx.world.current(),
             history: &*cx.history,
             rice: &cx.world.rice,
         }

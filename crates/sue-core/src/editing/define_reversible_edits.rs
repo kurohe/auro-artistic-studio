@@ -1,62 +1,56 @@
-//! Reversible transactions over the [`Arena`].
-//!
-//! Each transaction stores only its delta: the inserted text, the removed
-//! range, the component it attached, the value a property had. The generic
-//! ones ([`SpawnEntity`], [`DespawnEntity`], [`SetProperty`],
-//! [`Rename`], [`Relate`], [`Unrelate`], [`SetExtension`], [`RasterEdit`]
-//! and [`Batch`]) name entities by [`EntityId`], so they stay valid however
-//! often an entity is removed and brought back.
+//! Reversible transactions over a [`Document`]. Each stores only its
+//! delta and names layers by [`EntityId`].
 
 use std::fmt;
 
 use crate::{
-    Arena, AssetHandle, Component, ComponentData, ComponentKind, CoreError, Entity, EntityId,
-    PixelFormat, Projection, RasterTile2D, Relation, ReversibleTransaction, StringBuffer, TxnError,
-    Value,
+    Absorbed, CoreError, Document, EntityId, Layer, LayerContent, PixelFormat, RasterTile2D,
+    ReversibleTransaction, StringBuffer, TxnError, Value,
 };
 
-fn text_mut(arena: &mut Arena, handle: AssetHandle) -> Result<&mut StringBuffer, CoreError> {
-    arena
-        .get_mut(handle)?
-        .string_buffer_mut()
-        .ok_or(CoreError::MissingComponent {
-            handle,
-            kind: ComponentKind::StringBuffer,
-        })
+fn layer_mut(document: &mut Document, id: EntityId) -> Result<&mut Layer, CoreError> {
+    document.layer_mut(id).ok_or(CoreError::UnknownId(id))
 }
 
-/// Inserts text into an entity's `StringBuffer`.
+fn text_mut(document: &mut Document, id: EntityId) -> Result<&mut StringBuffer, TxnError> {
+    match &mut layer_mut(document, id)?.content {
+        LayerContent::Text(text) => Ok(text),
+        _ => Err(TxnError::new("the layer holds no text")),
+    }
+}
+
+/// Inserts text into an layer's `StringBuffer`.
 #[derive(Clone, Debug)]
 pub struct InsertText {
-    handle: AssetHandle,
+    id: EntityId,
     offset: usize,
     text: String,
 }
 
 impl InsertText {
-    /// Inserts `text` at byte `offset` of `handle`'s text.
-    pub fn new(handle: AssetHandle, offset: usize, text: impl Into<String>) -> Self {
+    /// Inserts `text` at byte `offset` of `id`'s text.
+    pub fn new(id: EntityId, offset: usize, text: impl Into<String>) -> Self {
         Self {
-            handle,
+            id,
             offset,
             text: text.into(),
         }
     }
 }
 
-impl ReversibleTransaction<Arena> for InsertText {
+impl ReversibleTransaction<Document> for InsertText {
     fn label(&self) -> String {
         format!("Insert {} character(s)", self.text.chars().count())
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        text_mut(arena, self.handle)?.insert(self.offset, &self.text)?;
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        text_mut(document, self.id)?.insert(self.offset, &self.text)?;
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
         let range = self.offset..self.offset + self.text.len();
-        text_mut(arena, self.handle)?.remove(range)?;
+        text_mut(document, self.id)?.remove(range)?;
         Ok(())
     }
 }
@@ -102,28 +96,28 @@ impl TextOp {
     }
 }
 
-/// A run of typing in one text entity, recorded as the inserts and deletes
+/// A run of typing in one text layer, recorded as the inserts and deletes
 /// that happened, so one undo step takes back a burst of typing exactly.
 #[derive(Clone, Debug)]
 pub struct TextEdits {
-    handle: AssetHandle,
+    id: EntityId,
     ops: Vec<TextOp>,
 }
 
 impl TextEdits {
-    /// An empty group for `handle`.
+    /// An empty group for `id`.
     #[must_use]
-    pub fn new(handle: AssetHandle) -> Self {
+    pub fn new(id: EntityId) -> Self {
         Self {
-            handle,
+            id,
             ops: Vec::new(),
         }
     }
 
-    /// The entity the group edits.
+    /// The layer the group edits.
     #[must_use]
-    pub fn handle(&self) -> AssetHandle {
-        self.handle
+    pub fn id(&self) -> EntityId {
+        self.id
     }
 
     /// Adds a step that already happened.
@@ -144,7 +138,7 @@ impl TextEdits {
     }
 }
 
-impl ReversibleTransaction<Arena> for TextEdits {
+impl ReversibleTransaction<Document> for TextEdits {
     fn label(&self) -> String {
         let typed: usize = self
             .ops
@@ -169,8 +163,8 @@ impl ReversibleTransaction<Arena> for TextEdits {
         }
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let buffer = text_mut(arena, self.handle)?;
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let buffer = text_mut(document, self.id)?;
         for (done, op) in self.ops.iter().enumerate() {
             if let Err(error) = op.apply(buffer) {
                 // Atomic: take back what already went in.
@@ -183,8 +177,8 @@ impl ReversibleTransaction<Arena> for TextEdits {
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let buffer = text_mut(arena, self.handle)?;
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let buffer = text_mut(document, self.id)?;
         for (undone, op) in self.ops.iter().rev().enumerate() {
             if let Err(error) = op.revert(buffer) {
                 let count = self.ops.len();
@@ -194,55 +188,6 @@ impl ReversibleTransaction<Arena> for TextEdits {
                 return Err(error);
             }
         }
-        Ok(())
-    }
-}
-
-/// Attaches a projection component to an entity, non-destructively.
-#[derive(Clone, Debug)]
-pub struct AttachProjection {
-    handle: AssetHandle,
-    projection: Projection,
-    component: Option<ComponentData>,
-}
-
-impl AttachProjection {
-    /// Attaches `projection` to `handle` using `component`.
-    pub fn new(
-        handle: AssetHandle,
-        projection: Projection,
-        component: impl Into<ComponentData>,
-    ) -> Self {
-        Self {
-            handle,
-            projection,
-            component: Some(component.into()),
-        }
-    }
-}
-
-impl ReversibleTransaction<Arena> for AttachProjection {
-    fn label(&self) -> String {
-        format!("Project as {}", self.projection)
-    }
-
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let kind = self
-            .component
-            .as_ref()
-            .map(ComponentData::kind)
-            .ok_or_else(|| TxnError::new("projection component is already attached"))?;
-        // Validate first, so a failure keeps the component for a later retry.
-        arena.check_attach(self.handle, self.projection, kind)?;
-        if let Some(component) = self.component.take() {
-            arena.attach_projection(self.handle, self.projection, component)?;
-        }
-        Ok(())
-    }
-
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let component = arena.detach_projection(self.handle, self.projection)?;
-        self.component = Some(component);
         Ok(())
     }
 }
@@ -330,138 +275,100 @@ impl<T> ReversibleTransaction<T> for Batch<T> {
     }
 }
 
-fn handle_of(arena: &Arena, id: EntityId) -> Result<AssetHandle, CoreError> {
-    arena.handle_of(id).ok_or(CoreError::UnknownId(id))
-}
-
-/// Creates an entity (and, optionally, relations to it). Undo removes it and
-/// keeps it, so redo brings back the very same buffers under the same id.
+/// Puts a layer into a folder, or at the top level with no `parent`.
 #[derive(Debug)]
-pub struct SpawnEntity {
+pub struct AddLayer {
+    parent: Option<EntityId>,
+    index: usize,
     id: EntityId,
-    name: String,
-    entity: Option<Entity>,
-    relations: Vec<Relation>,
-    handle: Option<AssetHandle>,
+    layer: Option<Layer>,
 }
 
-impl SpawnEntity {
-    /// Spawns `entity`.
+impl AddLayer {
+    /// Adds `layer` at `index` (bottom first) under `parent`.
     #[must_use]
-    pub fn new(entity: Entity) -> Self {
+    pub fn new(parent: Option<EntityId>, index: usize, layer: Layer) -> Self {
         Self {
-            id: entity.id(),
-            name: entity.name().to_owned(),
-            entity: Some(entity),
-            relations: Vec::new(),
-            handle: None,
+            parent,
+            index,
+            id: layer.id,
+            layer: Some(layer),
         }
     }
-
-    /// Also adds `relation` (e.g. to its parent) in the same step.
-    #[must_use]
-    pub fn with_relation(mut self, relation: Relation) -> Self {
-        self.relations.push(relation);
-        self
-    }
-
-    /// The new entity's id.
-    #[must_use]
-    pub fn id(&self) -> EntityId {
-        self.id
-    }
-
-    /// Its handle, once applied.
-    #[must_use]
-    pub fn handle(&self) -> Option<AssetHandle> {
-        self.handle
-    }
 }
 
-impl ReversibleTransaction<Arena> for SpawnEntity {
+impl ReversibleTransaction<Document> for AddLayer {
     fn label(&self) -> String {
-        format!("New {}", self.name)
+        "Add layer".to_owned()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        if self.id.is_nil() || arena.handle_of(self.id).is_some() {
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        if document.layer(self.id).is_some() {
             return Err(CoreError::DuplicateId(self.id).into());
         }
-        let entity = self
-            .entity
-            .take()
-            .ok_or_else(|| TxnError::new("the entity already exists"))?;
-        let handle = match self.handle {
-            Some(previous) => arena.restore(previous, entity),
-            None => arena.insert_keep_id(entity)?,
-        };
-        for (done, relation) in self.relations.iter().enumerate() {
-            if let Err(error) = arena.relate(relation.clone()) {
-                for relation in &self.relations[..done] {
-                    arena.unrelate(relation.from, &relation.kind, relation.to);
-                }
-                self.entity = arena.despawn(handle).ok();
-                return Err(error.into());
-            }
+        let siblings = document
+            .children_mut(self.parent)
+            .ok_or_else(|| TxnError::new("no such folder"))?;
+        if self.index > siblings.len() {
+            return Err(TxnError::new("the position is past the end"));
         }
-        self.handle = Some(handle);
+        if let Some(layer) = self.layer.take() {
+            siblings.insert(self.index, layer);
+        }
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let handle = handle_of(arena, self.id)?;
-        let (entity, relations) = arena.despawn_with_relations(handle)?;
-        self.entity = Some(entity);
-        self.relations = relations;
-        self.handle = Some(handle);
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.layer = Some(document.remove(self.id).ok_or(CoreError::UnknownId(self.id))?);
         Ok(())
     }
 }
 
-/// Removes an entity and the relations that touch it. Undo restores both.
+/// Removes a layer, with everything inside it.
 #[derive(Debug)]
-pub struct DespawnEntity {
+pub struct RemoveLayer {
     id: EntityId,
-    stash: Option<(AssetHandle, Entity, Vec<Relation>)>,
+    stash: Option<(Option<EntityId>, usize, Layer)>,
 }
 
-impl DespawnEntity {
-    /// Removes the entity with `id`.
+impl RemoveLayer {
+    /// Removes `id`.
     #[must_use]
     pub fn new(id: EntityId) -> Self {
         Self { id, stash: None }
     }
 }
 
-impl ReversibleTransaction<Arena> for DespawnEntity {
+impl ReversibleTransaction<Document> for RemoveLayer {
     fn label(&self) -> String {
-        match &self.stash {
-            Some((_, entity, _)) => format!("Delete {}", entity.name()),
-            None => "Delete".to_owned(),
-        }
+        "Remove layer".to_owned()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let handle = handle_of(arena, self.id)?;
-        let (entity, relations) = arena.despawn_with_relations(handle)?;
-        self.stash = Some((handle, entity, relations));
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let (parent, index) = document
+            .position(self.id)
+            .ok_or(CoreError::UnknownId(self.id))?;
+        let layer = document
+            .remove(self.id)
+            .ok_or(CoreError::UnknownId(self.id))?;
+        self.stash = Some((parent, index, layer));
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let (handle, entity, relations) = self
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let (parent, index, layer) = self
             .stash
             .take()
-            .ok_or_else(|| TxnError::new("nothing to restore"))?;
-        arena.restore(handle, entity);
-        for relation in relations {
-            arena.relate(relation)?;
-        }
+            .ok_or_else(|| TxnError::new("nothing was removed"))?;
+        document
+            .children_mut(parent)
+            .ok_or_else(|| TxnError::new("no such folder"))?
+            .insert(index, layer);
         Ok(())
     }
 }
 
-/// Sets (or, with `None`, removes) one property of an entity.
+/// Sets (or, with `None`, removes) one property of a layer.
 #[derive(Debug)]
 pub struct SetProperty {
     id: EntityId,
@@ -489,8 +396,8 @@ impl SetProperty {
     }
 
     // Applying and reverting are the same swap.
-    fn swap(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let properties = arena.get_by_id_mut(self.id)?.properties_mut();
+    fn swap(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let properties = &mut layer_mut(document, self.id)?.properties;
         self.value = match self.value.take() {
             Some(value) => properties.set(self.key.clone(), value),
             None => properties.remove(&self.key),
@@ -499,21 +406,146 @@ impl SetProperty {
     }
 }
 
-impl ReversibleTransaction<Arena> for SetProperty {
+impl ReversibleTransaction<Document> for SetProperty {
     fn label(&self) -> String {
         format!("Set {}", self.key)
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
     }
 }
 
-/// Renames an entity.
+/// Sets (or, with `None`, removes) one property of the picture itself.
+#[derive(Debug)]
+pub struct SetPictureProperty {
+    key: String,
+    value: Option<Value>,
+}
+
+impl SetPictureProperty {
+    /// Sets `key` to `value`.
+    pub fn new(key: impl Into<String>, value: impl Into<Value>) -> Self {
+        Self {
+            key: key.into(),
+            value: Some(value.into()),
+        }
+    }
+
+    /// Removes `key`.
+    pub fn remove(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            value: None,
+        }
+    }
+
+    // Applying and reverting are the same swap.
+    fn swap(&mut self, document: &mut Document) {
+        let properties = &mut document.properties;
+        self.value = match self.value.take() {
+            Some(value) => properties.set(self.key.clone(), value),
+            None => properties.remove(&self.key),
+        };
+    }
+}
+
+impl ReversibleTransaction<Document> for SetPictureProperty {
+    fn label(&self) -> String {
+        format!("Set {}", self.key)
+    }
+
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document);
+        Ok(())
+    }
+
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document);
+        Ok(())
+    }
+}
+
+/// Replaces all of a raster layer's pixels, which may change its size.
+#[derive(Debug)]
+pub struct SetPixels {
+    id: EntityId,
+    tile: RasterTile2D,
+    label: String,
+}
+
+impl SetPixels {
+    /// Gives `id` the pixels `tile`, as an undo step named `label`.
+    pub fn new(id: EntityId, tile: RasterTile2D, label: impl Into<String>) -> Self {
+        Self {
+            id,
+            tile,
+            label: label.into(),
+        }
+    }
+
+    fn swap(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let LayerContent::Raster(raster) = &mut layer_mut(document, self.id)?.content else {
+            return Err(TxnError::new("the layer has no raster"));
+        };
+        std::mem::swap(raster, &mut self.tile);
+        Ok(())
+    }
+}
+
+impl ReversibleTransaction<Document> for SetPixels {
+    fn label(&self) -> String {
+        self.label.clone()
+    }
+
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
+    }
+
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
+    }
+}
+
+/// Replaces what a selection layer keeps.
+#[derive(Debug)]
+pub struct SetAbsorbed {
+    id: EntityId,
+    pieces: Vec<Absorbed>,
+}
+
+impl SetAbsorbed {
+    /// Gives `id` the kept `pieces`.
+    #[must_use]
+    pub fn new(id: EntityId, pieces: Vec<Absorbed>) -> Self {
+        Self { id, pieces }
+    }
+
+    fn swap(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        std::mem::swap(&mut layer_mut(document, self.id)?.absorbed, &mut self.pieces);
+        Ok(())
+    }
+}
+
+impl ReversibleTransaction<Document> for SetAbsorbed {
+    fn label(&self) -> String {
+        "Set selection".to_owned()
+    }
+
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
+    }
+
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
+    }
+}
+
+/// Renames a layer.
 #[derive(Debug)]
 pub struct Rename {
     id: EntityId,
@@ -529,213 +561,24 @@ impl Rename {
         }
     }
 
-    fn swap(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let entity = arena.get_by_id_mut(self.id)?;
-        self.name = entity.set_name(std::mem::take(&mut self.name));
+    fn swap(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        let layer = layer_mut(document, self.id)?;
+        std::mem::swap(&mut layer.name, &mut self.name);
         Ok(())
     }
 }
 
-impl ReversibleTransaction<Arena> for Rename {
+impl ReversibleTransaction<Document> for Rename {
     fn label(&self) -> String {
         format!("Rename to {}", self.name)
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
+    fn apply(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
-    }
-}
-
-/// Adds a relation, or updates its order and data.
-#[derive(Debug)]
-pub struct Relate {
-    relation: Relation,
-    previous: Option<Relation>,
-}
-
-impl Relate {
-    /// Adds `relation`.
-    #[must_use]
-    pub fn new(relation: Relation) -> Self {
-        Self {
-            relation,
-            previous: None,
-        }
-    }
-}
-
-impl ReversibleTransaction<Arena> for Relate {
-    fn label(&self) -> String {
-        format!("Link ({})", self.relation.kind)
-    }
-
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.previous = arena.relate(self.relation.clone())?;
-        Ok(())
-    }
-
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let relation = &self.relation;
-        match self.previous.take() {
-            Some(previous) => {
-                arena.relate(previous)?;
-            }
-            None => {
-                arena.unrelate(relation.from, &relation.kind, relation.to);
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Removes a relation.
-#[derive(Debug)]
-pub struct Unrelate {
-    from: EntityId,
-    kind: String,
-    to: EntityId,
-    removed: Option<Relation>,
-}
-
-impl Unrelate {
-    /// Removes the `kind` edge from `from` to `to`.
-    pub fn new(from: EntityId, kind: impl Into<String>, to: EntityId) -> Self {
-        Self {
-            from,
-            kind: kind.into(),
-            to,
-            removed: None,
-        }
-    }
-}
-
-impl ReversibleTransaction<Arena> for Unrelate {
-    fn label(&self) -> String {
-        format!("Unlink ({})", self.kind)
-    }
-
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let removed = arena
-            .unrelate(self.from, &self.kind, self.to)
-            .ok_or_else(|| TxnError::new(format!("there is no {} link to remove", self.kind)))?;
-        self.removed = Some(removed);
-        Ok(())
-    }
-
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let removed = self
-            .removed
-            .take()
-            .ok_or_else(|| TxnError::new("nothing to relink"))?;
-        arena.relate(removed)?;
-        Ok(())
-    }
-}
-
-/// Adds, replaces or removes an extension component.
-#[derive(Debug)]
-pub struct SetExtension {
-    id: EntityId,
-    name: String,
-    component: Option<Box<dyn Component>>,
-}
-
-impl SetExtension {
-    /// Adds or replaces `component` on `id`.
-    pub fn set(id: EntityId, component: impl Component) -> Self {
-        Self::set_boxed(id, Box::new(component))
-    }
-
-    /// Adds or replaces a boxed component on `id`.
-    #[must_use]
-    pub fn set_boxed(id: EntityId, component: Box<dyn Component>) -> Self {
-        Self {
-            id,
-            name: component.type_name().to_owned(),
-            component: Some(component),
-        }
-    }
-
-    /// Removes the component named `name` from `id`.
-    pub fn remove(id: EntityId, name: impl Into<String>) -> Self {
-        Self {
-            id,
-            name: name.into(),
-            component: None,
-        }
-    }
-
-    fn swap(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let entity = arena.get_by_id_mut(self.id)?;
-        self.component = match self.component.take() {
-            Some(component) => entity.set_ext(component),
-            None => entity.remove_ext(&self.name),
-        };
-        Ok(())
-    }
-}
-
-impl ReversibleTransaction<Arena> for SetExtension {
-    fn label(&self) -> String {
-        format!("Edit {}", self.name)
-    }
-
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
-    }
-
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
-    }
-}
-
-/// Puts another buffer of the same kind on an entity, keeping the one it
-/// replaces: a picture turned, cropped or resized changes its size, which a
-/// [`RasterEdit`] of rectangles cannot. Revert swaps the old one back, so
-/// the entity, its id and handle stay the same.
-#[derive(Debug)]
-pub struct ReplaceComponent {
-    id: EntityId,
-    data: ComponentData,
-    label: String,
-}
-
-impl ReplaceComponent {
-    /// Replaces the component of `data`'s kind on `id` with `data`.
-    pub fn new(id: EntityId, data: impl Into<ComponentData>, label: impl Into<String>) -> Self {
-        Self {
-            id,
-            data: data.into(),
-            label: label.into(),
-        }
-    }
-
-    fn swap(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let entity = arena.get_by_id_mut(self.id)?;
-        let kind = self.data.kind();
-        let slot = entity
-            .component_mut(kind)
-            .ok_or_else(|| TxnError::new(format!("the entity has no {kind:?} to replace")))?;
-        std::mem::swap(slot, &mut self.data);
-        Ok(())
-    }
-}
-
-impl ReversibleTransaction<Arena> for ReplaceComponent {
-    fn label(&self) -> String {
-        self.label.clone()
-    }
-
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
-    }
-
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
+    fn revert(&mut self, document: &mut Document) -> Result<(), TxnError> {
+        self.swap(document)
     }
 }
 

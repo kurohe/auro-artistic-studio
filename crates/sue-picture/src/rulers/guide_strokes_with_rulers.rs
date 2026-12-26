@@ -12,8 +12,8 @@
 //! put on it. A free omni ruler's lines are instanced copies, and a stroke
 //! follows the one nearest where it begins.
 
-use sue_core::txn::SetProperty;
-use sue_core::{Arena, EntityId, Value};
+use sue_core::txn::SetPictureProperty;
+use sue_core::{Document, EntityId, Value};
 use sue_draw::{Cubic, FittedLine, Vec2, fit_trace};
 
 use crate::doc::Edit;
@@ -314,12 +314,12 @@ pub struct Rulers {
 }
 
 impl Rulers {
-    /// The rulers on `picture` where they show: moved with their layer
+    /// The rulers on the picture where they show: moved with their layer
     /// since they were linked to it ([`link_shift`]).
     #[must_use]
-    pub fn of(arena: &Arena, picture: EntityId) -> Self {
-        let stored = Self::stored(arena, picture);
-        let shift = link_shift(arena, picture);
+    pub fn of(document: &Document) -> Self {
+        let stored = Self::stored(document);
+        let shift = link_shift(document);
         if shift == [0.0, 0.0] {
             stored
         } else {
@@ -327,21 +327,18 @@ impl Rulers {
         }
     }
 
-    /// The rulers as `picture` keeps them, not moved with their layer.
+    /// The rulers as the picture keeps them, not moved with their layer.
     #[must_use]
-    pub fn stored(arena: &Arena, picture: EntityId) -> Self {
-        let Ok(entity) = arena.get_by_id(picture) else {
-            return Self::default();
-        };
-        Self::read(|key| entity.property(key).and_then(Value::as_str))
+    pub fn stored(document: &Document) -> Self {
+        Self::read(|key| document.properties.get(key).and_then(Value::as_str))
     }
 
     /// The rulers `seen` while `editing` is the layer edited: none where
     /// their showing area leaves it out.
     #[must_use]
-    pub fn seen(arena: &Arena, picture: EntityId, editing: Option<EntityId>) -> Self {
-        if shown(arena, picture, editing) {
-            Self::of(arena, picture)
+    pub fn seen(document: &Document, editing: Option<EntityId>) -> Self {
+        if shown(document, editing) {
+            Self::of(document)
         } else {
             Self::default()
         }
@@ -478,28 +475,27 @@ impl Rulers {
     }
 }
 
-/// How far `picture`'s rulers show from where they are kept: how far the
+/// How far the picture's rulers show from where they are kept: how far the
 /// layer they belong to has moved since Link Ruler to Layer linked them
 /// (nothing while they are not linked).
 #[must_use]
-pub fn link_shift(arena: &Arena, picture: EntityId) -> [f32; 2] {
-    let Ok(entity) = arena.get_by_id(picture) else {
-        return [0.0, 0.0];
-    };
-    let linked = entity
-        .property(LINK_LAYER)
+pub fn link_shift(document: &Document) -> [f32; 2] {
+    let linked = document
+        .properties
+        .get(LINK_LAYER)
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let owner = entity.property(LAYER).and_then(Value::as_entity);
+    let owner = document.properties.get(LAYER).and_then(Value::as_entity);
     let (true, Some(owner)) = (linked, owner) else {
         return [0.0, 0.0];
     };
-    let Ok(layer) = arena.get_by_id(owner) else {
+    let Some(layer) = document.layer(owner) else {
         return [0.0, 0.0];
     };
     let now = sue_model::picture::LayerStyle::of(layer).offset;
-    let anchor = entity
-        .property(ANCHOR)
+    let anchor = document
+        .properties
+        .get(ANCHOR)
         .and_then(Value::as_str)
         .map(numbers)
         .and_then(|values| match values.as_slice() {
@@ -510,46 +506,43 @@ pub fn link_shift(arena: &Arena, picture: EntityId) -> [f32; 2] {
     [now[0] as f32 - anchor[0], now[1] as f32 - anchor[1]]
 }
 
-/// `true` while `picture`'s rulers move with their layer (Link Ruler to
+/// `true` while the picture's rulers move with their layer (Link Ruler to
 /// Layer).
 #[must_use]
-pub fn layer_linked(arena: &Arena, picture: EntityId) -> bool {
-    flag(arena, picture, LINK_LAYER)
+pub fn layer_linked(document: &Document) -> bool {
+    flag(document, LINK_LAYER)
 }
 
-fn flag(arena: &Arena, picture: EntityId, key: &str) -> bool {
-    arena
-        .get_by_id(picture)
-        .ok()
-        .and_then(|entity| entity.property(key))
+fn flag(document: &Document, key: &str) -> bool {
+    document
+        .properties
+        .get(key)
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
-/// The edit that sets `key` of `picture` to `text`, a ruler where it
+/// The edit that sets `key` of the picture to `text`, a ruler where it
 /// shows ([`Rulers::of`]): kept where that is before the rulers moved
 /// with their layer, so it shows where it was laid. Named `label`.
 #[must_use]
 pub fn edit_shown(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     key: &str,
     text: Option<String>,
     label: &str,
 ) -> Edit {
-    edit(picture, key, kept_text(arena, picture, key, text), label)
+    edit(key, kept_text(document, key, text), label)
 }
 
-/// `text`, ruler `key` where it shows, as `picture` keeps it: moved back
+/// `text`, ruler `key` where it shows, as the picture keeps it: moved back
 /// by how far the rulers' layer moved since they were linked to it.
 #[must_use]
 pub fn kept_text(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     key: &str,
     text: Option<String>,
 ) -> Option<String> {
-    let shift = link_shift(arena, picture);
+    let shift = link_shift(document);
     match text {
         Some(text) if shift != [0.0, 0.0] => {
             Rulers::read(|wanted| (wanted == key).then_some(text.as_str()))
@@ -561,51 +554,49 @@ pub fn kept_text(
     }
 }
 
-/// The edit that links `picture`'s rulers to their layer (`on`) or
+/// The edit that links the picture's rulers to their layer (`on`) or
 /// unlinks them, named `label`; the rulers stay where they show. Linked
 /// with no layer of their own, they take `current`. `None` when there is
 /// no such layer.
 #[must_use]
 pub fn link_layer_edit(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     on: bool,
     current: Option<EntityId>,
     label: &str,
 ) -> Option<Edit> {
-    let entity = arena.get_by_id(picture).ok()?;
     if on {
-        let owner = entity
-            .property(LAYER)
+        let owner = document
+            .properties
+            .get(LAYER)
             .and_then(Value::as_entity)
-            .filter(|owner| arena.get_by_id(*owner).is_ok())
+            .filter(|owner| document.layer(*owner).is_some())
             .or(current)?;
-        let at = sue_model::picture::LayerStyle::of(arena.get_by_id(owner).ok()?).offset;
+        let at = sue_model::picture::LayerStyle::of(document.layer(owner)?).offset;
         let mut out = Edit::new(label)
-            .then(SetProperty::new(picture, LINK_LAYER, true))
-            .then(SetProperty::new(
-                picture,
+            .then(SetPictureProperty::new(LINK_LAYER, true))
+            .then(SetPictureProperty::new(
                 ANCHOR,
                 format!("{},{}", at[0], at[1]),
             ));
-        if entity.property(LAYER).and_then(Value::as_entity) != Some(owner) {
-            out = out.then(SetProperty::new(picture, LAYER, Value::Entity(owner)));
+        if document.properties.get(LAYER).and_then(Value::as_entity) != Some(owner) {
+            out = out.then(SetPictureProperty::new(LAYER, Value::Entity(owner)));
         }
         return Some(out);
     }
     // The rulers kept where they show now, then no link.
-    let shown = Rulers::of(arena, picture);
+    let shown = Rulers::of(document);
     let mut out = Edit::new(label);
-    if link_shift(arena, picture) != [0.0, 0.0] {
+    if link_shift(document) != [0.0, 0.0] {
         for key in ALL {
             if let Some(text) = shown.text(key) {
-                out = out.then(SetProperty::new(picture, key, text));
+                out = out.then(SetPictureProperty::new(key, text));
             }
         }
     }
     Some(
-        out.then(SetProperty::remove(picture, LINK_LAYER))
-            .then(SetProperty::remove(picture, ANCHOR)),
+        out.then(SetPictureProperty::remove(LINK_LAYER))
+            .then(SetPictureProperty::remove(ANCHOR)),
     )
 }
 
@@ -680,62 +671,56 @@ impl ShowRange {
         }
     }
 
-    /// Where `picture`'s rulers show (everywhere when it says nothing, as
+    /// Where the picture's rulers show (everywhere when it says nothing, as
     /// every picture made before the show range).
     #[must_use]
-    pub fn of(arena: &Arena, picture: EntityId) -> Self {
-        arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(|entity| entity.property(RANGE))
+    pub fn of(document: &Document) -> Self {
+        document.properties.get(RANGE)
             .and_then(Value::as_str)
             .and_then(Self::from_id)
             .unwrap_or_default()
     }
 
-    /// The edit that sets `picture`'s rulers to belong to `layer` and show
+    /// The edit that sets the picture's rulers to belong to `layer` and show
     /// as `self` says, named `label`; one undo step.
     #[must_use]
-    pub fn edit(self, picture: EntityId, layer: Option<EntityId>, label: &str) -> Edit {
+    pub fn edit(self, layer: Option<EntityId>, label: &str) -> Edit {
         let range = match self {
-            Self::AllLayers => SetProperty::remove(picture, RANGE),
-            other => SetProperty::new(picture, RANGE, other.id()),
+            Self::AllLayers => SetPictureProperty::remove(RANGE),
+            other => SetPictureProperty::new(RANGE, other.id()),
         };
         Edit::new(label).then(range).then(match layer {
-            Some(layer) => SetProperty::new(picture, LAYER, Value::Entity(layer)),
-            None => SetProperty::remove(picture, LAYER),
+            Some(layer) => SetPictureProperty::new(LAYER, Value::Entity(layer)),
+            None => SetPictureProperty::remove(LAYER),
         })
     }
 }
 
-/// `true` if `picture`'s rulers show (and guide strokes) while `editing`
+/// `true` if the picture's rulers show (and guide strokes) while `editing`
 /// is the layer being edited.
 #[must_use]
-pub fn shown(arena: &Arena, picture: EntityId, editing: Option<EntityId>) -> bool {
-    let owner = arena
-        .get_by_id(picture)
-        .ok()
-        .and_then(|entity| entity.property(LAYER))
+pub fn shown(document: &Document, editing: Option<EntityId>) -> bool {
+    let owner = document.properties.get(LAYER)
         .and_then(Value::as_entity);
     let Some(owner) = owner else {
         return true;
     };
-    match ShowRange::of(arena, picture) {
+    match ShowRange::of(document) {
         ShowRange::AllLayers => true,
         ShowRange::EditingLayer => editing == Some(owner),
         ShowRange::SameFolder => editing.is_some_and(|editing| {
-            crate::doc::folder_of(arena, editing) == crate::doc::folder_of(arena, owner)
+            crate::doc::folder_of(document, editing) == crate::doc::folder_of(document, owner)
         }),
     }
 }
 
-/// The edit that sets `key` of `picture` to `value`, or takes it away for
+/// The edit that sets `key` of the picture to `value`, or takes it away for
 /// `None`, named `label`.
 #[must_use]
-pub fn edit(picture: EntityId, key: &str, value: Option<String>, label: &str) -> Edit {
+pub fn edit(key: &str, value: Option<String>, label: &str) -> Edit {
     Edit::new(label).then(match value {
-        Some(value) => SetProperty::new(picture, key, value),
-        None => SetProperty::remove(picture, key),
+        Some(value) => SetPictureProperty::new(key, value),
+        None => SetPictureProperty::remove(key),
     })
 }
 

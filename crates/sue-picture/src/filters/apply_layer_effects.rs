@@ -4,7 +4,7 @@
 //! the layer that the compositor applies as it draws, so the layer's
 //! pixels stay as they are and the effect can be turned off again.
 
-use sue_core::{Color, Entity, Value};
+use sue_core::{Color, Layer, Value};
 
 /// A border drawn round the layer (`Bool`).
 pub const BORDER: &str = "effect.border";
@@ -164,33 +164,35 @@ impl Default for Effects {
 }
 
 /// A switch stored at `key`, `or` when missing.
-fn switch(entity: &Entity, key: &str, or: bool) -> bool {
-    entity.property(key).and_then(Value::as_bool).unwrap_or(or)
+fn switch(layer: &Layer, key: &str, or: bool) -> bool {
+    layer.properties.get(key).and_then(Value::as_bool).unwrap_or(or)
 }
 
-fn rgb(entity: &Entity, key: &str, or: [f32; 3]) -> [f32; 3] {
-    match entity.property(key) {
+fn rgb(layer: &Layer, key: &str, or: [f32; 3]) -> [f32; 3] {
+    match layer.properties.get(key) {
         Some(Value::Color(color)) => color.to_space(sue_core::ColorSpace::Srgb).rgb,
         _ => or,
     }
 }
 
-fn on(entity: &Entity, key: &str) -> bool {
-    entity
-        .property(key)
+fn on(layer: &Layer, key: &str) -> bool {
+    layer
+        .properties
+        .get(key)
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
-fn number(entity: &Entity, key: &str, or: f64) -> f64 {
-    entity.property(key).and_then(Value::as_f64).unwrap_or(or)
+fn number(layer: &Layer, key: &str, or: f64) -> f64 {
+    layer.properties.get(key).and_then(Value::as_f64).unwrap_or(or)
 }
 
 /// An index below `count` stored at `key` (0 when missing or out of
 /// range).
-fn small(entity: &Entity, key: &str, count: usize) -> u8 {
-    entity
-        .property(key)
+fn small(layer: &Layer, key: &str, count: usize) -> u8 {
+    layer
+        .properties
+        .get(key)
         .and_then(Value::as_i64)
         .filter(|value| (0..count as i64).contains(value))
         .map_or(0, |value| value as u8)
@@ -373,78 +375,80 @@ pub fn default_color(key: &str) -> Color {
 }
 
 impl Effects {
-    /// The effects of the layer `entity` on a picture of `dpi`.
+    /// The effects of `layer` on a picture of `dpi`.
     #[must_use]
-    pub fn of(entity: &Entity, dpi: f64) -> Self {
-        let lines = number(entity, TONE_LINES, 60.0).max(1.0);
+    pub fn of(layer: &Layer, dpi: f64) -> Self {
+        let lines = number(layer, TONE_LINES, 60.0).max(1.0);
         Self {
-            border: on(entity, BORDER).then(|| {
+            border: on(layer, BORDER).then(|| {
                 (
-                    number(entity, BORDER_WIDTH, 4.0).max(0.0) as f32,
-                    rgb(entity, BORDER_COLOR, [1.0; 3]),
+                    number(layer, BORDER_WIDTH, 4.0).max(0.0) as f32,
+                    rgb(layer, BORDER_COLOR, [1.0; 3]),
                 )
             }),
-            watercolor: on(entity, WATERCOLOR).then(|| {
+            watercolor: on(layer, WATERCOLOR).then(|| {
                 (
-                    number(entity, WATERCOLOR_WIDTH, 6.0).clamp(1.0, 200.0) as f32,
-                    number(entity, WATERCOLOR_DARKNESS, 0.5).clamp(0.0, 1.0) as f32,
+                    number(layer, WATERCOLOR_WIDTH, 6.0).clamp(1.0, 200.0) as f32,
+                    number(layer, WATERCOLOR_DARKNESS, 0.5).clamp(0.0, 1.0) as f32,
                 )
             }),
-            extract: on(entity, EXTRACT).then(|| {
+            extract: on(layer, EXTRACT).then(|| {
                 (
-                    number(entity, EXTRACT_THRESHOLD, 0.25).clamp(0.01, 1.0) as f32,
-                    number(entity, EXTRACT_WIDTH, 1.0).clamp(0.5, 10.0) as f32,
+                    number(layer, EXTRACT_THRESHOLD, 0.25).clamp(0.01, 1.0) as f32,
+                    number(layer, EXTRACT_WIDTH, 1.0).clamp(0.5, 10.0) as f32,
                 )
             }),
-            tone: on(entity, TONE).then(|| {
+            tone: on(layer, TONE).then(|| {
                 (
                     ((dpi / lines) as f32).max(3.0),
-                    (number(entity, TONE_ANGLE, 45.0) as f32).to_radians(),
+                    (number(layer, TONE_ANGLE, 45.0) as f32).to_radians(),
                 )
             }),
-            tone_source: small(entity, TONE_SOURCE, TONE_SOURCES.len()),
-            tone_levels: entity
-                .property(TONE_LEVELS)
+            tone_source: small(layer, TONE_SOURCE, TONE_SOURCES.len()),
+            tone_levels: layer
+                .properties
+                .get(TONE_LEVELS)
                 .and_then(Value::as_i64)
                 .map_or(0, |value| value.clamp(0, 255) as u8),
-            tone_shape: small(entity, TONE_SHAPE, TONE_SHAPES.len()),
-            color: on(entity, COLOR).then(|| {
+            tone_shape: small(layer, TONE_SHAPE, TONE_SHAPES.len()),
+            color: on(layer, COLOR).then(|| {
                 rgb(
-                    entity,
+                    layer,
                     COLOR_VALUE,
                     [40.0 / 255.0, 120.0 / 255.0, 220.0 / 255.0],
                 )
             }),
-            sub_color: on(entity, COLOR)
-                .then(|| match entity.property(COLOR_SUB) {
+            sub_color: on(layer, COLOR)
+                .then(|| match layer.properties.get(COLOR_SUB) {
                     Some(Value::Color(color)) => {
                         Some(color.to_space(sue_core::ColorSpace::Srgb).rgb)
                     }
                     _ => None,
                 })
                 .flatten(),
-            expression: entity
-                .property(EXPRESSION)
+            expression: layer
+                .properties
+                .get(EXPRESSION)
                 .and_then(Value::as_i64)
                 .map_or(0, |value| value.clamp(0, 2) as u8),
-            threshold: number(entity, THRESHOLD, 0.5) as f32,
-            border_aa: switch(entity, BORDER_AA, true),
-            tone_opacity: (on(entity, TONE) && on(entity, TONE_REFLECT_OPACITY)).then(|| {
-                sue_model::picture::LayerStyle::of(entity)
+            threshold: number(layer, THRESHOLD, 0.5) as f32,
+            border_aa: switch(layer, BORDER_AA, true),
+            tone_opacity: (on(layer, TONE) && on(layer, TONE_REFLECT_OPACITY)).then(|| {
+                sue_model::picture::LayerStyle::of(layer)
                     .opacity
                     .clamp(0.0, 1.0)
             }),
             tone_dot: [
-                number(entity, TONE_DOT_X, 0.0) as f32,
-                number(entity, TONE_DOT_Y, 0.0) as f32,
+                number(layer, TONE_DOT_X, 0.0) as f32,
+                number(layer, TONE_DOT_Y, 0.0) as f32,
             ],
             mono: [
-                switch(entity, MONO_BLACK, true),
-                switch(entity, MONO_WHITE, true),
+                switch(layer, MONO_BLACK, true),
+                switch(layer, MONO_WHITE, true),
             ],
             noise: [
-                number(entity, TONE_NOISE_SIZE, 1.0).clamp(1.0, 64.0) as f32,
-                number(entity, TONE_NOISE_FACTOR, 1.0).clamp(0.0, 1.0) as f32,
+                number(layer, TONE_NOISE_SIZE, 1.0).clamp(1.0, 64.0) as f32,
+                number(layer, TONE_NOISE_FACTOR, 1.0).clamp(0.0, 1.0) as f32,
             ],
         }
     }

@@ -4,7 +4,6 @@ use std::fmt;
 use std::ops::Range;
 
 use crate::codec::{CodecError, Reader, Writer};
-use crate::pixels::{PixelReader, PixelWriter, TILED};
 use crate::{CoreError, EntityId, Shared};
 
 /// Discriminant of the seven typed buffer components.

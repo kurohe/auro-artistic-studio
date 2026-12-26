@@ -11,7 +11,7 @@ impl SuePaint {
         layer: sue_core::EntityId,
         pose: &crate::figure::Pose,
         body: &crate::figure::Body,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         theme: &Theme,
     ) {
         let joints = body.joints();
@@ -88,7 +88,7 @@ impl SuePaint {
         &mut self,
         ui: &mut Ui,
         folder: sue_core::EntityId,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         theme: &Theme,
     ) -> Option<&'static str> {
         let caption = |text: &str| {
@@ -100,8 +100,7 @@ impl SuePaint {
         let (frame, time) = self.frame_time(arena);
         let size = self
             .picture()
-            .and_then(|picture| arena.get_by_id(picture).ok())
-            .and_then(sue_model::picture::size)
+            .and_then(|_| sue_model::picture::size(arena))
             .unwrap_or([0, 0]);
         // The seven values as keyed or set here; a drag of the camera
         // frame on the canvas or a value being set shows what it makes.

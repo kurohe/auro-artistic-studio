@@ -6,7 +6,7 @@
 //! ([`Refer`], [`Exclude`]); which of them it takes is [`area`]'s
 //! ([`AreaSettings`]).
 
-use sue_core::{Arena, EntityId};
+use sue_core::{Document, EntityId, LayerContent};
 
 use crate::composite::{self, FrameView, RenderOptions};
 use crate::doc;
@@ -127,22 +127,23 @@ pub struct ReferLayer {
 }
 
 impl ReferLayer {
-    /// The layers of `picture` as [`referred`] sees them, bottom first.
+    /// The layers of `document` as [`referred`] sees them, bottom first.
     #[must_use]
-    pub fn of_picture(arena: &Arena, picture: EntityId) -> Vec<Self> {
-        doc::layers(arena, picture)
+    pub fn of_picture(document: &Document) -> Vec<Self> {
+        doc::layers(document)
             .into_iter()
             .map(|info| Self {
                 id: info.id,
                 draft: info.style.draft,
-                text: arena
-                    .get_by_id(info.id)
-                    .is_ok_and(|entity| entity.class() == doc::TEXT),
+                text: document.layer(info.id).is_some_and(|layer| {
+                    matches!(layer.content, LayerContent::Text(_))
+                        || doc::live_kind(layer) == Some(doc::TEXT)
+                }),
                 paper: info.kind == sue_model::picture::LayerKind::Paper,
                 locked: info.locked,
-                reference: doc::is_reference(arena, info.id),
-                folder: doc::is_folder(arena, info.id),
-                around: doc::folders_around(arena, info.id),
+                reference: doc::is_reference(document, info.id),
+                folder: doc::is_folder(document, info.id),
+                around: doc::folders_around(document, info.id),
             })
             .collect()
     }
@@ -202,34 +203,28 @@ pub fn referred(
         .collect()
 }
 
-/// What a fill looks at in `picture`, as straight RGBA8 picture pixels
+/// What a fill looks at in `document`, as straight RGBA8 picture pixels
 /// (`size`): the editing layer's own pixels in place, or the referred
 /// layers as they show together. `None` when there is no editing layer to
 /// look at.
 #[must_use]
 pub fn reference(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     size: [u32; 2],
     editing: Option<EntityId>,
     picked: &[EntityId],
     refer: Refer,
     exclude: Exclude,
 ) -> Option<Vec<u8>> {
-    reference_in(arena, picture, size, editing, picked, refer, exclude, None)
+    reference_in(document, size, editing, picked, refer, exclude, None)
 }
 
 /// [`reference`] at one frame of an animation: `frame` is what the frame
 /// shows (its cels, and the layers its keyframes move or fade), so a fill
 /// that looks at several layers sees only the cels of that frame.
 #[must_use]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "reference's setting and the frame"
-)]
 pub fn reference_in(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     size: [u32; 2],
     editing: Option<EntityId>,
     picked: &[EntityId],
@@ -238,9 +233,9 @@ pub fn reference_in(
     frame: Option<&FrameView>,
 ) -> Option<Vec<u8>> {
     if refer == Refer::Editing {
-        return layer_on_picture(arena, editing?, size);
+        return layer_on_picture(document, editing?, size);
     }
-    let layers = ReferLayer::of_picture(arena, picture);
+    let layers = ReferLayer::of_picture(document);
     let keep = referred(&layers, editing, picked, refer, exclude);
     let mut view = frame.cloned().unwrap_or_default();
     view.hidden.extend(
@@ -250,8 +245,7 @@ pub fn reference_in(
             .map(|layer| layer.id),
     );
     Some(composite::render_view(
-        arena,
-        picture,
+        document,
         [0, 0, size[0], size[1]],
         RenderOptions {
             paper: !exclude.paper,
@@ -263,11 +257,11 @@ pub fn reference_in(
 
 /// The pixels of raster layer `layer` laid where they sit in a picture of
 /// `size`, clear around them.
-fn layer_on_picture(arena: &Arena, layer: EntityId, size: [u32; 2]) -> Option<Vec<u8>> {
-    let raster = doc::raster(arena, layer)?;
-    let offset = arena
-        .get_by_id(layer)
-        .map(|entity| sue_model::picture::LayerStyle::of(entity).offset)
+fn layer_on_picture(document: &Document, layer: EntityId, size: [u32; 2]) -> Option<Vec<u8>> {
+    let raster = doc::raster(document, layer)?;
+    let offset = document
+        .layer(layer)
+        .map(|layer| sue_model::picture::LayerStyle::of(layer).offset)
         .unwrap_or([0, 0]);
     let [width, height] = size;
     let (lw, lh) = (raster.width(), raster.height());

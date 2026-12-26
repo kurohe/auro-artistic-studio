@@ -38,8 +38,8 @@ impl SuePaint {
         }
         let start = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .map_or_else(|| tr!("picture"), |entity| entity.name().to_owned());
+            .and_then(|_| sue_model::picture::name(cx.world.current()))
+            .map_or_else(|| tr!("picture"), str::to_owned);
         let rows: Vec<(NodeId, String, bool)> = std::iter::once((NodeId::ROOT, start, true))
             .chain(done.iter().map(|node| {
                 (

@@ -15,9 +15,10 @@
 //!
 //! The window title names the file Save writes ([`SuePaint::save_title`]).
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
-use sue_core::{Arena, EntityId, PixelFormat};
+use sue_core::{Document, EntityId, PixelFormat};
 use sue_model::picture::LayerKind;
 use sue_wm::ui::{Answer, Dialog as UiDialog, Tone, confirm};
 use sue_wm::{AppletContext, FilePick, FileType, ShellRequest, Theme};
@@ -230,8 +231,8 @@ pub(crate) fn writes_back(path: &Path, bytes: &[u8], format: PixelFormat) -> boo
 
 /// How many layers of `picture` would be merged into one flat picture:
 /// every layer but paper and folders.
-fn drawn_layers(arena: &Arena, picture: EntityId) -> usize {
-    doc::layers(arena, picture)
+fn drawn_layers(arena: &Document, picture: EntityId) -> usize {
+    doc::layers(arena)
         .iter()
         .filter(|info| info.kind != LayerKind::Paper && !doc::is_folder(arena, info.id))
         .count()
@@ -250,7 +251,7 @@ impl SuePaint {
                 self.save_ask = Some(SaveAsk { picture, target });
             }
             Some(SaveTarget::Picture { path, merge_ok }) => {
-                if merge_ok || drawn_layers(&cx.world.arena, picture) <= 1 {
+                if merge_ok || drawn_layers(cx.world.current(), picture) <= 1 {
                     self.write_picture(cx, picture, &path);
                 } else {
                     self.save_ask = Some(SaveAsk {
@@ -290,38 +291,6 @@ impl SuePaint {
         self.save_targets.insert(picture, target);
     }
 
-    /// Remembers the flat picture file `layer` was read from (if Sue
-    /// writes that format and the file holds one 8-bit picture) as where
-    /// Save writes `picture`, the canvas made around it.
-    pub(crate) fn came_from_picture(
-        &mut self,
-        cx: &AppletContext<'_>,
-        layer: EntityId,
-        picture: EntityId,
-    ) {
-        let Ok(entity) = cx.world.arena.get_by_id(layer) else {
-            return;
-        };
-        let Some(source) = entity.meta(sue_io::meta::SOURCE).map(PathBuf::from) else {
-            return;
-        };
-        let format = doc::raster(&cx.world.arena, layer).map(sue_core::RasterTile2D::format);
-        let Ok(bytes) = sue_platform::fs::read(&source) else {
-            return;
-        };
-        if let Some(format) = format
-            && writes_back(&source, &bytes, format)
-        {
-            self.opened_from(
-                picture,
-                SaveTarget::Picture {
-                    path: source,
-                    merge_ok: false,
-                },
-            );
-        }
-    }
-
     /// The file name the window title shows for `picture`: the file Save
     /// writes when that is not the project.
     #[must_use]
@@ -347,7 +316,7 @@ impl SuePaint {
             paper: true,
             drafts: false,
         };
-        let Some(flat) = composite::flatten(&cx.world.arena, picture, options) else {
+        let Some(flat) = composite::flatten(cx.world.current(), options) else {
             cx.fail(tr!("this-picture-has-no-size"));
             return;
         };
@@ -395,7 +364,7 @@ impl SuePaint {
     /// What answering the question does.
     pub(crate) fn answer_save(&mut self, cx: &mut AppletContext<'_>, ask: SaveAsk, answer: Answer) {
         let SaveAsk { picture, target } = ask;
-        if cx.world.arena.get_by_id(picture).is_err() {
+        if !cx.world.documents.contains_key(&picture) {
             return;
         }
         match (answer, target) {

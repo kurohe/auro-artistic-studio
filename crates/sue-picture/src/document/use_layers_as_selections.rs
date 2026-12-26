@@ -7,9 +7,9 @@
 //! Being an ordinary raster from then on, they can be moved, mesh
 //! transformed, liquified or painted with any tool.
 //!
-//! What was taken is kept beside the selection layer, untouched, in
-//! entities of class [`ABSORBED_CLASS`] related to it by [`ABSORBED`]: one
-//! per layer taken from, and one holding the selection layer's own shape.
+//! What was taken is kept on the selection layer, untouched
+//! ([`Layer::absorbed`](sue_core::Layer)): one piece per layer taken from,
+//! and one holding the selection layer's own shape.
 //! Leaving Selection mode or deleting the layer ([`release`]) gives every
 //! layer back what it gave and the selection layer back its shape. Merge
 //! Down keeps the edited pixels instead: the layers below stay cut.
@@ -17,8 +17,8 @@
 //! The cut is exact: a pixel of alpha `a` under cover `m` keeps
 //! `a - round(a * m)` and gives `round(a * m)`, so the two add back to `a`.
 
-use sue_core::txn::{DespawnEntity, RasterEdit, RasterPatch, SetProperty, SpawnEntity};
-use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, Relation, Value};
+use sue_core::txn::{RasterEdit, RasterPatch, SetAbsorbed, SetProperty};
+use sue_core::{Absorbed, Document, EntityId, PixelFormat, RasterTile2D, Value};
 use sue_model::picture::{self, LayerKind};
 
 use super::{
@@ -29,43 +29,30 @@ use super::{
 /// The Selection mode of a layer (`Bool`).
 pub const SELECTING: &str = "layer.selecting";
 
-/// The relation from a selection layer to what it keeps of the layers it
-/// took from.
-pub const ABSORBED: &str = "sue.paint.absorbed";
-
-/// The class of a kept piece: an `Rgba8` raster of what a layer gave.
-pub const ABSORBED_CLASS: &str = "sue.paint.absorbed_pixels";
-
-/// On a kept piece: the layer it came from (`Entity`).
-const FROM: &str = "absorbed.from";
-/// On a kept piece: where its top left sits in that layer's raster (`Int`).
-const AT_X: &str = "absorbed.x";
-const AT_Y: &str = "absorbed.y";
-
 /// `true` if `layer` is in Selection mode.
 #[must_use]
-pub fn is_selecting(arena: &Arena, layer: EntityId) -> bool {
-    arena
-        .get_by_id(layer)
-        .ok()
-        .and_then(|entity| entity.property(SELECTING))
+pub fn is_selecting(document: &Document, layer: EntityId) -> bool {
+    document
+        .layer(layer)
+        .and_then(|layer| layer.properties.get(SELECTING))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
 /// The pieces kept for `layer`.
 #[must_use]
-pub fn absorbed_of(arena: &Arena, layer: EntityId) -> Vec<EntityId> {
-    arena.relations().targets(layer, ABSORBED)
+pub fn absorbed_of(document: &Document, layer: EntityId) -> &[Absorbed] {
+    document
+        .layer(layer)
+        .map_or(&[][..], |layer| layer.absorbed.as_slice())
 }
 
 /// The layers selection layer `layer` took pixels from.
 #[must_use]
-pub fn taken_from(arena: &Arena, layer: EntityId) -> Vec<EntityId> {
-    absorbed_of(arena, layer)
-        .into_iter()
-        .filter_map(|piece| arena.get_by_id(piece).ok())
-        .filter_map(|piece| piece.property(FROM).and_then(Value::as_entity))
+pub fn taken_from(document: &Document, layer: EntityId) -> Vec<EntityId> {
+    absorbed_of(document, layer)
+        .iter()
+        .map(|piece| piece.from)
         // The piece holding its own shape is not one taken.
         .filter(|from| *from != layer)
         .collect()
@@ -73,27 +60,24 @@ pub fn taken_from(arena: &Arena, layer: EntityId) -> Vec<EntityId> {
 
 /// The raster layers below `layer` in its folder (nested folders' layers
 /// included), nearest first.
-fn below_in_folder(arena: &Arena, layer: EntityId) -> Vec<Source> {
-    let Some(picture) = picture::picture_of(arena, layer) else {
-        return Vec::new();
-    };
-    let stack = layers(arena, picture);
+fn below_in_folder(document: &Document, layer: EntityId) -> Vec<Source> {
+    let stack = layers(document);
     let Some(index) = stack.iter().position(|info| info.id == layer) else {
         return Vec::new();
     };
-    let folder = folders_around(arena, layer).first().copied();
+    let folder = folders_around(document, layer).first().copied();
     let mut out = Vec::new();
     for info in stack[..index].iter().rev() {
         if let Some(folder) = folder
-            && !folders_around(arena, info.id).contains(&folder)
+            && !folders_around(document, info.id).contains(&folder)
         {
             break;
         }
         if info.kind != LayerKind::Raster
-            || is_folder(arena, info.id)
+            || is_folder(document, info.id)
             || info.locked
-            || is_masking(arena, info.id)
-            || is_selecting(arena, info.id)
+            || is_masking(document, info.id)
+            || is_selecting(document, info.id)
         {
             continue;
         }
@@ -111,13 +95,19 @@ struct Source {
     offset: [i64; 2],
 }
 
-fn kept(name: &str, width: u32, height: u32, pixels: Vec<u8>) -> Result<Entity, String> {
-    Ok(Entity::new(
-        name.to_owned(),
-        RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels)
+fn piece(
+    from: EntityId,
+    [x, y]: [u32; 2],
+    [width, height]: [u32; 2],
+    pixels: Vec<u8>,
+) -> Result<Absorbed, String> {
+    Ok(Absorbed {
+        from,
+        x,
+        y,
+        pixels: RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels)
             .map_err(|error| error.to_string())?,
-    )
-    .with_class(ABSORBED_CLASS))
+    })
 }
 
 /// The edit that puts `layer` in Selection mode: the layers below it in
@@ -125,42 +115,37 @@ fn kept(name: &str, width: u32, height: u32, pixels: Vec<u8>) -> Result<Entity, 
 ///
 /// # Errors
 /// If `layer` is not an `Rgba8` raster layer.
-pub fn absorb(arena: &Arena, layer: EntityId) -> Result<Edit, String> {
-    absorb_from(arena, layer, None)
+pub fn absorb(document: &Document, layer: EntityId) -> Result<Edit, String> {
+    absorb_from(document, layer, None)
 }
 
 /// [`absorb`], taking only from the layers of `only` (a folder in it stands
 /// for what it holds). `None` takes from every layer below.
-fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Result<Edit, String> {
-    let shape = raster(arena, layer)
+fn absorb_from(document: &Document, layer: EntityId, only: Option<&[EntityId]>) -> Result<Edit, String> {
+    let shape = raster(document, layer)
         .filter(|tile| tile.format() == PixelFormat::Rgba8)
         .ok_or(tr!("only-rgba-layers-merge"))?;
     let shape_bytes = shape.bytes().ok_or(tr!("only-rgba-layers-merge"))?.to_vec();
     let (sw, sh) = (shape.width(), shape.height());
-    let entity = arena.get_by_id(layer).map_err(|error| error.to_string())?;
-    let at = picture::LayerStyle::of(entity).offset;
+    let entry = document.layer(layer).ok_or(tr!("layer-not-picture"))?;
+    let at = picture::LayerStyle::of(entry).offset;
 
     let mut edit = Edit::new(tr!("set-as-selection-layer"));
     // The shape, to give back.
-    let own = kept(&tr!("selection-shape"), sw, sh, shape_bytes.clone())?
-        .with_property(FROM, layer)
-        .with_property(AT_X, 0i64)
-        .with_property(AT_Y, 0i64);
-    let own_id = own.id();
-    edit = edit.then(SpawnEntity::new(own).with_relation(Relation::new(layer, ABSORBED, own_id)));
+    let mut pieces = vec![piece(layer, [0, 0], [sw, sh], shape_bytes.clone())?];
 
     // What each layer gives, in the selection layer's pixels, nearest first.
     let mut taken: Vec<Vec<u8>> = Vec::new();
-    for source in below_in_folder(arena, layer) {
+    for source in below_in_folder(document, layer) {
         if let Some(only) = only
             && !only.contains(&source.id)
-            && !folders_around(arena, source.id)
+            && !folders_around(document, source.id)
                 .iter()
                 .any(|folder| only.contains(folder))
         {
             continue;
         }
-        let Some(tile) = raster(arena, source.id).filter(|t| t.format() == PixelFormat::Rgba8)
+        let Some(tile) = raster(document, source.id).filter(|t| t.format() == PixelFormat::Rgba8)
         else {
             continue;
         };
@@ -178,7 +163,7 @@ fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Res
         let before = RasterPatch::read(tile, x0 as u32, y0 as u32, w, h)
             .ok_or(tr!("only-rgba-layers-merge"))?;
         let mut after = before.clone();
-        let mut piece = vec![0u8; before.len()];
+        let mut cut = vec![0u8; before.len()];
         let mut gave = vec![0u8; (sw * sh * 4) as usize];
         let mut any = false;
         for y in 0..h as i64 {
@@ -193,8 +178,8 @@ fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Res
                 }
                 any = true;
                 after[here + 3] = before[here + 3] - give;
-                piece[here..here + 3].copy_from_slice(&before[here..here + 3]);
-                piece[here + 3] = give;
+                cut[here..here + 3].copy_from_slice(&before[here..here + 3]);
+                cut[here + 3] = give;
                 let there = ((sy * i64::from(sw) + sx) * 4) as usize;
                 gave[there..there + 3].copy_from_slice(&before[here..here + 3]);
                 gave[there + 3] = give;
@@ -203,25 +188,20 @@ fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Res
         if !any {
             continue;
         }
-        let entity = kept(&tr!("selection-absorbed"), w, h, piece)?
-            .with_property(FROM, source.id)
-            .with_property(AT_X, x0)
-            .with_property(AT_Y, y0);
-        let id = entity.id();
-        edit = edit
-            .then(SpawnEntity::new(entity).with_relation(Relation::new(layer, ABSORBED, id)))
-            .then(RasterEdit::new(
-                source.id,
-                tr!("selection-absorbed"),
-                vec![RasterPatch {
-                    x: x0 as u32,
-                    y: y0 as u32,
-                    width: w,
-                    height: h,
-                    before,
-                    after,
-                }],
-            ));
+        let (x0, y0) = (x0 as u32, y0 as u32);
+        pieces.push(piece(source.id, [x0, y0], [w, h], cut)?);
+        edit = edit.then(RasterEdit::new(
+            source.id,
+            tr!("selection-absorbed"),
+            vec![RasterPatch {
+                x: x0,
+                y: y0,
+                width: w,
+                height: h,
+                before,
+                after,
+            }],
+        ));
         taken.push(gave);
     }
 
@@ -251,7 +231,9 @@ fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Res
             }],
         ));
     }
-    Ok(edit.then(SetProperty::new(layer, SELECTING, true)))
+    Ok(edit
+        .then(SetAbsorbed::new(layer, pieces))
+        .then(SetProperty::new(layer, SELECTING, true)))
 }
 
 /// The edit behind Confirm selection, one undo step: `layer`, drawn with
@@ -265,29 +247,29 @@ fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Res
 /// # Errors
 /// If `layer` is not an `Rgba8` raster layer.
 pub fn confirm_selection(
-    arena: &Arena,
+    document: &Document,
     layer: EntityId,
     picked: &[EntityId],
 ) -> Result<Edit, String> {
-    let around = folders_around(arena, layer);
+    let around = folders_around(document, layer);
     let only: Vec<EntityId> = picked
         .iter()
         .copied()
         .filter(|id| !around.contains(id))
         .collect();
-    let taking = absorb_from(arena, layer, Some(&only))?;
+    let taking = absorb_from(document, layer, Some(&only))?;
     let mut edit = Edit::new(tr!("confirm-selection"));
-    let inside = folder_of(arena, layer).is_some_and(|folder| is_hidden_group(arena, folder));
-    if !inside && let Some(picture) = picture::picture_of(arena, layer) {
-        let parent = folder_of(arena, layer);
-        let ids: Vec<EntityId> = layers(arena, picture)
+    let inside = folder_of(document, layer).is_some_and(|folder| is_hidden_group(document, folder));
+    if !inside {
+        let parent = folder_of(document, layer);
+        let ids: Vec<EntityId> = layers(document)
             .iter()
             .map(|info| info.id)
             .filter(|id| *id == layer || picked.contains(id))
-            .filter(|id| folder_of(arena, *id) == parent)
+            .filter(|id| folder_of(document, *id) == parent)
             .collect();
         if ids.len() > 1
-            && let Some((group, folder)) = folder_insert(arena, picture, &ids)
+            && let Some((group, folder)) = folder_insert(document, &ids)
         {
             edit = edit
                 .then(group)
@@ -318,43 +300,34 @@ fn over(dst: &mut [u8], src: &[u8]) {
 /// Also what deleting a selection layer does first. `None` when `layer`
 /// is not a selection layer.
 #[must_use]
-pub fn release(arena: &Arena, layer: EntityId) -> Option<Edit> {
-    if !is_selecting(arena, layer) {
+pub fn release(document: &Document, layer: EntityId) -> Option<Edit> {
+    if !is_selecting(document, layer) {
         return None;
     }
     let mut edit = Edit::new(tr!("unset-selection-layer"));
-    for piece_id in absorbed_of(arena, layer) {
-        let Ok(piece) = arena.get_by_id(piece_id) else {
-            continue;
-        };
-        let from = piece.property(FROM).and_then(Value::as_entity);
-        let x = piece.property(AT_X).and_then(Value::as_i64).unwrap_or(0);
-        let y = piece.property(AT_Y).and_then(Value::as_i64).unwrap_or(0);
-        if let (Some(from), Some(kept)) = (from, raster(arena, piece_id))
-            && let Some(patch) = give_back(arena, from, layer, kept, x, y)
-        {
-            edit = edit.then(RasterEdit::new(from, tr!("unset-selection-layer"), vec![patch]));
+    for piece in absorbed_of(document, layer) {
+        if let Some(patch) = give_back(document, layer, piece) {
+            edit = edit.then(RasterEdit::new(
+                piece.from,
+                tr!("unset-selection-layer"),
+                vec![patch],
+            ));
         }
-        edit = edit.then(DespawnEntity::new(piece_id));
     }
-    Some(edit.then(SetProperty::new(layer, SELECTING, false)))
+    Some(
+        edit.then(SetAbsorbed::new(layer, Vec::new()))
+            .then(SetProperty::new(layer, SELECTING, false)),
+    )
 }
 
-/// The patch that gives `kept` back to `from` at `(x, y)`: the shape is
+/// The patch that gives `kept` back where it came from: the shape is
 /// written over the selection layer as it was; a taken piece's alpha is
 /// added back to what its layer kept.
-fn give_back(
-    arena: &Arena,
-    from: EntityId,
-    layer: EntityId,
-    kept: &RasterTile2D,
-    x: i64,
-    y: i64,
-) -> Option<RasterPatch> {
-    let tile = raster(arena, from).filter(|t| t.format() == PixelFormat::Rgba8)?;
-    let piece = kept.bytes()?;
-    let (w, h) = (kept.width(), kept.height());
-    let (x, y) = (u32::try_from(x).ok()?, u32::try_from(y).ok()?);
+fn give_back(document: &Document, layer: EntityId, kept: &Absorbed) -> Option<RasterPatch> {
+    let (from, x, y) = (kept.from, kept.x, kept.y);
+    let tile = raster(document, from).filter(|t| t.format() == PixelFormat::Rgba8)?;
+    let piece = kept.pixels.bytes()?;
+    let (w, h) = (kept.pixels.width(), kept.pixels.height());
     let before = RasterPatch::read(tile, x, y, w, h)?;
     if before.len() != piece.len() {
         return None;

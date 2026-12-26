@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use sue_core::codec::{CodecError, Reader, Writer};
-use sue_core::{Arena, ComponentType, CoreError, EntityId, ReversibleTransaction, TxnError, Value};
+use sue_core::{ComponentType, EntityId, Properties, ReversibleTransaction, TxnError, Value};
 
 /// A column's name and the kind of values it holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -307,11 +307,11 @@ pub const HEADER_ROWS: &str = "sue.table.header_rows";
 /// property of its entity); equal columns without it.
 pub const WIDTHS: &str = "sue.table.widths";
 
-/// A table entity for running text holding `cells` (row by row, short
-/// rows padded with empty cells), its first `header_rows` rows headings,
-/// with column widths `widths` (any unit, kept as shares) when known.
+/// A table for running text holding `cells` (row by row, short rows
+/// padded with empty cells), and its settings: the first `header_rows` rows
+/// are headings, and `widths` (any unit) are kept as shares when known.
 #[must_use]
-pub fn text_table(cells: &[Vec<String>], header_rows: u32, widths: &[f32]) -> sue_core::Entity {
+pub fn text_table(cells: &[Vec<String>], header_rows: u32, widths: &[f32]) -> (Table, Properties) {
     let columns = cells.iter().map(Vec::len).max().unwrap_or(1).max(1) as u32;
     let mut table = Table::grid(cells.len().max(1) as u32, columns);
     for (row, texts) in cells.iter().enumerate() {
@@ -319,18 +319,18 @@ pub fn text_table(cells: &[Vec<String>], header_rows: u32, widths: &[f32]) -> su
             table.set(row as u32, column as u32, Some(Cell::value(text.as_str())));
         }
     }
-    let mut entity = sue_core::Entity::empty("Table", TEXT_TABLE).with_ext(table);
+    let mut settings = Properties::new();
     if header_rows > 0 {
-        entity = entity.with_property(HEADER_ROWS, Value::Int(i64::from(header_rows)));
+        settings.set(HEADER_ROWS, Value::Int(i64::from(header_rows)));
     }
     if widths.len() == columns as usize && widths.iter().all(|width| *width > 0.0) {
         let list = widths
             .iter()
             .map(|width| Value::Float(f64::from(*width)))
             .collect();
-        entity = entity.with_property(WIDTHS, Value::List(list));
+        settings.set(WIDTHS, Value::List(list));
     }
-    entity
+    (table, settings)
 }
 
 /// The shares of a table's width its `columns` take, from its [`WIDTHS`]
@@ -380,7 +380,6 @@ pub enum Axis {
 /// word processor's new row exists); removed cells come back on undo.
 #[derive(Debug)]
 pub struct Reshape {
-    id: EntityId,
     axis: Axis,
     at: u32,
     count: u32,
@@ -393,30 +392,29 @@ pub struct Reshape {
 impl Reshape {
     /// Inserts `count` rows before `at`, their cells filled with `fill`.
     #[must_use]
-    pub fn insert_rows(id: EntityId, at: u32, count: u32, fill: Option<Value>) -> Self {
-        Self::new(id, Axis::Rows, at, count, true, fill)
+    pub fn insert_rows(at: u32, count: u32, fill: Option<Value>) -> Self {
+        Self::new(Axis::Rows, at, count, true, fill)
     }
 
     /// Removes `count` rows from `at`.
     #[must_use]
-    pub fn remove_rows(id: EntityId, at: u32, count: u32) -> Self {
-        Self::new(id, Axis::Rows, at, count, false, None)
+    pub fn remove_rows(at: u32, count: u32) -> Self {
+        Self::new(Axis::Rows, at, count, false, None)
     }
 
     /// Inserts `count` columns before `at`, their cells filled with `fill`.
     #[must_use]
-    pub fn insert_columns(id: EntityId, at: u32, count: u32, fill: Option<Value>) -> Self {
-        Self::new(id, Axis::Columns, at, count, true, fill)
+    pub fn insert_columns(at: u32, count: u32, fill: Option<Value>) -> Self {
+        Self::new(Axis::Columns, at, count, true, fill)
     }
 
     /// Removes `count` columns from `at`.
     #[must_use]
-    pub fn remove_columns(id: EntityId, at: u32, count: u32) -> Self {
-        Self::new(id, Axis::Columns, at, count, false, None)
+    pub fn remove_columns(at: u32, count: u32) -> Self {
+        Self::new(Axis::Columns, at, count, false, None)
     }
 
     fn new(
-        id: EntityId,
         axis: Axis,
         at: u32,
         count: u32,
@@ -424,7 +422,6 @@ impl Reshape {
         fill: Option<Value>,
     ) -> Self {
         Self {
-            id,
             axis,
             at,
             count,
@@ -435,17 +432,9 @@ impl Reshape {
         }
     }
 
-    fn table<'a>(&self, arena: &'a mut Arena) -> Result<&'a mut Table, TxnError> {
-        arena
-            .get_by_id_mut(self.id)?
-            .ext_mut::<Table>()
-            .ok_or_else(|| TxnError::from(CoreError::UnknownId(self.id)))
-    }
-
-    fn grow(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn grow(&mut self, table: &mut Table) -> Result<(), TxnError> {
         let (axis, at, count) = (self.axis, self.at, self.count);
         let fill = self.fill.clone();
-        let table = self.table(arena)?;
         let (rows, columns) = table.size();
         match axis {
             Axis::Rows => table.insert_rows(at, count),
@@ -469,9 +458,8 @@ impl Reshape {
         Ok(())
     }
 
-    fn shrink(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn shrink(&mut self, table: &mut Table) -> Result<(), TxnError> {
         let (axis, at, count) = (self.axis, self.at, self.count);
-        let table = self.table(arena)?;
         let (removed, definitions) = match axis {
             Axis::Rows => (table.remove_rows(at, count), Vec::new()),
             Axis::Columns => table.remove_columns(at, count),
@@ -481,11 +469,10 @@ impl Reshape {
         Ok(())
     }
 
-    fn put_back(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn put_back(&mut self, table: &mut Table) -> Result<(), TxnError> {
         let (axis, at, count) = (self.axis, self.at, self.count);
         let removed = std::mem::take(&mut self.removed);
         let definitions = std::mem::take(&mut self.definitions);
-        let table = self.table(arena)?;
         match axis {
             Axis::Rows => table.insert_rows(at, count),
             Axis::Columns => {
@@ -507,7 +494,7 @@ impl Reshape {
     }
 }
 
-impl ReversibleTransaction<Arena> for Reshape {
+impl ReversibleTransaction<Table> for Reshape {
     fn label(&self) -> String {
         let what = match (self.axis, self.count == 1) {
             (Axis::Rows, true) => "Row",
@@ -522,24 +509,24 @@ impl ReversibleTransaction<Arena> for Reshape {
         }
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn apply(&mut self, table: &mut Table) -> Result<(), TxnError> {
         if self.insert {
-            self.grow(arena)
+            self.grow(table)
         } else {
-            self.shrink(arena)
+            self.shrink(table)
         }
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
+    fn revert(&mut self, table: &mut Table) -> Result<(), TxnError> {
         if self.insert {
             // Later edits were undone first, so what is there is what was
             // inserted: it goes again.
-            self.shrink(arena)?;
+            self.shrink(table)?;
             self.removed.clear();
             self.definitions.clear();
             Ok(())
         } else {
-            self.put_back(arena)
+            self.put_back(table)
         }
     }
 }
@@ -595,52 +582,46 @@ impl ComponentType for Table {
 /// Sets one cell of an entity's [`Table`], undoably.
 #[derive(Debug)]
 pub struct SetCell {
-    id: EntityId,
     row: u32,
     column: u32,
     cell: Option<Cell>,
 }
 
 impl SetCell {
-    /// Sets (or with `None` clears) the cell at `row`, `column` of `id`.
+    /// Sets (or with `None` clears) the cell at `row`, `column`.
     #[must_use]
-    pub fn new(id: EntityId, row: u32, column: u32, cell: Option<Cell>) -> Self {
+    pub fn new(row: u32, column: u32, cell: Option<Cell>) -> Self {
         Self {
-            id,
             row,
             column,
             cell,
         }
     }
 
-    fn swap(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let table = arena
-            .get_by_id_mut(self.id)?
-            .ext_mut::<Table>()
-            .ok_or_else(|| TxnError::from(CoreError::UnknownId(self.id)))?;
+    fn swap(&mut self, table: &mut Table) -> Result<(), TxnError> {
         self.cell = table.set(self.row, self.column, self.cell.take());
         Ok(())
     }
 }
 
-impl ReversibleTransaction<Arena> for SetCell {
+impl ReversibleTransaction<Table> for SetCell {
     fn label(&self) -> String {
         format!("Edit {}{}", column_name(self.column), self.row + 1)
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
+    fn apply(&mut self, table: &mut Table) -> Result<(), TxnError> {
+        self.swap(table)
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        self.swap(arena)
+    fn revert(&mut self, table: &mut Table) -> Result<(), TxnError> {
+        self.swap(table)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_core::{Entity, UndoStack};
+    use sue_core::UndoStack;
 
     #[test]
     fn a1_references_convert_both_ways() {
@@ -662,49 +643,46 @@ mod tests {
 
     #[test]
     fn text_tables_reshape_and_undo_exactly() {
-        let mut arena = Arena::new();
         let mut grid = Table::grid(2, 2);
         grid.set(0, 0, Some(Cell::value("a")));
         grid.set(0, 1, Some(Cell::value("b")));
         grid.set(1, 0, Some(Cell::value("c")));
         grid.set(1, 1, Some(Cell::value("d")));
-        let handle = arena.insert(Entity::empty("Table", TEXT_TABLE).with_ext(grid.clone()));
-        let id = arena.get(handle).unwrap().id();
-        let read = |arena: &Arena| arena.get(handle).unwrap().ext::<Table>().unwrap().clone();
+        let mut table = grid.clone();
         let mut history = UndoStack::new();
         history
-            .apply(&mut arena, Reshape::insert_rows(id, 1, 1, Some("".into())))
+            .apply(&mut table, Reshape::insert_rows(1, 1, Some("".into())))
             .unwrap();
-        assert_eq!(read(&arena).size(), (3, 2));
-        assert_eq!(read(&arena).text(2, 0), "c");
-        assert_eq!(read(&arena).value(1, 1), Some(&Value::Text(String::new())));
+        assert_eq!(table.size(), (3, 2));
+        assert_eq!(table.text(2, 0), "c");
+        assert_eq!(table.value(1, 1), Some(&Value::Text(String::new())));
         history
             .apply(
-                &mut arena,
-                Reshape::insert_columns(id, 0, 2, Some("".into())),
+                &mut table,
+                Reshape::insert_columns(0, 2, Some("".into())),
             )
             .unwrap();
-        assert_eq!(read(&arena).size(), (3, 4));
-        assert_eq!(read(&arena).columns().len(), 4);
-        assert_eq!(read(&arena).text(0, 2), "a");
+        assert_eq!(table.size(), (3, 4));
+        assert_eq!(table.columns().len(), 4);
+        assert_eq!(table.text(0, 2), "a");
         history
-            .apply(&mut arena, Reshape::remove_columns(id, 3, 1))
+            .apply(&mut table, Reshape::remove_columns(3, 1))
             .unwrap();
         history
-            .apply(&mut arena, Reshape::remove_rows(id, 0, 1))
+            .apply(&mut table, Reshape::remove_rows(0, 1))
             .unwrap();
         assert_eq!(
-            read(&arena).texts(),
+            table.texts(),
             vec![vec!["", "", ""], vec!["", "", "c"]]
         );
         for _ in 0..4 {
-            history.undo(&mut arena).unwrap();
+            history.undo(&mut table).unwrap();
         }
-        assert_eq!(read(&arena), grid);
+        assert_eq!(table, grid);
         for _ in 0..4 {
-            history.redo(&mut arena).unwrap();
+            history.redo(&mut table).unwrap();
         }
-        assert_eq!(read(&arena).size(), (2, 3));
+        assert_eq!(table.size(), (2, 3));
         assert_eq!(column_shares(None, 4), vec![0.25; 4]);
         let widths = Value::List(vec![3.0.into(), 1.0.into()]);
         let shares = column_shares(Some(&widths), 3);

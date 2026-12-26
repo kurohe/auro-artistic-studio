@@ -3,9 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use sue_core::txn::{Batch, SpawnEntity};
-use sue_core::{CHILD, ComponentKind, Entity, EntityId, Properties, RasterTile2D, Relation, Value};
-use sue_model::class;
+use sue_core::{Document, EntityId, Layer, LayerContent, Properties, RasterTile2D, Value};
 use sue_model::picture;
 use sue_platform::write_atomic;
 use sue_wm::export::{ExportDialog, ExportPage, PictureSettings, SoundSettings};
@@ -81,12 +79,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let size = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(picture::size)
+        let size = picture::size(cx.world.current())
             .map(|[width, height]| (width, height));
         let mut settings = self
             .files
@@ -107,7 +100,7 @@ impl SuePaint {
     /// File, Export Animation, Audio: the sound page of the export
     /// settings dialog, for the timeline's sound mixed.
     pub(crate) fn export_audio(&mut self, cx: &mut AppletContext<'_>) {
-        if !self.has_sound(&cx.world.arena) {
+        if !self.has_sound(cx.world.current()) {
             cx.fail(tr!("no-sound-on-the-timeline"));
             return;
         }
@@ -117,17 +110,8 @@ impl SuePaint {
 
     /// `true` when the timeline of the canvas in front has an audio clip
     /// on a track that plays.
-    pub(crate) fn has_sound(&self, arena: &sue_core::Arena) -> bool {
-        self.picture()
-            .and_then(|picture| crate::anim::timeline(arena, picture))
-            .is_some_and(|sequence| {
-                crate::anim::audio_tracks(sequence)
-                    .into_iter()
-                    .any(|index| {
-                        let track = &sequence.tracks[index];
-                        !track.muted && !track.clips().is_empty()
-                    })
-            })
+    pub(crate) fn has_sound(&self, _arena: &sue_core::Document) -> bool {
+        false
     }
 
     /// Writes what the export settings dialog was accepted with.
@@ -142,22 +126,15 @@ impl SuePaint {
                     paper: true,
                     drafts: false,
                 };
-                let Some(flat) = composite::flatten(&cx.world.arena, picture, options) else {
+                let Some(flat) = composite::flatten(cx.world.current(), options) else {
                     cx.fail(tr!("this-picture-has-no-size"));
                     return;
                 };
                 dialog.picture.export(&flat)
             }
             ExportPage::Sound => {
-                self.files.sound = Some(dialog.sound.clone());
-                let Some(pcm) = self
-                    .timeline_here(&cx.world.arena)
-                    .and_then(|(_, sequence, _)| crate::anim::mix(&cx.world.arena, &sequence))
-                else {
-                    cx.fail(tr!("no-sound-on-the-timeline"));
-                    return;
-                };
-                dialog.sound.export(&pcm)
+                cx.fail(tr!("no-sound-on-the-timeline"));
+                return;
             }
         };
         match written {
@@ -316,7 +293,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let Some(psd) = crate::psd_io::to_psd(&cx.world.arena, picture) else {
+        let Some(psd) = crate::psd_io::to_psd(cx.world.current()) else {
             cx.fail(tr!("this-picture-has-no-size"));
             return;
         };
@@ -332,11 +309,8 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let name = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .map_or_else(|_| tr!("picture"), |entity| entity.name().to_owned());
+        let name = sue_model::picture::name(cx.world.current())
+            .map_or_else(|| tr!("picture"), str::to_owned);
         let file = format!("{name}.{ext}");
         if cx.view.interactive {
             // The save dialog asks where; `picked` writes it.
@@ -369,11 +343,8 @@ impl SuePaint {
             cx.request(ShellRequest::Command("file.save_as".to_owned()));
             return;
         }
-        let name = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .map_or_else(|_| tr!("picture"), |entity| entity.name().to_owned());
+        let name = sue_model::picture::name(cx.world.current())
+            .map_or_else(|| tr!("picture"), str::to_owned);
         let saves_clip = crate::clip_io::saves_clip(cx);
         let types = save_as_types(saves_clip);
         let start = self.last_dir.clone().unwrap_or_else(|| export_dir(cx));
@@ -426,7 +397,7 @@ impl SuePaint {
         };
         if matches!(extension.as_str(), "psd" | "psb") {
             // A Photoshop document keeps the layers.
-            let written = crate::psd_io::to_psd(&cx.world.arena, picture)
+            let written = crate::psd_io::to_psd(cx.world.current())
                 .ok_or_else(|| tr!("this-picture-has-no-size"))
                 .and_then(|psd| sue_io::psd::encode_psd(&psd, extension == "psb"));
             match written {
@@ -446,7 +417,7 @@ impl SuePaint {
             paper: true,
             drafts: false,
         };
-        let Some(flat) = composite::flatten(&cx.world.arena, picture, options) else {
+        let Some(flat) = composite::flatten(cx.world.current(), options) else {
             cx.fail(tr!("this-picture-has-no-size"));
             return;
         };
@@ -472,7 +443,7 @@ impl SuePaint {
         };
         match self.clip_paths.get(&picture).cloned() {
             Some(path) => self.write_clip(cx, picture, &path),
-            None => match crate::clip_io::encode(&cx.world.arena, picture) {
+            None => match crate::clip_io::encode(cx.world.current(), picture) {
                 Ok(bytes) => self.export_bytes(cx, bytes, "clip"),
                 Err(error) => cx.fail(tr!("export-failed", error = error)),
             },
@@ -487,7 +458,7 @@ impl SuePaint {
         picture: EntityId,
         path: &Path,
     ) {
-        let (bytes, report) = match crate::clip_io::encode_with_report(&cx.world.arena, picture) {
+        let (bytes, report) = match crate::clip_io::encode_with_report(cx.world.current(), picture) {
             Ok(written) => written,
             Err(error) => {
                 cx.fail(tr!("cannot-save-as", extension = "clip", error = error));
@@ -613,15 +584,7 @@ impl SuePaint {
         if has_extension(path, BRUSHES) {
             self.import_brushes(cx, path);
         } else if has_extension(path, SOUNDS) {
-            let timeline = self
-                .picture()
-                .and_then(|picture| crate::anim::timeline(&cx.world.arena, picture))
-                .is_some();
-            if timeline {
-                self.import_audio(cx, path);
-            } else {
-                cx.fail(tr!("make-timeline-first-animation-timeline-new"));
-            }
+            cx.fail(tr!("make-timeline-first-animation-timeline-new"));
         } else {
             self.open_picked(cx, path, false);
         }
@@ -630,18 +593,6 @@ impl SuePaint {
     pub(crate) fn open_picked(&mut self, cx: &mut AppletContext<'_>, path: &Path, as_layer: bool) {
         if let Some(dir) = path.parent() {
             self.last_dir = Some(dir.to_path_buf());
-        }
-        // A 3D model (dropped on the canvas, or opened) becomes a 3D
-        // layer of the canvas that is open.
-        if self.picture().is_some()
-            && path.extension().is_some_and(|extension| {
-                crate::model3d::EXTENSIONS
-                    .iter()
-                    .any(|known| extension.eq_ignore_ascii_case(known))
-            })
-        {
-            self.import_3d(cx, path);
-            return;
         }
         match sue_platform::fs::read(path) {
             Ok(bytes) => match self.open_bytes(cx, path, &bytes, as_layer) {
@@ -688,9 +639,9 @@ impl SuePaint {
         let target = self.picture().filter(|_| as_layer);
         match target {
             Some(picture) => {
-                let layer = Entity::new(name, rgba).with_class(class::LAYER);
-                let id = layer.id();
-                let spawn = doc::landed(&cx.world.arena, picture, self.layer(), layer);
+                let layer = Layer::new(name, LayerContent::Raster(rgba));
+                let id = layer.id;
+                let spawn = doc::landed(cx.world.current(), self.layer(), layer);
                 if Self::apply(cx, spawn)
                     && let Some(doc) = self.doc_mut()
                 {
@@ -699,38 +650,27 @@ impl SuePaint {
             }
             None => {
                 let (width, height) = (rgba.width(), rgba.height());
-                // The canvas says which file it came from and how large
-                // that was, as a picture read by ingest does. Nothing else
-                // of the file is kept: the canvas holds its pixels.
-                let image = Entity::empty(name.clone(), class::IMAGE)
-                    .with_property(picture::WIDTH, i64::from(width))
-                    .with_property(picture::HEIGHT, i64::from(height))
-                    .with_property(picture::DPI, 72.0)
-                    .with_meta(sue_io::meta::SOURCE, path.display().to_string())
-                    .with_meta(sue_io::meta::BYTES, bytes.len().to_string());
-                let picture_id = image.id();
-                let layer = Entity::new(name.clone(), rgba).with_class(class::LAYER);
-                let layer_id = layer.id();
-                let edit = Batch::new(tr!("open-3", file = file))
-                    .then(SpawnEntity::new(image))
-                    .then(
-                        SpawnEntity::new(layer).with_relation(
-                            Relation::new(picture_id, CHILD, layer_id)
-                                .ordered(sue_core::OrderKey::default()),
-                        ),
+                // Opening makes a new document, so there is no edit to undo.
+                let document = Document {
+                    properties: Properties::default()
+                        .with(picture::NAME, name.clone())
+                        .with(picture::WIDTH, i64::from(width))
+                        .with(picture::HEIGHT, i64::from(height))
+                        .with(picture::DPI, 72.0),
+                    layers: vec![Layer::new(name, LayerContent::Raster(rgba))],
+                };
+                let picture_id = cx.world.open(document);
+                cx.world.current = Some(picture_id);
+                self.activate(&cx.world, picture_id);
+                self.saved_at.insert(picture_id, cx.history.cursor());
+                if super::saving::writes_back(path, bytes, format) {
+                    self.opened_from(
+                        picture_id,
+                        super::saving::SaveTarget::Picture {
+                            path: path.to_path_buf(),
+                            merge_ok: false,
+                        },
                     );
-                if Self::apply(cx, edit) {
-                    self.activate(&cx.world.arena, picture_id);
-                    self.saved_at.insert(picture_id, cx.history.cursor());
-                    if super::saving::writes_back(path, bytes, format) {
-                        self.opened_from(
-                            picture_id,
-                            super::saving::SaveTarget::Picture {
-                                path: path.to_path_buf(),
-                                merge_ok: false,
-                            },
-                        );
-                    }
                 }
             }
         }
@@ -754,10 +694,9 @@ impl SuePaint {
     }
 
     /// Opens a Clip Studio file as a new canvas with its layers, or into
-    /// the current canvas. A file Sue 0.0.75 wrote comes back whole from
-    /// the Sue project it carries, while its layers still match it. Save
-    /// on the new canvas asks once where to go; the status bar says what
-    /// became of layers that did not convert exactly.
+    /// the current canvas. Save on the new canvas asks once where to go;
+    /// the status bar says what became of layers that did not convert
+    /// exactly.
     pub(super) fn open_clip(
         &mut self,
         cx: &mut AppletContext<'_>,
@@ -773,7 +712,7 @@ impl SuePaint {
             let doc = sue_io::clip::read(bytes).map_err(failed)?;
             let current = self.doc().and_then(|doc| doc.layer);
             let (edit, report) =
-                crate::clip_io::into_picture(&cx.world.arena, picture, current, &doc, &label)
+                crate::clip_io::into_picture(cx.world.current(), picture, current, &doc, &label)
                     .map_err(failed)?;
             if Self::apply(cx, edit) && !report.exact() {
                 cx.notify(tr!(
@@ -784,23 +723,19 @@ impl SuePaint {
             }
             return Ok(());
         }
-        let (opened, report) =
-            crate::clip_io::open(&cx.world.arena, bytes, name, &label).map_err(failed)?;
-        let (edit, picture) = match opened {
-            crate::clip_io::Opened::Copy(edit, picture) => (edit, picture),
-            crate::clip_io::Opened::Layers(edit, picture) => (Some(edit), picture),
-        };
-        if edit.is_none_or(|edit| Self::apply(cx, edit)) {
-            self.activate(&cx.world.arena, picture);
+        let (edit, picture, report) = crate::clip_io::open(bytes, name, &label).map_err(failed)?;
+        if Self::apply(cx, edit) {
+            cx.world.current = Some(picture);
+            self.activate(&cx.world, picture);
             self.saved_at.insert(picture, cx.history.cursor());
             self.opened_from(
                 picture,
                 super::saving::SaveTarget::ClipAsk(path.to_path_buf()),
             );
-            if let Some(top) = doc::layers(&cx.world.arena, picture)
+            if let Some(top) = doc::layers(cx.world.current())
                 .iter()
                 .rev()
-                .find(|info| !doc::is_folder(&cx.world.arena, info.id))
+                .find(|info| !doc::is_folder(cx.world.current(), info.id))
                 .map(|info| info.id)
                 && let Some(doc) = self.doc_mut()
                 && doc.layer.is_none()

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use sue_platform::time::Instant;
 
 use egui::Ui;
-use sue_core::{Arena, AssetHandle, CoreError, Entity, ReversibleTransaction, TxnError, UndoStack};
+use sue_core::{CoreError, EntityId, Layer, ReversibleTransaction, TxnError, UndoStack};
 use sue_platform::{AudioSink, FormFactor, TextureUpload};
 use sue_rice::{HardwareProfile, RiceDeclaration, RiceSchema, SetRiceValue};
 
@@ -521,7 +521,7 @@ pub fn step_history(
 
 /// Everything an applet may touch during a call.
 pub struct AppletContext<'a> {
-    /// The arena and the live rice.
+    /// The open documents and the live rice.
     pub world: &'a mut World,
     /// The undo tree of the document in focus: each studio and tool keeps
     /// one per document it works on (Sue Paint one per canvas), so undo
@@ -559,12 +559,6 @@ impl AppletContext<'_> {
     #[must_use]
     pub fn rice(&self) -> &RiceSchema {
         &self.world.rice
-    }
-
-    /// The arena.
-    #[must_use]
-    pub fn arena(&self) -> &Arena {
-        &self.world.arena
     }
 
     /// Applies `txn` and records it in the global history, closing any open
@@ -611,19 +605,20 @@ impl AppletContext<'_> {
         }
     }
 
-    /// Records rich text typed into `handle` (entity `id`) whose formatting
-    /// component moved with it: `before` is that component as it was before
-    /// `ops`, so one undo step puts back both.
+    /// Records rich text typed into a layer whose property `key` moved with
+    /// it: `before` is its value before `ops`, so one undo step puts back
+    /// both.
     pub fn record_rich_typing(
         &mut self,
-        handle: AssetHandle,
-        id: sue_core::EntityId,
+        document: EntityId,
+        layer: EntityId,
         ops: Vec<sue_core::txn::TextOp>,
-        before: Box<dyn sue_core::Component>,
+        key: &str,
+        before: Option<sue_core::Value>,
     ) {
         let now = self.view.now;
         self.typing
-            .record_with(self.history, handle, id, ops, before, now);
+            .record_with(self.history, document, layer, ops, key, before, now);
     }
 
     /// Records typing already done in place that is not a text buffer's (a
@@ -720,8 +715,8 @@ pub trait SueApplet: Send {
     /// `true` if this studio or tool works on `entity`: a file opened
     /// anywhere goes to the first that takes it, and the Sue menu's Send To
     /// offers every other one.
-    fn accepts(&self, entity: &Entity) -> bool {
-        let _ = entity;
+    fn accepts(&self, layer: &Layer) -> bool {
+        let _ = layer;
         false
     }
 
@@ -745,8 +740,8 @@ pub trait SueApplet: Send {
     /// undo in one canvas or file never takes back another's changes. The
     /// entity in [`Self::focus`] by default; `None` shares one history for
     /// the whole studio or tool.
-    fn history_scope(&self, arena: &sue_core::Arena) -> Option<sue_core::EntityId> {
-        let _ = arena;
+    fn history_scope(&self, world: &World) -> Option<EntityId> {
+        let _ = world;
         self.focus()
     }
 
@@ -804,8 +799,8 @@ pub trait SueApplet: Send {
     /// Work open in this applet with changes not saved, as (key, name)
     /// pairs: Sue asks about each before it quits, as Clip Studio Paint
     /// does ("Illustration has been changed. Do you want to save it?").
-    fn unsaved(&self, arena: &sue_core::Arena) -> Vec<(String, String)> {
-        let _ = arena;
+    fn unsaved(&self, world: &World) -> Vec<(String, String)> {
+        let _ = world;
         Vec::new()
     }
 
@@ -819,15 +814,15 @@ pub trait SueApplet: Send {
     /// in it, as the program it models shows it (Sue Paint's is Clip Studio
     /// Paint's: the file, its size and resolution, the zoom and the color
     /// profile, then the studio's name). `None` keeps the title `Sue`.
-    fn window_title(&self, arena: &sue_core::Arena) -> Option<String> {
-        let _ = arena;
+    fn window_title(&self, world: &World) -> Option<String> {
+        let _ = world;
         None
     }
 
     /// What the Sue menu offers from this applet for `focus` (the entity
     /// the open studio or tool works on). `current` is `true` when this
     /// applet fills the page.
-    fn sue_actions(&self, focus: Option<&Entity>, current: bool) -> Vec<SueAction> {
+    fn sue_actions(&self, focus: Option<&Layer>, current: bool) -> Vec<SueAction> {
         let _ = (focus, current);
         Vec::new()
     }

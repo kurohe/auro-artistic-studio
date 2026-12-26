@@ -1,5 +1,6 @@
 //! What the timeline commands do.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use super::*;
 
 // ----- Run: cels and keys ----------------------------------------------------
@@ -8,18 +9,18 @@ use super::*;
 /// picked cel is in, or the timeline's current one), as its top cel; with
 /// no folder, into a new one.
 pub(super) fn cel_new(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let folder = here
         .timeline
         .as_ref()
-        .and_then(|(sequence, _)| paint.cel_target(&cx.world.arena, sequence, here.track));
+        .and_then(|(sequence, _)| paint.cel_target(cx.world.current(), sequence, here.track));
     let folder = match folder {
         Some(folder) => folder,
         None => {
             let opened = here.timeline.is_none();
-            let (edit, folder, _) = anim::add_folder(&cx.world.arena, here.picture, paint.layer());
+            let (edit, folder, _) = anim::add_folder(cx.world.current(), here.picture, paint.layer());
             if !SuePaint::apply(cx, edit) {
                 return;
             }
@@ -29,11 +30,11 @@ pub(super) fn cel_new(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<
             folder
         }
     };
-    match anim::new_cel(&cx.world.arena, here.picture, folder, here.frame) {
+    match anim::new_cel(cx.world.current(), here.picture, folder, here.frame) {
         Ok((edit, cel)) => {
             if SuePaint::apply(cx, edit) {
                 let track = paint
-                    .timeline_here(&cx.world.arena)
+                    .timeline_here(cx.world.current())
                     .and_then(|(_, sequence, _)| anim::track_of(&sequence, folder));
                 if let Some(doc) = paint.doc_mut() {
                     doc.layer = Some(cel);
@@ -48,7 +49,7 @@ pub(super) fn cel_new(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<
 /// Assign Animation Cel and Add Keyframe: the current track shows the
 /// current layer from the current frame on.
 pub(super) fn cel_assign(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let (Some((sequence, length)), Some(layer)) =
@@ -57,7 +58,7 @@ pub(super) fn cel_assign(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call:
         cx.fail(tr!("make-timeline-pick-layer-first"));
         return;
     };
-    if !anim::may_show(&cx.world.arena, &sequence, here.track, layer) {
+    if !anim::may_show(cx.world.current(), &sequence, here.track, layer) {
         cx.notify(tr!("only-cels-of-this-animation-folder"));
         return;
     }
@@ -80,7 +81,7 @@ pub(super) fn cel_assign(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call:
 
 /// Delete Keyframe: the current track's key on the current frame goes.
 pub(super) fn key_delete(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     if let Some((sequence, length)) = here.timeline {
@@ -95,7 +96,7 @@ pub(super) fn key_delete(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 /// Insert Frame and Delete Frame: every track moves by one frame from the
 /// current one, and the timeline grows or shrinks with it.
 pub(super) fn frame_insert_delete(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let Some((sequence, length)) = here.timeline else {
@@ -125,7 +126,7 @@ pub(super) fn frame_insert_delete(paint: &mut SuePaint, cx: &mut AppletContext<'
 /// Select Previous Cel and Select Next Cel: to the current track's key
 /// before or after the current frame.
 pub(super) fn cel_step(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     if let Some((sequence, _)) = &here.timeline
@@ -141,19 +142,19 @@ pub(super) fn cel_step(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: C
         };
         if let Some((frame, _)) = to {
             paint.cel_lock = None;
-            paint.go_to_frame(&cx.world.arena, i64::from(*frame));
+            paint.go_to_frame(cx.world.current(), i64::from(*frame));
         }
     }
 }
 
 /// Lock Current Animation Cel as Editing Target, and back.
 pub(super) fn cel_lock(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
     paint.cel_lock = match paint.cel_lock {
         Some(_) => None,
-        None => paint.editing_cel(&cx.world.arena),
+        None => paint.editing_cel(cx.world.current()),
     };
 }
 
@@ -161,13 +162,13 @@ pub(super) fn cel_lock(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call
 
 /// A camera key at the current frame, from the camera as it is shown.
 pub(super) fn camera_key(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    if let Some(folder) = paint.camera_folder(&cx.world.arena) {
-        let camera = paint.camera_now(&cx.world.arena, folder);
-        let (_, time) = paint.frame_time(&cx.world.arena);
-        let edit = crate::camera::key(&cx.world.arena, folder, time, camera);
+    if let Some(folder) = paint.camera_folder(cx.world.current()) {
+        let camera = paint.camera_now(cx.world.current(), folder);
+        let (_, time) = paint.frame_time(cx.world.current());
+        let edit = crate::camera::key(cx.world.current(), folder, time, camera);
         SuePaint::apply(cx, edit);
         paint.camera_pending = None;
     }
@@ -175,12 +176,12 @@ pub(super) fn camera_key(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 
 /// The camera key at the current frame goes.
 pub(super) fn camera_unkey(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    if let Some(folder) = paint.camera_folder(&cx.world.arena) {
-        let (_, time) = paint.frame_time(&cx.world.arena);
-        if let Some(edit) = crate::camera::delete_key(&cx.world.arena, folder, time) {
+    if let Some(folder) = paint.camera_folder(cx.world.current()) {
+        let (_, time) = paint.frame_time(cx.world.current());
+        if let Some(edit) = crate::camera::delete_key(cx.world.current(), folder, time) {
             SuePaint::apply(cx, edit);
         }
         paint.camera_pending = None;
@@ -194,7 +195,7 @@ pub(super) fn camera_value_set(paint: &mut SuePaint, cx: &mut AppletContext<'_>,
         return;
     };
     paint.camera_pending = None;
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     if paint.here(arena).is_none() || paint.doc().is_none_or(|doc| doc.frame != frame) {
         return;
     }
@@ -215,21 +216,20 @@ pub(super) fn camera_value_key(paint: &mut SuePaint, cx: &mut AppletContext<'_>,
     else {
         return;
     };
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    let Some(folder) = paint.camera_folder(&cx.world.arena) else {
+    let Some(folder) = paint.camera_folder(cx.world.current()) else {
         return;
     };
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     let (frame, time) = paint.frame_time(arena);
     let edit = if crate::camera::keyed(arena, folder, channel, time) {
         crate::camera::delete_value_key(arena, folder, channel, time)
     } else {
         let size = paint
             .picture()
-            .and_then(|picture| arena.get_by_id(picture).ok())
-            .and_then(sue_model::picture::size)
+            .and_then(|_| sue_model::picture::size(arena))
             .unwrap_or([0, 0]);
         let mut values = crate::camera::values(arena, folder, Some(time), size);
         // What is shown: a value being set, else a camera being moved.
@@ -277,16 +277,16 @@ pub(super) fn camera_value_key(paint: &mut SuePaint, cx: &mut AppletContext<'_>,
 
 /// Enable Onion Skin, and back.
 pub(super) fn onion(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.onion = !paint.onion;
     }
 }
 
 /// Onion Skin Settings, in a dialog.
 pub(super) fn onion_settings(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(here) = paint.here(&cx.world.arena) {
+    if let Some(here) = paint.here(cx.world.current()) {
         paint.dialog = Some(crate::dialogs::Dialog::Onion(anim::Onion::of(
-            &cx.world.arena,
+            cx.world.current(),
             here.picture,
         )));
     }
@@ -294,7 +294,7 @@ pub(super) fn onion_settings(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _
 
 /// Play, and Stop while it plays.
 pub(super) fn play(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
     let now = cx.view.now;
@@ -308,14 +308,14 @@ pub(super) fn play(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>
 
 /// Loop playback, and back.
 pub(super) fn looping(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.looping = !paint.looping;
     }
 }
 
 /// Go to Start, Go to End, Previous Frame and Next Frame.
 pub(super) fn go(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let to = match call.name {
@@ -324,36 +324,34 @@ pub(super) fn go(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_
         "anim.prev" => i64::from(here.frame) - 1,
         _ => i64::from(here.frame) + 1,
     };
-    paint.go_to_frame(&cx.world.arena, to);
+    paint.go_to_frame(cx.world.current(), to);
 }
 
 // ----- Run: the light table --------------------------------------------------
 
 /// Enable Light Table, and back.
 pub(super) fn light_table(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.light_table = !paint.light_table;
     }
 }
 
 /// The picked layer goes on the light table of the cel being drawn.
 pub(super) fn light_register(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    let (Some(cel), Some(layer)) = (paint.editing_cel(&cx.world.arena), paint.layer()) else {
+    let (Some(cel), Some(layer)) = (paint.editing_cel(cx.world.current()), paint.layer()) else {
         cx.notify(tr!("go-frame-cel-give-light-table"));
         return;
     };
     if cel == layer {
         cx.notify(tr!("pick-layer-trace-layer-palette-then"));
-    } else if anim::light_table(&cx.world.arena, cel).contains(&layer) {
+    } else if anim::light_table(cx.world.current(), cel).contains(&layer) {
         cx.notify(tr!("layer-cels-light-table-already"));
     } else {
         // Last on the table, after the layers already on it.
-        let order = cx
-            .world
-            .arena
+        let order = cx.world.current()
             .relations()
             .next_order(cel, anim::LIGHT_TABLE);
         let edit = Edit::new(tr!("register-to-light-table")).then(Relate::new(
@@ -376,19 +374,19 @@ pub(super) fn light_register(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _
 
 /// The light table's layers in the reverse order.
 pub(super) fn light_reverse(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    if let Some(cel) = paint.editing_cel(&cx.world.arena)
-        && anim::light_table(&cx.world.arena, cel).len() > 1
+    if let Some(cel) = paint.editing_cel(cx.world.current())
+        && anim::light_table(cx.world.current(), cel).len() > 1
     {
-        SuePaint::apply(cx, anim::reversed(&cx.world.arena, cel));
+        SuePaint::apply(cx, anim::reversed(cx.world.current(), cel));
     }
 }
 
 /// The light table's color mode, and back.
 pub(super) fn light_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.light_color = !paint.light_color;
     }
 }
@@ -396,7 +394,7 @@ pub(super) fn light_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
 /// Show the general light table, and back; showing it turns the light
 /// table on.
 pub(super) fn light_general(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
     paint.light_general = !paint.light_general;
@@ -407,14 +405,14 @@ pub(super) fn light_general(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _:
 
 /// Switch Opacity Target, and back.
 pub(super) fn light_opacity_target(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.opacity_general = !paint.opacity_general;
     }
 }
 
 /// The Light Table tool, and back.
 pub(super) fn light_tool(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
     paint.light_tool = !paint.light_tool;
@@ -425,15 +423,15 @@ pub(super) fn light_tool(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 
 /// Every layer on the light tables back where it was placed first.
 pub(super) fn light_reset(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let mut layers = paint
-        .editing_cel(&cx.world.arena)
-        .map(|cel| anim::light_table(&cx.world.arena, cel))
+        .editing_cel(cx.world.current())
+        .map(|cel| anim::light_table(cx.world.current(), cel))
         .unwrap_or_default();
-    layers.extend(anim::general_light_table(&cx.world.arena, here.picture));
-    let edit = anim::reset_places(&cx.world.arena, &layers);
+    layers.extend(anim::general_light_table(cx.world.current(), here.picture));
+    let edit = anim::reset_places(cx.world.current(), &layers);
     if !edit.is_empty() {
         SuePaint::apply(cx, edit);
     }
@@ -441,14 +439,14 @@ pub(super) fn light_reset(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
 
 /// The picked layer goes on the general light table.
 pub(super) fn light_register_general(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let Some(layer) = paint.layer() else {
         cx.notify(tr!("pick-layer-trace-layer-palette-then"));
         return;
     };
-    if anim::general_light_table(&cx.world.arena, here.picture).contains(&layer) {
+    if anim::general_light_table(cx.world.current(), here.picture).contains(&layer) {
         cx.notify(tr!("layer-cels-light-table-already"));
     } else if SuePaint::apply(cx, anim::register_general(here.picture, layer)) {
         paint.light_table = true;
@@ -459,10 +457,10 @@ pub(super) fn light_register_general(paint: &mut SuePaint, cx: &mut AppletContex
 /// Select and Register File: a picture file picked to go on the light
 /// table of the cel being drawn.
 pub(super) fn light_file(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    if paint.editing_cel(&cx.world.arena).is_none() {
+    if paint.editing_cel(cx.world.current()).is_none() {
         cx.notify(tr!("go-frame-cel-see-light-table"));
         return;
     }
@@ -483,18 +481,18 @@ pub(super) fn light_file(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Ca
 
 /// Show the cel's light table, and back.
 pub(super) fn light_cel(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.light_cel = !paint.light_cel;
     }
 }
 
 /// The picked layer leaves the light table of the cel being drawn.
 pub(super) fn light_deregister(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    if let (Some(cel), Some(layer)) = (paint.editing_cel(&cx.world.arena), paint.layer())
-        && anim::light_table(&cx.world.arena, cel).contains(&layer)
+    if let (Some(cel), Some(layer)) = (paint.editing_cel(cx.world.current()), paint.layer())
+        && anim::light_table(cx.world.current(), cel).contains(&layer)
     {
         SuePaint::apply(cx, anim::deregister(cel, &[layer]));
     } else {
@@ -504,11 +502,11 @@ pub(super) fn light_deregister(paint: &mut SuePaint, cx: &mut AppletContext<'_>,
 
 /// Every layer leaves the light table of the cel being drawn.
 pub(super) fn light_clear(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_none() {
+    if paint.here(cx.world.current()).is_none() {
         return;
     }
-    if let Some(cel) = paint.editing_cel(&cx.world.arena) {
-        let layers = anim::light_table(&cx.world.arena, cel);
+    if let Some(cel) = paint.editing_cel(cx.world.current()) {
+        let layers = anim::light_table(cx.world.current(), cel);
         if !layers.is_empty() {
             SuePaint::apply(cx, anim::deregister(cel, &layers));
         }
@@ -520,7 +518,7 @@ pub(super) fn light_clear(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
 /// The cels of `folder` in timeline order: those its track shows, in the
 /// order they first show, then the ones it does not show, bottom first.
 pub(super) fn in_timeline_order(
-    arena: &Arena,
+    arena: &Document,
     picture: EntityId,
     sequence: &Sequence,
     folder: EntityId,
@@ -547,12 +545,12 @@ pub(super) fn in_timeline_order(
 
 /// The edit that names `cels` 1, 2, 3 and so on in their order, leaving
 /// alone a cel that already has its number; empty when every one has.
-pub(super) fn numbered(arena: &Arena, cels: &[EntityId], label: &str) -> Edit {
+pub(super) fn numbered(arena: &Document, cels: &[EntityId], label: &str) -> Edit {
     let mut edit = Edit::new(label);
     for (index, cel) in cels.iter().enumerate() {
         let name = (index + 1).to_string();
         if arena
-            .get_by_id(*cel)
+            .find_layer(*cel)
             .is_ok_and(|entity| entity.name() != name)
         {
             edit = edit.then(sue_core::txn::Rename::new(*cel, name));
@@ -567,14 +565,14 @@ pub(super) fn numbered(arena: &Arena, cels: &[EntityId], label: &str) -> Edit {
 /// shows come first, in the order they first show; in layer order the
 /// bottom cel is 1.
 pub(super) fn rename_cels(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let Some((sequence, _)) = &here.timeline else {
         cx.fail(tr!("make-timeline-first-animation-timeline-new"));
         return;
     };
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     let Some(folder) = paint.cel_target(arena, sequence, here.track) else {
         cx.notify(tr!("no-animation-folder-to-rename-cels"));
         return;
@@ -600,7 +598,7 @@ pub(super) fn rename_cels(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call
 
 /// Works while the canvas has a timeline.
 pub(super) fn on_timeline(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    super::super::when(paint.timeline_here(facts.arena).is_some())
+    super::super::when(paint.timeline_here(facts.document).is_some())
 }
 
 /// Checked while the timeline is on.
@@ -694,7 +692,7 @@ pub(super) fn clip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<
 
 /// A timeline label at the frame shown, in a dialog.
 pub(super) fn label(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.timeline_here(&cx.world.arena).is_some() {
+    if paint.timeline_here(cx.world.current()).is_some() {
         paint.ask_label(cx);
     } else {
         cx.fail(tr!("make-timeline-first-animation-timeline-new"));
@@ -713,14 +711,14 @@ pub(super) fn cel_assign_many(paint: &mut SuePaint, cx: &mut AppletContext<'_>, 
 
 /// Create All Supported Cels: the cels the frames name, made.
 pub(super) fn cel_create_supported(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.timeline_here(&cx.world.arena).is_some() {
+    if paint.timeline_here(cx.world.current()).is_some() {
         paint.create_supported_cels(cx);
     }
 }
 
 /// Edit Layers with Active Keyframes, and back.
 pub(super) fn key_edit_keyed(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.edit_keyed = !paint.edit_keyed;
     }
 }
@@ -818,7 +816,7 @@ pub(super) fn key_ease(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: C
 /// Every key of the current layer taken away (Delete all keyframes).
 pub(super) fn key_delete_all(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     if let Some(layer) = paint.layer()
-        && let Some(edit) = crate::anim::motion::delete_all_keys(&cx.world.arena, layer)
+        && let Some(edit) = crate::anim::motion::delete_all_keys(cx.world.current(), layer)
     {
         SuePaint::apply(cx, edit);
     }
@@ -832,8 +830,8 @@ pub(super) fn keyframes(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Cal
 pub(super) fn keyframes_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     flag(paint.layer().is_some_and(|layer| {
         facts
-            .arena
-            .get_by_id(layer)
+            .document
+            .find_layer(layer)
             .is_ok_and(anim::motion::keyframes_on)
     }))
 }
@@ -845,7 +843,7 @@ pub(super) fn audio_settings(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _
 
 /// Mutes, unmutes or takes away the audio track picked.
 pub(super) fn audio_track(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some((_, sequence, _)) = paint.timeline_here(&cx.world.arena) else {
+    let Some((_, sequence, _)) = paint.timeline_here(cx.world.current()) else {
         return;
     };
     let audio = anim::audio_tracks(&sequence);
@@ -875,7 +873,7 @@ pub(super) fn export_audio(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: 
 /// The timeline has sound.
 pub(super) fn has_sound(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     let sound = paint
-        .timeline_here(facts.arena)
+        .timeline_here(facts.document)
         .is_some_and(|(_, sequence, _)| !anim::audio_tracks(&sequence).is_empty());
     if sound {
         ItemState::on()
@@ -911,7 +909,7 @@ pub(super) const fn c(
 
 /// The cels of the folder of the current track: its track, when it is an
 /// animation folder's.
-pub(super) fn folder_track(paint: &SuePaint, arena: &Arena) -> Option<(sue_model::Sequence, usize)> {
+pub(super) fn folder_track(paint: &SuePaint, arena: &Document) -> Option<(sue_model::Sequence, usize)> {
     let (_, sequence, _) = paint.timeline_here(arena)?;
     let track = paint.doc()?.track;
     anim::folders(&sequence)

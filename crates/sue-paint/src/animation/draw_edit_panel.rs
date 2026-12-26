@@ -4,6 +4,7 @@
 //! labels, the playback range, keyframes, New Timeline and Change
 //! Settings). Every change to the picture is one undo step.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_core::txn::SetProperty;
 use sue_core::{EntityId, Time};
 use sue_model::Sequence;
@@ -77,7 +78,7 @@ impl SuePaint {
 
     /// Does what the palette asked for.
     pub(crate) fn timeline_action(&mut self, cx: &mut AppletContext<'_>, action: Action) {
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         match action {
@@ -85,7 +86,7 @@ impl SuePaint {
                 if let Some(doc) = self.doc_mut() {
                     doc.track = track;
                 }
-                self.go_to_frame(&cx.world.arena, i64::from(frame));
+                self.go_to_frame(cx.world.current(), i64::from(frame));
                 // A blank there picks the folder itself, as the Layer
                 // palette does, so the two stay in step; a layer track
                 // picks its layer.
@@ -94,7 +95,7 @@ impl SuePaint {
                     anim::cel_at(row, sequence.rate, frame)
                         .filter(|_| row.kind == anim::CELS)
                         .map(|cel| {
-                            super::playback::drawn_in(&cx.world.arena, picture, cel, current)
+                            super::playback::drawn_in(cx.world.current(), picture, cel, current)
                         })
                         .or_else(|| anim::track_folder(row))
                         .or_else(|| anim::setup::track_layer(row))
@@ -107,13 +108,13 @@ impl SuePaint {
                 if let Some(doc) = self.doc_mut() {
                     doc.track = track;
                 }
-                if cel.is_some_and(|cel| !anim::may_show(&cx.world.arena, &sequence, track, cel)) {
+                if cel.is_some_and(|cel| !anim::may_show(cx.world.current(), &sequence, track, cel)) {
                     cx.notify(tr!("only-cels-of-this-animation-folder"));
                 } else {
                     let changed = anim::assign(&sequence, track, frame, cel, picture, length);
                     Self::apply(cx, anim::set(picture, changed, &tr!("specify-cels")));
                 }
-                self.go_to_frame(&cx.world.arena, i64::from(frame));
+                self.go_to_frame(cx.world.current(), i64::from(frame));
             }
             Action::Select(selection) => {
                 if let Some(track) = selection.tracks.first().copied()
@@ -144,7 +145,7 @@ impl SuePaint {
                         start: to,
                         end: to + selection.span(),
                     });
-                    self.go_to_frame(&cx.world.arena, i64::from(to));
+                    self.go_to_frame(cx.world.current(), i64::from(to));
                 }
             }
             Action::MoveKey { track, from, to } => {
@@ -158,16 +159,16 @@ impl SuePaint {
                 };
                 if Self::apply(cx, anim::set(picture, moved, &tr!("move-cels"))) {
                     self.anim_ui.selection = Some(Selection::dragged(vec![track], to, to));
-                    self.go_to_frame(&cx.world.arena, i64::from(to));
+                    self.go_to_frame(cx.world.current(), i64::from(to));
                 }
             }
             Action::MoveKeyframe { layer, from, to } => {
                 let time = |frame: u32| Time::from_frames(i64::from(frame), sequence.rate);
                 if let Some(edit) =
-                    anim::motion::move_key(&cx.world.arena, layer, time(from), time(to))
+                    anim::motion::move_key(cx.world.current(), layer, time(from), time(to))
                     && Self::apply(cx, edit)
                 {
-                    self.go_to_frame(&cx.world.arena, i64::from(to));
+                    self.go_to_frame(cx.world.current(), i64::from(to));
                 }
             }
             Action::Eye(track, visible) => {
@@ -229,10 +230,10 @@ impl SuePaint {
                 Self::apply(cx, crate::doc::set(folder, crate::doc::OPEN, open));
             }
             Action::Switch(aside) => {
-                if let Some(edit) = anim::setup::switch_timeline(&cx.world.arena, picture, aside) {
+                if let Some(edit) = anim::setup::switch_timeline(cx.world.current(), picture, aside) {
                     Self::apply(cx, edit);
                     self.anim_ui.selection = None;
-                    self.go_to_frame(&cx.world.arena, 0);
+                    self.go_to_frame(cx.world.current(), 0);
                 }
             }
         }
@@ -241,7 +242,7 @@ impl SuePaint {
     /// Edit, Cut, Copy, Paste and Delete on the timeline (`what`): the
     /// frames picked, or the frame shown on the current track.
     pub(crate) fn timeline_clipboard(&mut self, cx: &mut AppletContext<'_>, what: &str) {
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
@@ -259,7 +260,7 @@ impl SuePaint {
             .map(|index| {
                 target(*index).map_or_else(Vec::new, |layer| {
                     anim::motion::copy_keys(
-                        &cx.world.arena,
+                        cx.world.current(),
                         layer,
                         sequence.rate,
                         selection.start,
@@ -291,7 +292,7 @@ impl SuePaint {
                 }
                 // Paste lands at the frame shown, on the tracks picked.
                 let at = self.doc().map_or(selection.start, |doc| doc.frame);
-                let arena = &cx.world.arena;
+                let arena = cx.world.current();
                 let (changed, new_length) = editing::paste(
                     &sequence,
                     &self.anim_ui.clipboard,
@@ -326,7 +327,7 @@ impl SuePaint {
     /// (`what`) on the current track at the frame shown (Merge: over the
     /// frames picked).
     pub(crate) fn timeline_clip(&mut self, cx: &mut AppletContext<'_>, what: &str) {
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
@@ -371,7 +372,7 @@ impl SuePaint {
     /// `reverse-sheet`, or `none` to take it away) on the current track at
     /// the frame shown.
     pub(crate) fn timeline_track_label(&mut self, cx: &mut AppletContext<'_>, kind: &str) {
-        let Some((picture, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let (frame, track) = self.doc().map_or((0, 0), |doc| (doc.frame, doc.track));
@@ -389,7 +390,7 @@ impl SuePaint {
     /// Opens a named track label at the frame shown on the current track
     /// (Create Track Label): its name and its range.
     pub(crate) fn ask_track_note(&mut self, cx: &mut AppletContext<'_>) {
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
@@ -415,7 +416,7 @@ impl SuePaint {
 
     /// Keeps a named track label; an empty name takes it away.
     pub(crate) fn track_note_ok(&mut self, cx: &mut AppletContext<'_>, form: &TrackNoteForm) {
-        let Some((picture, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let range = if form.range { form.frames.max(1) } else { 1 };
@@ -429,19 +430,19 @@ impl SuePaint {
     /// Asks which cels the picked animation folder's track shows from the
     /// frame shown on, and how (Assign Multiple Cels).
     pub(crate) fn ask_assign_many(&mut self, cx: &mut AppletContext<'_>) {
-        let Some((picture, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, _)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
         let (frame, track) = self.doc().map_or((0, 0), |doc| (doc.frame, doc.track));
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let Some(folder) = sequence.tracks.get(track).and_then(anim::track_folder) else {
             cx.fail(tr!("pick-animation-folder-track"));
             return;
         };
         let name_of = |id: sue_core::EntityId| {
             arena
-                .get_by_id(id)
+                .find_layer(id)
                 .map(|entity| entity.name().to_owned())
                 .unwrap_or_default()
         };
@@ -466,16 +467,16 @@ impl SuePaint {
     /// one step; names with no cel yet are kept for Create All Supported
     /// Cels.
     pub(crate) fn assign_many_ok(&mut self, cx: &mut AppletContext<'_>, form: &AssignManyForm) {
-        let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, length)) = self.timeline_here(cx.world.current()) else {
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let Some(folder) = sequence.tracks.get(form.track).and_then(anim::track_folder) else {
             return;
         };
         let cels: Vec<(String, sue_core::EntityId)> = anim::cels(arena, picture, folder)
             .into_iter()
-            .filter_map(|cel| Some((arena.get_by_id(cel).ok()?.name().to_owned(), cel)))
+            .filter_map(|cel| Some((arena.find_layer(cel).ok()?.name().to_owned(), cel)))
             .collect();
         let names: Vec<String> = cels.iter().map(|(name, _)| name.clone()).collect();
         let picks: Vec<editing::CelPick> = editing::cel_list(&form.cels, &names)
@@ -516,7 +517,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        match anim::cels::create_supported_cels(&cx.world.arena, picture) {
+        match anim::cels::create_supported_cels(cx.world.current(), picture) {
             Ok(Some(edit)) => {
                 Self::apply(cx, edit);
             }
@@ -531,7 +532,7 @@ impl SuePaint {
             return;
         };
         let frame = self.doc().map_or(0, |doc| doc.frame);
-        let name = anim::setup::labels(&cx.world.arena, picture)
+        let name = anim::setup::labels(cx.world.current(), picture)
             .into_iter()
             .find(|label| label.frame == frame)
             .map(|label| label.name)
@@ -544,7 +545,7 @@ impl SuePaint {
 
     /// Insert Frame asks how many frames, on which tracks and how.
     pub(crate) fn ask_insert_frames(&mut self, cx: &mut AppletContext<'_>) {
-        if self.timeline_here(&cx.world.arena).is_none() {
+        if self.timeline_here(cx.world.current()).is_none() {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         }
@@ -563,7 +564,7 @@ impl SuePaint {
     /// Clip the new frames are blank and the cel showing at the frame
     /// shows again after them.
     pub(crate) fn insert_frames(&mut self, cx: &mut AppletContext<'_>, form: &InsertForm) {
-        let Some((picture, out, new_length)) = self.inserted(&cx.world.arena, form) else {
+        let Some((picture, out, new_length)) = self.inserted(cx.world.current(), form) else {
             return;
         };
         let edit = Edit::new(tr!("insert-frame"))
@@ -580,7 +581,7 @@ impl SuePaint {
     /// the new timeline and its length (what the dialog's Preview shows).
     pub(crate) fn inserted(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         form: &InsertForm,
     ) -> Option<(EntityId, Sequence, u32)> {
         let (picture, sequence, length) = self.timeline_here(arena)?;
@@ -626,7 +627,7 @@ impl SuePaint {
     /// Frame dialog previews, the one it would leave.
     pub(crate) fn timeline_shown(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
     ) -> Option<(EntityId, Sequence, u32, bool)> {
         if let Some(crate::dialogs::Dialog::Anim(dialog)) = &self.dialog
             && let crate::dialogs::AnimDialog::Insert(form) = dialog.as_ref()
@@ -659,7 +660,7 @@ impl SuePaint {
         };
         let name = form.name.trim();
         if let Some(edit) = anim::setup::set_label(
-            &cx.world.arena,
+            cx.world.current(),
             picture,
             form.frame,
             (!name.is_empty()).then_some(name),
@@ -674,12 +675,12 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let Some((_, _, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, _, length)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
         let frame = self.doc().map_or(0, |doc| doc.frame);
-        let mut settings = anim::setup::Settings::of(&cx.world.arena, picture);
+        let mut settings = anim::setup::Settings::of(cx.world.current(), picture);
         let (start, end) = settings.range(length);
         match what {
             "start" => {
@@ -695,7 +696,7 @@ impl SuePaint {
                 settings.end = None;
             }
         }
-        if settings != anim::setup::Settings::of(&cx.world.arena, picture) {
+        if settings != anim::setup::Settings::of(cx.world.current(), picture) {
             Self::apply(cx, settings.apply(picture));
         }
     }
@@ -703,10 +704,10 @@ impl SuePaint {
     /// Moves a playback marker by a drag: the start (`true`) or the end to
     /// `frame`.
     pub(crate) fn drag_play_marker(&mut self, cx: &mut AppletContext<'_>, start: bool, frame: u32) {
-        let Some((picture, _, length)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, _, length)) = self.timeline_here(cx.world.current()) else {
             return;
         };
-        let mut settings = anim::setup::Settings::of(&cx.world.arena, picture);
+        let mut settings = anim::setup::Settings::of(cx.world.current(), picture);
         let (first, last) = settings.range(length);
         let frame = frame.min(length.saturating_sub(1));
         if start {
@@ -715,12 +716,12 @@ impl SuePaint {
             let end = frame.max(first);
             settings.end = (end < length - 1).then_some(end);
         }
-        let now = anim::setup::Settings::of(&cx.world.arena, picture);
+        let now = anim::setup::Settings::of(cx.world.current(), picture);
         if settings != now {
             // Shown at once while the drag goes on; kept as one step when it
             // ends (end_play_marker).
             let mut edit = settings.apply(picture);
-            if sue_core::ReversibleTransaction::apply(&mut edit, &mut cx.world.arena).is_ok() {
+            if sue_core::ReversibleTransaction::apply(&mut edit, cx.world.current_mut()).is_ok() {
                 self.anim_ui.marker_live.push(edit);
             }
         }
@@ -732,11 +733,11 @@ impl SuePaint {
         let Some(picture) = self.picture().filter(|_| !live.is_empty()) else {
             return;
         };
-        let to = anim::setup::Settings::of(&cx.world.arena, picture);
+        let to = anim::setup::Settings::of(cx.world.current(), picture);
         for mut edit in live.into_iter().rev() {
-            let _ = sue_core::ReversibleTransaction::revert(&mut edit, &mut cx.world.arena);
+            let _ = sue_core::ReversibleTransaction::revert(&mut edit, cx.world.current_mut());
         }
-        if to != anim::setup::Settings::of(&cx.world.arena, picture) {
+        if to != anim::setup::Settings::of(cx.world.current(), picture) {
             Self::apply(cx, to.apply(picture));
         }
     }
@@ -747,9 +748,9 @@ impl SuePaint {
             return;
         };
         let form = if new {
-            Some(TimelineForm::new_timeline(&cx.world.arena, picture))
+            Some(TimelineForm::new_timeline(cx.world.current(), picture))
         } else {
-            TimelineForm::of(&cx.world.arena, picture)
+            TimelineForm::of(cx.world.current(), picture)
         };
         match form {
             Some(form) => {
@@ -768,11 +769,11 @@ impl SuePaint {
         };
         let settings = form.settings();
         let edit = if form.new {
-            anim::setup::create_timeline(&cx.world.arena, picture, form.fps, form.length, &settings)
+            anim::setup::create_timeline(cx.world.current(), picture, form.fps, form.length, &settings)
         } else {
             let mut edit = Edit::new(tr!("change-settings")).then(settings.apply(picture));
             if let Some(retimed) =
-                anim::edit_timeline(&cx.world.arena, picture, form.fps, form.length)
+                anim::edit_timeline(cx.world.current(), picture, form.fps, form.length)
             {
                 edit = edit.then(retimed);
             }
@@ -788,7 +789,7 @@ impl SuePaint {
                     doc.frame = 0;
                 }
             }
-            self.go_to_frame(&cx.world.arena, 0);
+            self.go_to_frame(cx.world.current(), 0);
         }
     }
 
@@ -798,29 +799,26 @@ impl SuePaint {
         let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
             return;
         };
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             cx.fail(tr!("make-timeline-first-animation-timeline-new"));
             return;
         };
         // The 2D camera picked: its key, of the camera as it stands.
-        if crate::camera::is_camera(&cx.world.arena, layer) {
-            let camera = self.camera_now(&cx.world.arena, layer);
-            let (_, time) = self.frame_time(&cx.world.arena);
-            Self::apply(cx, crate::camera::key(&cx.world.arena, layer, time, camera));
+        if crate::camera::is_camera(cx.world.current(), layer) {
+            let camera = self.camera_now(cx.world.current(), layer);
+            let (_, time) = self.frame_time(cx.world.current());
+            Self::apply(cx, crate::camera::key(cx.world.current(), layer, time, camera));
             self.camera_pending = None;
             return;
         }
-        let arena = &cx.world.arena;
-        let size = arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(sue_model::picture::size)
+        let arena = cx.world.current();
+        let size = sue_model::picture::size(arena)
             .unwrap_or([0, 0]);
         let frame = self.doc().map_or(0, |doc| doc.frame);
         let time = Time::from_frames(i64::from(frame), sequence.rate);
         let pose = anim::motion::pose(arena, layer, time, size)
             .unwrap_or_else(|| anim::motion::Pose::still(size));
-        let on = arena.get_by_id(layer).is_ok_and(anim::motion::keyframes_on);
+        let on = arena.find_layer(layer).is_ok_and(anim::motion::keyframes_on);
         let mut edit = Edit::new(tr!("add-keyframe"));
         if !on {
             edit = edit.then(anim::motion::enable_keyframes(layer, true));
@@ -842,15 +840,15 @@ impl SuePaint {
         let (Some(layer), Some(ease)) = (self.layer(), Ease::from_name(ease)) else {
             return;
         };
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let frame = self.doc().map_or(0, |doc| doc.frame);
         let time = Time::from_frames(i64::from(frame), sequence.rate);
-        let edit = if crate::camera::is_camera(&cx.world.arena, layer) {
-            crate::camera::set_ease(&cx.world.arena, layer, time, ease)
+        let edit = if crate::camera::is_camera(cx.world.current(), layer) {
+            crate::camera::set_ease(cx.world.current(), layer, time, ease)
         } else {
-            anim::motion::set_ease(&cx.world.arena, layer, &[time], ease)
+            anim::motion::set_ease(cx.world.current(), layer, &[time], ease)
         };
         match edit {
             Some(edit) => {
@@ -866,12 +864,12 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return;
         };
-        let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((_, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let frame = self.doc().map_or(0, |doc| doc.frame);
         let time = Time::from_frames(i64::from(frame), sequence.rate);
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let edit = if crate::camera::is_camera(arena, layer) {
             crate::camera::delete_key(arena, layer, time)
         } else {
@@ -891,10 +889,8 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return;
         };
-        let on = cx
-            .world
-            .arena
-            .get_by_id(layer)
+        let on = cx.world.current()
+            .find_layer(layer)
             .is_ok_and(anim::motion::keyframes_on);
         Self::apply(cx, anim::motion::enable_keyframes(layer, !on));
     }

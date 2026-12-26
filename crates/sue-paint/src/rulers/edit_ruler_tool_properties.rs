@@ -74,85 +74,82 @@ pub(super) fn ruler_properties(
         }
         _ => {}
     }
-    match sub.mode {
-        9 => {
-            if !sub.omni_quad {
-                rows.check(
-                    ui,
-                    "omni-perspective",
-                    Category::Operation,
-                    &tr!("omni-perspective"),
-                    Some(&tr!("omni-perspective-hint")),
-                    &mut sub.omni_perspective,
-                );
-            }
-            // Right angles only mean something on free lines.
-            let free = !sub.omni_quad && !sub.omni_perspective;
-            if !sub.omni_quad {
-                rows.check_when(
-                    ui,
-                    "omni-right-angle",
-                    Category::Operation,
-                    &tr!("omni-right-angle"),
-                    Some(&tr!("omni-right-angle-hint")),
-                    &mut sub.omni_right_angle,
-                    free,
-                );
-            }
+    if sub.mode == 9 {
+        if !sub.omni_quad {
+            rows.check(
+                ui,
+                "omni-perspective",
+                Category::Operation,
+                &tr!("omni-perspective"),
+                Some(&tr!("omni-perspective-hint")),
+                &mut sub.omni_perspective,
+            );
+        }
+        // Right angles only mean something on free lines.
+        let free = !sub.omni_quad && !sub.omni_perspective;
+        if !sub.omni_quad {
             rows.check_when(
                 ui,
-                "omni-segment",
+                "omni-right-angle",
                 Category::Operation,
-                &tr!("omni-segment"),
-                Some(&tr!("omni-segment-hint")),
-                &mut sub.omni_segment,
-                sub.omni_quad || free,
+                &tr!("omni-right-angle"),
+                Some(&tr!("omni-right-angle-hint")),
+                &mut sub.omni_right_angle,
+                free,
             );
-            if sub.omni_quad {
-                rows.hint(ui, &tr!("drag-lay-omni-quad"));
-            } else if sub.omni_perspective {
-                rows.hint(ui, &tr!("drag-lay-omni-ruler"));
-                rows.hint(ui, &tr!("omni-ruler-stages-hint"));
-                rows.hint(ui, &tr!("omni-ruler-horizon-hint"));
-                rows.hint(ui, &tr!("omni-ruler-merge-hint"));
-            } else {
-                // Each free line is laid as copies of it, of the kind chosen
-                // (parallel, radial or concentric), and a stroke follows the
-                // nearest one. Instancing the copies keeps this fast.
-                let kinds = super::names(&crate::rulers::CopyKind::NAMES);
-                rows.choice_u8(
-                    ui,
-                    "omni-copy-kind",
-                    Category::Operation,
-                    &tr!("line-copy-kind"),
-                    &mut sub.omni_copy_kind,
-                    &kinds,
-                );
-                rows.slider_u32(
-                    ui,
-                    "omni-lines",
-                    Category::Operation,
-                    &tr!("line-copies"),
-                    &mut sub.omni_copies,
-                    1..=crate::rulers::MAX_COPIES,
-                );
-                // Radial lines can copy strokes through them.
-                if crate::rulers::CopyKind::from_index(sub.omni_copy_kind)
-                    == crate::rulers::CopyKind::Radial
-                {
-                    rows.check(
-                        ui,
-                        "omni-symmetry",
-                        Category::Operation,
-                        &tr!("omni-symmetry"),
-                        Some(&tr!("omni-symmetry-hint")),
-                        &mut sub.omni_symmetry,
-                    );
-                }
-                rows.hint(ui, &tr!("drag-lay-omni-free"));
-            }
         }
-        _ => {}
+        rows.check_when(
+            ui,
+            "omni-segment",
+            Category::Operation,
+            &tr!("omni-segment"),
+            Some(&tr!("omni-segment-hint")),
+            &mut sub.omni_segment,
+            sub.omni_quad || free,
+        );
+        if sub.omni_quad {
+            rows.hint(ui, &tr!("drag-lay-omni-quad"));
+        } else if sub.omni_perspective {
+            rows.hint(ui, &tr!("drag-lay-omni-ruler"));
+            rows.hint(ui, &tr!("omni-ruler-stages-hint"));
+            rows.hint(ui, &tr!("omni-ruler-horizon-hint"));
+            rows.hint(ui, &tr!("omni-ruler-merge-hint"));
+        } else {
+            // Each free line is laid as copies of it, of the kind chosen
+            // (parallel, radial or concentric), and a stroke follows the
+            // nearest one. Instancing the copies keeps this fast.
+            let kinds = super::names(&crate::rulers::CopyKind::NAMES);
+            rows.choice_u8(
+                ui,
+                "omni-copy-kind",
+                Category::Operation,
+                &tr!("line-copy-kind"),
+                &mut sub.omni_copy_kind,
+                &kinds,
+            );
+            rows.slider_u32(
+                ui,
+                "omni-lines",
+                Category::Operation,
+                &tr!("line-copies"),
+                &mut sub.omni_copies,
+                1..=crate::rulers::MAX_COPIES,
+            );
+            // Radial lines can copy strokes through them.
+            if crate::rulers::CopyKind::from_index(sub.omni_copy_kind)
+                == crate::rulers::CopyKind::Radial
+            {
+                rows.check(
+                    ui,
+                    "omni-symmetry",
+                    Category::Operation,
+                    &tr!("omni-symmetry"),
+                    Some(&tr!("omni-symmetry-hint")),
+                    &mut sub.omni_symmetry,
+                );
+            }
+            rows.hint(ui, &tr!("drag-lay-omni-free"));
+        }
     }
     if rows.button(
         ui,

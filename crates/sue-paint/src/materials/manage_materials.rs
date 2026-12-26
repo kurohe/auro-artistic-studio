@@ -11,9 +11,10 @@
 //! are entities of a [`Library`], an arena of its own beside the project,
 //! whose favorites and use change through transactions.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
-use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, Value};
+use sue_core::{Document, EntityId, PixelFormat, Properties, RasterTile2D, Value};
 use sue_io::{JxlPipeline, NativeJxlPipeline, ProgressiveTarget};
 use sue_wm::icons::Icon;
 
@@ -26,8 +27,6 @@ pub enum Placement {
     Fit,
     /// Its layers go onto the canvas (templates).
     Layers,
-    /// It goes onto the canvas as a 3D layer of its own (3D models).
-    Model,
 }
 
 /// Finds the materials of a kind in the materials location, if any.
@@ -61,7 +60,7 @@ impl MaterialKinds {
     #[must_use]
     pub fn builtin() -> Self {
         let mut kinds = Self::default();
-        let own: [(&str, &str, Icon, Placement, Scan); 7] = [
+        let own: [(&str, &str, Icon, Placement, Scan); 6] = [
             (
                 PATTERN,
                 "Patterns",
@@ -93,13 +92,6 @@ impl MaterialKinds {
                 Icon::Projects,
                 Placement::Layers,
                 scan_templates,
-            ),
-            (
-                MODEL,
-                "3D models",
-                Icon::Cube,
-                Placement::Model,
-                scan_models,
             ),
         ];
         for (id, name, glyph, placement, scan) in own {
@@ -163,8 +155,6 @@ pub const BALLOON: &str = "sue_paint.balloon";
 /// Templates: layers (frame borders, guides, anything) that a new canvas
 /// starts with or that go onto a canvas together.
 pub const TEMPLATE: &str = "sue_paint.template";
-/// 3D models imported into the library, as 3D layers.
-pub const MODEL: &str = "sue_paint.model3d";
 /// The extension of a template file: a layered `.clip` picture, so a
 /// template can be shared and opened anywhere a `.clip` opens.
 pub const TEMPLATE_EXTENSION: &str = "clip";
@@ -256,16 +246,6 @@ fn scan_tips(folder: Option<&Path>) -> Vec<Material> {
     scan_pngs(folder.map(|folder| folder.join("tips")), TIP)
 }
 
-/// The 3D models people imported (kept in the `models` folder to use
-/// again).
-fn scan_models(folder: Option<&Path>) -> Vec<Material> {
-    let mut found = Vec::new();
-    for extension in crate::model3d::EXTENSIONS {
-        found.extend(scan_files(folder, "models", extension, MODEL, Placement::Model));
-    }
-    found
-}
-
 /// Keeps the PNG picture at `from` in Sue Paint's `folder` as a material
 /// of `kind`: a brush tip goes to `tips/`, any other picture to
 /// `materials/`, where the scans find it. A file that is there already
@@ -292,87 +272,6 @@ pub fn add_file(folder: &Path, kind: &str, from: &Path) -> Result<PathBuf, Strin
     let bytes = sue_platform::fs::read(from).map_err(|error| error.to_string())?;
     sue_platform::write_atomic(&kept, &bytes).map_err(|error| error.to_string())?;
     Ok(kept)
-}
-
-/// Whether `path` is a 3D model file Sue Paint imports (glTF or GLB).
-#[must_use]
-pub fn is_model_file(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| {
-        crate::model3d::EXTENSIONS
-            .iter()
-            .any(|known| ext.eq_ignore_ascii_case(known))
-    })
-}
-
-/// Keeps the 3D model file at `path` in Sue Paint's `folder` as a 3D
-/// model material, to use again; returns its file there.
-///
-/// The file is read as a model first, so one that is not a model is
-/// refused before anything is copied. What is kept is the model as one
-/// self-contained `.glb` (a `.gltf` with its buffers beside it is made
-/// whole), so the material needs nothing beside it. A model already kept
-/// under the same name is kept once; a different model with the same
-/// name is kept beside it under a free name, never in its place.
-///
-/// # Errors
-/// If the file is not a model, or it will not be kept.
-pub fn register_model(folder: &Path, path: &Path) -> Result<PathBuf, String> {
-    let dir = folder.join("models");
-    // A model already in the models folder is one of them.
-    if path.parent() == Some(dir.as_path()) {
-        return Ok(path.to_path_buf());
-    }
-    let entity = model_file(path)?;
-    let (glb, _) = crate::model3d::file_of(&entity).ok_or_else(|| tr!("file-has-no-model"))?;
-    let stem = path.file_stem().map_or_else(
-        || tr!("model"),
-        |stem| safe_name(&stem.to_string_lossy()),
-    );
-    sue_platform::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let mut number = 1_u32;
-    loop {
-        let name = if number == 1 {
-            format!("{stem}.glb")
-        } else {
-            format!("{stem} {number}.glb")
-        };
-        let kept = dir.join(name);
-        if !kept.exists() {
-            sue_platform::write_atomic(&kept, glb).map_err(|error| error.to_string())?;
-            return Ok(kept);
-        }
-        if sue_platform::fs::read(&kept).is_ok_and(|bytes| bytes.as_slice() == glb) {
-            return Ok(kept);
-        }
-        number += 1;
-    }
-}
-
-/// The model in the 3D file at `path` (glTF, GLB or OBJ), named after
-/// the file.
-///
-/// # Errors
-/// If the file cannot be read as a model.
-pub fn model_file(path: &Path) -> Result<Entity, String> {
-    let name = path
-        .file_stem()
-        .map_or_else(|| tr!("model"), |stem| stem.to_string_lossy().into_owned());
-    let extension = path
-        .extension()
-        .map(|extension| extension.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let bytes = sue_platform::fs::read(path).map_err(|error| error.to_string())?;
-    // A .gltf may keep its buffers in files beside it.
-    let beside = |file: &str| {
-        let file = Path::new(file);
-        // Only a plain file name beside the model, never a path out of
-        // its folder.
-        if file.components().count() != 1 {
-            return None;
-        }
-        sue_platform::fs::read(path.parent()?.join(file)).ok()
-    };
-    crate::model3d::import(bytes, &name, &extension, &beside)
 }
 
 /// The files ending in `.<extension>` in `dir` of `folder` as materials of
@@ -573,15 +472,6 @@ fn draw_frames(size: [u32; 2], layout: usize) -> Option<RasterTile2D> {
     RasterTile2D::from_bytes(w, h, PixelFormat::Rgba8, pixels).ok()
 }
 
-/// The model of a 3D model material: a model entity imported from its file.
-#[must_use]
-pub fn model_of(material: &Material) -> Option<Entity> {
-    let Source::File(path) = &material.source else {
-        return None;
-    };
-    model_file(path).ok()
-}
-
 /// The frame layout of one of Sue Paint's frame templates.
 #[must_use]
 pub fn frames_of(material: &Material) -> Option<usize> {
@@ -612,33 +502,11 @@ pub fn picture(material: &Material, size: [u32; 2], color: [u8; 3]) -> Option<Ra
                 draw_frames(box_in(size, std::f32::consts::FRAC_1_SQRT_2), layout)
             }
         },
-        Source::File(path) if material.placement == Placement::Model => {
-            // A model people imported, from a corner above.
-            let model = model_file(path).ok()?;
-            let view = crate::three::View3D {
-                yaw: 28.0,
-                pitch: 12.0,
-                distance: 4.6,
-                style: 0,
-                ..crate::three::View3D::default()
-            };
-            let buffers = crate::three::render_model(
-                &model,
-                &view,
-                size,
-                &crate::three::Placement::default(),
-            )?;
-            crate::three::draw(&buffers, &view)
-        }
         Source::File(path) if material.placement == Placement::Layers => {
             // A template: its layers flattened.
             let bytes = sue_platform::fs::read(path).ok()?;
-            let (arena, picture) = crate::clip_io::picture_arena(&bytes)?;
-            let flat = crate::composite::flatten(
-                &arena,
-                picture,
-                crate::composite::RenderOptions::default(),
-            )?;
+            let (arena, picture) = crate::clip_io::picture_document(&bytes)?;
+            let flat = crate::composite::flatten(&arena, crate::composite::RenderOptions::default())?;
             crate::doc::fitted(&flat, size)
         }
         Source::File(path) => {
@@ -818,7 +686,7 @@ pub struct Entry {
 /// properties.
 #[derive(Debug, Default)]
 pub struct Library {
-    arena: Arena,
+    properties: Vec<(EntityId, Properties)>,
     items: Vec<(EntityId, Material)>,
 }
 
@@ -829,15 +697,14 @@ impl Library {
     pub fn scan(kinds: &MaterialKinds, folder: Option<&Path>) -> Self {
         let mut library = Self::default();
         for material in kinds.scan(folder) {
-            let entity = Entity::empty(material.name.clone(), CLASS)
-                .with_property(FAVORITE_KEY, Value::Bool(false))
-                .with_property(USED_KEY, Value::Int(0))
-                .with_property(ADDED_KEY, Value::Int(0))
-                .with_property(TAGS_KEY, Value::Text(String::new()));
-            let handle = library.arena.insert(entity);
-            if let Ok(entity) = library.arena.get(handle) {
-                library.items.push((entity.id(), material));
-            }
+            let id = EntityId::new();
+            let properties = Properties::default()
+                .with(FAVORITE_KEY, Value::Bool(false))
+                .with(USED_KEY, Value::Int(0))
+                .with(ADDED_KEY, Value::Int(0))
+                .with(TAGS_KEY, Value::Text(String::new()));
+            library.properties.push((id, properties));
+            library.items.push((id, material));
         }
         library
     }
@@ -848,11 +715,11 @@ impl Library {
         self.items
             .iter()
             .filter_map(|(id, material)| {
-                let entity = self.arena.get_by_id(*id).ok()?;
+                let (_, entity) = self.properties.iter().find(|(known, _)| known == id)?;
                 Some(Entry {
                     id: *id,
                     material: material.clone(),
-                    favorite: matches!(entity.property(FAVORITE_KEY), Some(Value::Bool(true))),
+                    favorite: matches!(entity.get(FAVORITE_KEY), Some(Value::Bool(true))),
                     used: int_of(entity, USED_KEY),
                     added: int_of(entity, ADDED_KEY),
                     tags: text_of(entity, TAGS_KEY)
@@ -901,48 +768,28 @@ impl Library {
     }
 
     fn write(&mut self, id: EntityId, key: &str, value: Value) -> Result<(), String> {
-        let entity = self
-            .arena
-            .get_by_id_mut(id)
-            .map_err(|_| "the material is not in the library".to_owned())?;
-        entity.properties_mut().set(key, value);
+        let (_, entity) = self
+            .properties
+            .iter_mut()
+            .find(|(known, _)| *known == id)
+            .ok_or_else(|| "the material is not in the library".to_owned())?;
+        entity.set(key, value);
         Ok(())
     }
 }
 
 /// The whole number under `key` of `entity`, 0 when there is none.
-fn int_of(entity: &Entity, key: &str) -> i64 {
-    match entity.property(key) {
+fn int_of(entity: &Properties, key: &str) -> i64 {
+    match entity.get(key) {
         Some(Value::Int(number)) => *number,
         _ => 0,
     }
 }
 
 /// The text under `key` of `entity`, empty when there is none.
-fn text_of(entity: &Entity, key: &str) -> String {
-    match entity.property(key) {
+fn text_of(entity: &Properties, key: &str) -> String {
+    match entity.get(key) {
         Some(Value::Text(text)) => text.clone(),
         _ => String::new(),
-    }
-}
-
-#[cfg(test)]
-mod model_import_tests {
-    use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("sue-materials-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a scratch folder");
-        dir
-    }
-
-    #[test]
-    fn a_file_that_is_not_a_model_is_refused_before_anything_is_kept() {
-        let root = scratch("refused");
-        let from = root.join("notes.glb");
-        std::fs::write(&from, b"not a model").expect("writes the file");
-        assert!(register_model(&root, &from).is_err());
-        assert!(!root.join("models").exists());
     }
 }

@@ -6,7 +6,7 @@ use super::*;
 /// animation folder, whichever cel the frame shows (a cel locked as the
 /// editing target, or picked in the Layer palette away from its frame).
 pub(super) fn edited_only(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if folder_track(paint, &cx.world.arena).is_some() {
+    if folder_track(paint, cx.world.current()).is_some() {
         paint.edited_cel_only = !paint.edited_cel_only;
     }
 }
@@ -14,7 +14,7 @@ pub(super) fn edited_only(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: C
 /// Checked while on; grayed without an animation folder to show a cel of.
 pub(super) fn edited_only_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     ItemState {
-        enabled: folder_track(paint, facts.arena).is_some(),
+        enabled: folder_track(paint, facts.document).is_some(),
         checked: Some(paint.edited_cel_only),
     }
 }
@@ -25,7 +25,7 @@ pub(super) fn edited_only_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>
 /// before, then the cel after, then the playhead's own frame again. The
 /// playhead stays; moving it ends the look.
 pub(super) fn cel_peek(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    let Some((sequence, track)) = folder_track(paint, &cx.world.arena) else {
+    let Some((sequence, track)) = folder_track(paint, cx.world.current()) else {
         return;
     };
     let Some(frame) = paint.doc().map(|doc| doc.frame) else {
@@ -53,7 +53,7 @@ pub(super) fn cel_peek(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: C
 /// Works on an animation folder's track with cels around the playhead.
 pub(super) fn peek_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     super::super::when(
-        folder_track(paint, facts.arena).is_some_and(|(sequence, track)| {
+        folder_track(paint, facts.document).is_some_and(|(sequence, track)| {
             anim::keys(&sequence.tracks[track], sequence.rate).len() > 1
         }),
     )
@@ -68,10 +68,10 @@ pub(super) fn key_layer_delete(paint: &mut SuePaint, cx: &mut AppletContext<'_>,
 /// Playback Settings, Render 2D Camera: the canvas shows the frame as the
 /// 2D cameras see it, or the whole canvas with their frames over it.
 pub(super) fn playback_camera(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
-    let mut playback = anim::setup::Playback::of(&cx.world.arena, here.picture);
+    let mut playback = anim::setup::Playback::of(cx.world.current(), here.picture);
     playback.render_camera = !playback.render_camera;
     SuePaint::apply(cx, playback.apply(here.picture));
 }
@@ -80,7 +80,7 @@ pub(super) fn render_camera_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'
     flag(
         paint
             .picture()
-            .is_some_and(|picture| anim::setup::Playback::of(facts.arena, picture).render_camera),
+            .is_some_and(|picture| anim::setup::Playback::of(facts.document, picture).render_camera),
     )
 }
 
@@ -108,7 +108,7 @@ pub(super) fn scrub_on(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemStat
 
 /// The timeline beside the one shown, before it (`anim.timeline.prev`)
 /// or after it, in the picker's order: none past either end.
-pub(super) fn timeline_beside(paint: &SuePaint, arena: &sue_core::Arena, name: &str) -> Option<EntityId> {
+pub(super) fn timeline_beside(paint: &SuePaint, arena: &sue_core::Document, name: &str) -> Option<EntityId> {
     let picture = paint.picture()?;
     let timelines = anim::setup::timelines(arena, picture);
     let shown = timelines.iter().position(|entry| entry.aside.is_none())?;
@@ -122,12 +122,12 @@ pub(super) fn timeline_beside(paint: &SuePaint, arena: &sue_core::Arena, name: &
 
 /// Go to Previous Timeline, Go to Next Timeline.
 pub(super) fn timeline_step(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    if let Some(aside) = timeline_beside(paint, &cx.world.arena, call.name) {
+    if let Some(aside) = timeline_beside(paint, cx.world.current(), call.name) {
         paint.timeline_action(cx, crate::panels::timeline::Action::Switch(aside));
     }
 }
 
 /// Grayed where there is no timeline that way.
 pub(super) fn timeline_step_state(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
-    super::super::when(timeline_beside(paint, facts.arena, call.name).is_some())
+    super::super::when(timeline_beside(paint, facts.document, call.name).is_some())
 }

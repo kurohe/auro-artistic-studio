@@ -88,7 +88,7 @@ fn ring_spans(line: &FittedLine, clip: IRect) -> Vec<Span> {
     let mut spans = Vec::new();
     for (y, row) in (clip.y0..).zip(&mut crossings) {
         row.sort_by(f32::total_cmp);
-        for pair in row.chunks_exact(2) {
+        for pair in row.as_chunks::<2>().0 {
             let x0 = ((pair[0] - 0.5).ceil() as i32).max(clip.x0);
             let x1 = ((pair[1] - 0.5).floor() as i32 + 1).min(clip.x1);
             if x0 < x1 {
@@ -275,7 +275,7 @@ pub(super) fn lay_area_cover(
     match color {
         // Lock Transparent Pixels: the color moves, the alpha stays.
         Some(color) if alpha_lock => {
-            for (pixel, &c) in pixels.chunks_exact_mut(4).zip(&cover.mask) {
+            for (pixel, &c) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(&cover.mask) {
                 for (channel, over) in pixel.iter_mut().zip(color) {
                     let old = f32::from(*channel);
                     *channel = (old + (f32::from(over) - old) * opacity * c).round() as u8;
@@ -822,7 +822,7 @@ impl SuePaint {
         } else {
             Effect::Paint
         };
-        let Ok(info) = self.drawable(&cx.world.arena) else {
+        let Ok(info) = self.drawable(cx.world.current()) else {
             return;
         };
         let Some(stroke) = self.new_stroke(sub, effect, info.style.offset, size) else {

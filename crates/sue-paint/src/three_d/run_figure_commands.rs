@@ -7,7 +7,8 @@
 //! given one in the shortcut settings, the hidden pose commands too
 //! through Auto Actions and scripts.
 
-use sue_core::Arena;
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use sue_core::Document;
 use sue_wm::icons::Icon;
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 
@@ -113,14 +114,14 @@ fn angle(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
 
 /// Works while the current layer is a 3D layer with an object.
 fn on_object(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    super::when(paint.object_3d(facts.arena).is_some())
+    super::when(paint.object_3d(facts.document).is_some())
 }
 
 /// `figure.object.angle.<n>` works while the current layer is a 3D layer
 /// and there is an angle `n`.
 fn on_angle(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
     super::when(
-        paint.object_3d(facts.arena).is_some()
+        paint.object_3d(facts.document).is_some()
             && call
                 .arg
                 .parse::<usize>()
@@ -129,14 +130,14 @@ fn on_angle(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
 }
 
 /// The body of the drawing figure, hand or head on the current layer.
-fn current_body(paint: &SuePaint, arena: &Arena) -> Option<crate::figure::Body> {
+fn current_body(paint: &SuePaint, arena: &Document) -> Option<crate::figure::Body> {
     let model = crate::figure::of_layer(arena, paint.layer()?)?;
-    arena.get_by_id(model).ok().map(crate::figure::Body::of)
+    arena.find_layer(model).ok().map(crate::figure::Body::of)
 }
 
 /// Works while the current layer holds a drawing figure, hand or head.
 fn on_figure(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    super::when(current_body(paint, facts.arena).is_some())
+    super::when(current_body(paint, facts.document).is_some())
 }
 
 impl SuePaint {
@@ -150,11 +151,11 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return;
         };
-        let Some(model) = crate::figure::of_layer(&cx.world.arena, layer) else {
+        let Some(model) = crate::figure::of_layer(cx.world.current(), layer) else {
             cx.notify(tr!("pick-a-drawing-figure-layer"));
             return;
         };
-        let Some(entity) = cx.world.arena.get_by_id(model).ok() else {
+        let Some(entity) = cx.world.current().find_layer(model).ok() else {
             return;
         };
         let (now, body) = (
@@ -164,7 +165,7 @@ impl SuePaint {
         let Some(next) = next(&now, &body) else {
             return;
         };
-        if let Some(edit) = crate::figure::set_pose(&cx.world.arena, layer, &next, &tr!("pose")) {
+        if let Some(edit) = crate::figure::set_pose(cx.world.current(), layer, &next, &tr!("pose")) {
             Self::apply(cx, edit);
         }
     }

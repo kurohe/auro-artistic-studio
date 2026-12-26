@@ -178,7 +178,7 @@ impl SuePaint {
     /// Opens the color popup to choose the palette color of the current
     /// layer (and every picked one), starting from the color it has now,
     /// or the drawing color when it has none.
-    pub(crate) fn open_palette_color_settings(&mut self, arena: &sue_core::Arena) {
+    pub(crate) fn open_palette_color_settings(&mut self, arena: &sue_core::Document) {
         let Some(layer) = self.layer() else {
             return;
         };
@@ -390,10 +390,10 @@ impl SuePaint {
                 }
             }
             ColorTarget::LayerPalette => {
-                let ids = self.picked_layers(&cx.world.arena);
+                let ids = self.picked_layers(cx.world.current());
                 let [r, g, b] = rgb;
                 let color = Some(sue_core::Color::srgb8(r, g, b));
-                if let Some(edit) = crate::doc::set_palette_color(&cx.world.arena, &ids, color) {
+                if let Some(edit) = crate::doc::set_palette_color(cx.world.current(), &ids, color) {
                     Self::apply(cx, edit);
                 }
             }

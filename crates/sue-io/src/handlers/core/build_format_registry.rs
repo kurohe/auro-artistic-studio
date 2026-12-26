@@ -1,22 +1,16 @@
-//! Format handlers: every codec Sue has, behind the kernel's one
-//! [`FormatRegistry`]. Importers turn bytes into entities of a well-known
-//! class (`sue.image`, `sue.audio`, `sue.sheet`, `sue.model`, ...), and
-//! exporters turn entities back into bytes, so any feature can open and
-//! save any of these formats. Formats Sue cannot decode yet (video, PDF,
-//! fonts, MIDI, layered and camera files) still open: the original bytes
-//! ride along as [`Encoded`] and export unchanged.
+//! Format handlers behind the kernel's one [`FormatRegistry`]. Importers
+//! turn bytes into a [`Bundle`] of layers, and exporters write a layer of a
+//! [`Document`] back into bytes.
 
 use sue_core::{
-    Arena, Bundle, ComponentKind, ComponentRegistry, Entity, EntityId, FormatError, FormatHandler,
-    FormatInfo, FormatRegistry, PixelFormat, Properties, PropertyDef, StringBuffer, SueFile, Value,
+    Bundle, ComponentRegistry, Document, EntityId, FormatError, FormatHandler, FormatInfo,
+    FormatRegistry, Layer, LayerContent, PixelFormat, Properties, PropertyDef, RasterTile2D,
 };
-use sue_model::{Encoded, Table, class};
 
 use crate::picture_ops::{PictureOptions, transform_picture, write_picture};
 use crate::{
-    IngestRoute, JxlPipeline, NativeFormat, NativeJxlPipeline, PictureFormat, ProgressiveTarget,
-    SampleDepth, decode_audio, decode_jpeg, decode_picture, decode_png, encode_jpeg, encode_png,
-    encode_wav, meta, sniff_stream, write_sound,
+    IngestRoute, JxlPipeline, NativeFormat, NativeJxlPipeline, PictureFormat, ProgressiveTarget, decode_jpeg,
+    decode_picture, decode_png, encode_jpeg, encode_png, sniff_stream,
 };
 
 pub(crate) fn native(head: &[u8]) -> Option<NativeFormat> {
@@ -26,35 +20,36 @@ pub(crate) fn native(head: &[u8]) -> Option<NativeFormat> {
     }
 }
 
-pub(crate) fn image_entity(name: &str, tile: sue_core::RasterTile2D, format: &str, bytes: usize) -> Entity {
-    let (width, height) = (tile.width(), tile.height());
-    Entity::new(name, tile)
-        .with_class(class::IMAGE)
-        .with_meta(meta::FORMAT, format)
-        .with_meta(meta::BYTES, bytes.to_string())
-        .with_meta(meta::WIDTH, width.to_string())
-        .with_meta(meta::HEIGHT, height.to_string())
+/// An opened picture: one raster layer named after its file.
+pub(crate) fn picture_bundle(name: &str, tile: RasterTile2D) -> Bundle {
+    Bundle {
+        layers: vec![Layer::new(name, LayerContent::Raster(tile))],
+    }
+}
+
+/// The pixels of a raster layer.
+pub(crate) fn pixels(layer: &Layer) -> Option<&RasterTile2D> {
+    match &layer.content {
+        LayerContent::Raster(tile) => Some(tile),
+        _ => None,
+    }
 }
 
 pub(crate) fn raster_of<'a>(
-    arena: &'a Arena,
+    document: &'a Document,
     ids: &[EntityId],
-) -> Result<&'a sue_core::RasterTile2D, FormatError> {
+) -> Result<&'a RasterTile2D, FormatError> {
     let id = ids
         .first()
         .ok_or_else(|| FormatError::new("nothing to export"))?;
-    arena
-        .get_by_id(*id)?
-        .component(ComponentKind::RasterTile2D)
-        .and_then(|component| component.as_raster())
+    document
+        .layer(*id)
+        .and_then(pixels)
         .ok_or_else(|| FormatError::new("only pictures export to this format"))
 }
 
-pub(crate) fn has_8bit_raster(entity: &Entity) -> bool {
-    entity
-        .component(ComponentKind::RasterTile2D)
-        .and_then(|component| component.as_raster())
-        .is_some_and(|tile| tile.format() != PixelFormat::RgbaF32)
+pub(crate) fn has_8bit_raster(layer: &Layer) -> bool {
+    pixels(layer).is_some_and(|tile| tile.format() != PixelFormat::RgbaF32)
 }
 
 include!(concat!(env!("OUT_DIR"), "/handlers.rs"));

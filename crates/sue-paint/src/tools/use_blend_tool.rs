@@ -3,7 +3,7 @@
 //! (`canvas/draw.rs`).
 
 use egui::{Pos2, Rect};
-use sue_wm::{AppletContext, ArenaEdit};
+use sue_wm::{AppletContext, DocumentEdit};
 
 use super::Press;
 use crate::doc;
@@ -28,14 +28,14 @@ impl SuePaint {
         if self.refuse_keyframed(cx, false) {
             return;
         }
-        let info = match self.paintable(&cx.world.arena) {
+        let info = match self.paintable(cx.world.current()) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
                 return;
             }
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         if sub.mode == crate::blend::BLUR || crate::blend::is_liquify(sub.mode) {
             self.draw_press(press.pos, sub, press.viewport, press.size, cx);
             return;
@@ -118,7 +118,7 @@ impl SuePaint {
             return;
         }
         let mut dirty: Option<[u32; 4]> = None;
-        if let Some(raster) = doc::raster_mut(&mut cx.world.arena, layer) {
+        if let Some(raster) = doc::raster_mut(cx.world.current_mut(), layer) {
             let (width, height) = (raster.width(), raster.height());
             let gray = work.is_some();
             let pixels = match work.as_mut() {
@@ -187,7 +187,7 @@ impl SuePaint {
                 shift(x1, origin[0]),
                 shift(y1, origin[1]),
             ];
-            doc.compositor.refresh(&cx.world.arena, rect);
+            doc.compositor.refresh(cx.world.current(), rect);
         }
     }
 
@@ -202,7 +202,7 @@ impl SuePaint {
         else {
             return;
         };
-        let Some(raster) = doc::raster(&cx.world.arena, layer) else {
+        let Some(raster) = doc::raster(cx.world.current(), layer) else {
             return;
         };
         let patch = if raster.format() == sue_core::PixelFormat::Gray8 {
@@ -213,11 +213,11 @@ impl SuePaint {
                 .and_then(|after| doc::diff_patch(&before, after, raster.width(), raster.height()))
         };
         if let Some(patch) = patch {
-            cx.record(ArenaEdit(sue_core::txn::RasterEdit::new(
+            cx.record(DocumentEdit { document: cx.world.current.unwrap_or_default(), edit: sue_core::txn::RasterEdit::new(
                 layer,
                 label,
                 vec![patch],
-            )));
+            ) });
         }
     }
 }

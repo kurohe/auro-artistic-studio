@@ -4,11 +4,11 @@
 use std::fmt;
 use std::time::Duration;
 
-use sue_core::txn::{AttachProjection, InsertText};
-use sue_core::{Arena, ComponentKind, Projection, StringBuffer, TimeSpan, UndoStack};
+use sue_core::txn::InsertText;
+use sue_core::{Document, Layer, LayerContent, StringBuffer, UndoStack};
 use sue_io::{
-    IngestOptions, IngestRoute, IngestView, JxlPipeline, NativeFormat, NativeJxlPipeline,
-    ProgressiveTarget, StructuredFormat, TileCache, TileKey, ingest_bytes, sniff_stream,
+    IngestRoute, JxlPipeline, NativeFormat, NativeJxlPipeline, ProgressiveTarget, StructuredFormat,
+    TileCache, TileKey, sniff_stream,
 };
 use sue_pkg::{
     AtomicUpdater, Dependency, PackageIndex, PackageKind, PackageManifest, SignedManifest,
@@ -92,7 +92,7 @@ pub fn run(subject: &mut Subject) -> Report {
     let checks: [(&'static str, CheckFn); 8] = [
         ("platform", check_platform),
         ("rice", check_rice),
-        ("arena", check_arena),
+        ("documents", check_documents),
         ("sniffer", check_sniffer),
         ("packages", check_packages),
         ("window manager", check_window_manager),
@@ -212,78 +212,41 @@ fn check_rice(subject: &mut Subject) -> Result<String, String> {
     ))
 }
 
-fn check_arena(subject: &mut Subject) -> Result<String, String> {
-    let arena = &mut subject.runtime.engine.world.arena;
-    let mut history: UndoStack<Arena> = UndoStack::new();
-    let doc = arena.spawn(
+fn check_documents(_subject: &mut Subject) -> Result<String, String> {
+    let layer = Layer::new(
         "Faustian Enigma.md",
-        StringBuffer::from("# Faustian Enigma\n"),
+        LayerContent::Text(StringBuffer::from("# Faustian Enigma\n")),
     );
-    let length = |arena: &Arena| -> Result<usize, String> {
-        Ok(arena
-            .get(doc)
-            .map_err(text)?
-            .string_buffer()
-            .map_or(0, StringBuffer::len))
+    let id = layer.id;
+    let mut document = Document {
+        layers: vec![layer],
+        ..Document::default()
     };
-    let before_edit = history.cursor();
-
-    let end = length(arena)?;
-    history
-        .apply(arena, InsertText::new(doc, end, "A jack of all trades.\n"))
-        .map_err(text)?;
-    let buffer_address = |arena: &Arena| {
-        arena
-            .get(doc)
-            .ok()
-            .and_then(|entity| entity.string_buffer())
-            .map(|buffer| buffer.as_str().as_ptr())
+    let mut history: UndoStack<Document> = UndoStack::new();
+    let length = |document: &Document| match document.layer(id).map(|layer| &layer.content) {
+        Some(LayerContent::Text(buffer)) => Ok(buffer.len()),
+        _ => Err("the text layer is gone".to_owned()),
     };
-    let address = buffer_address(arena);
-    let span = TimeSpan::from_seconds(0.0, 12.0).map_err(text)?;
+    let start = history.cursor();
+    let end = length(&document)?;
     history
-        .apply(
-            arena,
-            AttachProjection::new(doc, Projection::Timeline, span),
-        )
+        .apply(&mut document, InsertText::new(id, end, "A jack of all trades.\n"))
         .map_err(text)?;
-    ensure(
-        buffer_address(arena) == address,
-        "attaching a projection moved the text buffer",
-    )?;
-    let projections = arena.get(doc).map_err(text)?.projections();
-    ensure(
-        projections.contains(Projection::Timeline),
-        "Timeline projection missing",
-    )?;
+    history.undo(&mut document).map_err(text)?;
+    ensure(length(&document)? == end, "undo kept the text")?;
+    history.redo(&mut document).map_err(text)?;
 
-    history.undo(arena).map_err(text)?;
-    ensure(
-        !arena
-            .get(doc)
-            .map_err(text)?
-            .projections()
-            .contains(Projection::Timeline),
-        "undo kept the projection",
-    )?;
-    history.redo(arena).map_err(text)?;
-
-    history.checkout(arena, before_edit).map_err(text)?;
-    let end = length(arena)?;
+    history.checkout(&mut document, start).map_err(text)?;
     history
-        .apply(arena, InsertText::new(doc, end, "Master of none.\n"))
+        .apply(&mut document, InsertText::new(id, end, "Master of none.\n"))
         .map_err(text)?;
-    let branches = history.children(before_edit).len();
+    let branches = history.children(start).len();
     ensure(branches == 2, "the old future was not kept as a branch")?;
 
-    Ok(format!(
-        "{doc}, {} txns, {branches} branches; projections {projections}; buffer address stable; {}",
-        history.len(),
-        count(arena.len(), "entity", "entities")
-    ))
+    Ok(format!("{} txns, {branches} branches", history.len()))
 }
 
-fn check_sniffer(subject: &mut Subject) -> Result<String, String> {
+fn check_sniffer(_subject: &mut Subject) -> Result<String, String> {
     let pipeline = NativeJxlPipeline;
     let card = snapshot::test_card();
     let jxl = pipeline.encode_layers(&[&card], 3).map_err(text)?;
@@ -327,29 +290,6 @@ fn check_sniffer(subject: &mut Subject) -> Result<String, String> {
         .map(|(label, route)| format!("{label}→T{}", route.tier() as u8))
         .collect();
 
-    let arena = &mut subject.runtime.engine.world.arena;
-    let options = IngestOptions {
-        byte_map_width: 64,
-        clock: sue_platform::time::since_start,
-    };
-    let image = ingest_bytes(arena, "card.jxl", jxl.clone(), &pipeline, options).map_err(text)?;
-    ensure(
-        image.view == IngestView::Raster,
-        "JXL did not ingest as a raster",
-    )?;
-    let bytes = ingest_bytes(
-        arena,
-        "noise.bin",
-        b"\x7fELF\x02\x01\x01\0".repeat(64),
-        &pipeline,
-        options,
-    )
-    .map_err(text)?;
-    ensure(
-        bytes.view == IngestView::Bytes,
-        "binary did not ingest as a byte map",
-    )?;
-
     let mut cache = TileCache::new(1 << 20);
     let key = TileKey {
         layer: 0,
@@ -364,15 +304,13 @@ fn check_sniffer(subject: &mut Subject) -> Result<String, String> {
     )?;
 
     Ok(format!(
-        "{}; JXL {}x{} decoded bit-exact ({} B lossless, {}x{} preview); ingest → raster {} + byte map {}; tile cache hit",
+        "{}; JXL {}x{} decoded bit-exact ({} B lossless, {}x{} preview); tile cache hit",
         summary.join(" "),
         decoded.info.width,
         decoded.info.height,
         jxl.len(),
         preview.tile.width(),
         preview.tile.height(),
-        image.handle,
-        bytes.handle,
     ))
 }
 
@@ -657,11 +595,15 @@ fn check_picture_file(
         .and_then(|applet| applet.focus())
         .filter(|_| runtime.shell.page() == Some(paint))
         .ok_or("the PNG did not open in Auro Artistic Studio Paint")?;
-    let canvas = runtime.engine.world.arena.get_by_id(canvas).map_err(text)?;
+    let canvas = runtime
+        .engine
+        .world
+        .documents
+        .get(&canvas)
+        .ok_or("the canvas has no document")?;
     ensure(
-        sue_model::picture::is_picture(canvas)
-            && canvas.meta(sue_io::meta::SOURCE) == Some(png.display().to_string().as_str()),
-        "the PNG is not a canvas that knows its file",
+        sue_model::picture::size(canvas) == Some([u32::from(width), u32::from(height)]),
+        "the canvas does not have the PNG's size",
     )?;
     // Save As, answered as the system's dialog would answer it.
     let jxl = dir.join("card.jxl");

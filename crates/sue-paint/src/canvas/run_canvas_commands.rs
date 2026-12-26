@@ -46,7 +46,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        match doc::rotate_canvas(&cx.world.arena, picture, clockwise) {
+        match doc::rotate_canvas(cx.world.current(), clockwise) {
             Ok(edit) => {
                 if Self::apply(cx, edit)
                     && let Some(doc) = self.doc_mut()

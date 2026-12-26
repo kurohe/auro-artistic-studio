@@ -15,7 +15,7 @@ impl SuePaint {
         let Press { p, .. } = *press;
         // The wand paints a new layer, so the current one does not matter.
         if sub.tool != crate::tools::Tool::AutoSelect
-            && let Err(error) = self.area_target(&cx.world.arena)
+            && let Err(error) = self.area_target(cx.world.current())
         {
             cx.fail(error);
             return;

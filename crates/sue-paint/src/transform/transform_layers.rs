@@ -46,7 +46,7 @@
 use egui::{Key, Modifiers, Pos2, Rect, Ui, pos2};
 use sue_core::{EntityId, RasterTile2D};
 use sue_wm::icons::Icon;
-use sue_wm::{AppletContext, ArenaEdit, Theme};
+use sue_wm::{AppletContext, DocumentEdit, Theme};
 
 use crate::doc;
 use crate::launchers::{Button, Slot};

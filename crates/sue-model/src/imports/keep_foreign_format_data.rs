@@ -188,36 +188,4 @@ mod tests {
         assert!(foreign.unchanged(&of(&[b"x"])));
         assert!(!foreign.unchanged(&of(&[b"y"])));
     }
-
-    #[test]
-    fn the_component_survives_a_file_and_a_build_that_does_not_know_it() {
-        use sue_core::{Arena, ComponentRegistry, Entity, SueFile};
-        let mut arena = Arena::new();
-        let kept = Foreign::new("clip", "picture", [9; 32], b"rows and chunks".to_vec());
-        let entity = Entity::empty("Canvas", "sue.image").with_ext(kept.clone());
-        let id = entity.id();
-        arena.insert(entity);
-        let mut file = SueFile::new();
-        file.set_arena(&arena);
-        let bytes = file.to_bytes();
-        // Read with the model: the component comes back typed.
-        let back = SueFile::from_bytes(&bytes)
-            .unwrap()
-            .arena(&crate::registry())
-            .unwrap();
-        let entity = back.get_by_id(id).unwrap();
-        assert_eq!(entity.ext::<Foreign>(), Some(&kept));
-        // Read blind, saved and read again with the model: unchanged.
-        let blind = SueFile::from_bytes(&bytes)
-            .unwrap()
-            .arena(&ComponentRegistry::new())
-            .unwrap();
-        let mut again = SueFile::new();
-        again.set_arena(&blind);
-        let back = SueFile::from_bytes(&again.to_bytes())
-            .unwrap()
-            .arena(&crate::registry())
-            .unwrap();
-        assert_eq!(back.get_by_id(id).unwrap().ext::<Foreign>(), Some(&kept));
-    }
 }

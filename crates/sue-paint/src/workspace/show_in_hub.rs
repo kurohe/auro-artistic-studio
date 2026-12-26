@@ -26,13 +26,6 @@ use sue_wm::{AppletContext, AppletId, FilePick, MenuBar, ShellRequest, TransferK
 use crate::materials::Library;
 use crate::studio::SuePaint;
 
-/// The Materials place's id, as [`ShellRequest::HubPlace`] names it.
-
-/// Under this width the place is laid out for a phone: the kinds become
-/// a row of chips and popups fill the screen (the Hub's own breakpoint).
-
-/// The place's menu: its commands.
-
 /// How Sue Paint makes a card's picture of one of its files in the
 /// background, for the Hub.
 pub(crate) fn thumbnailer() -> Thumbnailer {
@@ -44,33 +37,23 @@ pub(crate) fn thumbnailer() -> Thumbnailer {
 /// (a `.sue` or `.clip` file), a `.psd`'s composite, or the picture.
 fn thumbnail(path: &Path, bytes: &[u8], side: u32, job: &sue_core::JobContext) -> Option<Thumb> {
     job.set_progress(0.3);
-    let raster = if sue_core::SueFile::sniff(bytes) {
-        let arena = sue_core::SueFile::from_bytes(bytes)
-            .ok()?
-            .arena(&sue_model::registry())
-            .ok()?;
-        let picture = arena
-            .iter()
-            .find(|(_, entity)| sue_model::picture::is_picture(entity))
-            .map(|(_, entity)| entity.id())?;
-        crate::composite::flatten(
-            &arena,
-            picture,
-            crate::composite::RenderOptions {
+    // A `.sue` project and a `.psd` or picture are told apart by their
+    // first bytes; a zip that is not a project falls through.
+    let project = crate::sue_project::sniff(bytes)
+        .then(|| crate::sue_project::read(bytes).ok())
+        .flatten();
+    let raster = if let Some(documents) = project {
+        let (_, document) = documents.first()?;
+        crate::composite::flatten(document, crate::composite::RenderOptions {
                 paper: true,
                 drafts: false,
-            },
-        )?
+            })?
     } else if sue_io::clip::sniff(bytes) {
-        let (arena, picture) = crate::clip_io::picture_arena(bytes)?;
-        crate::composite::flatten(
-            &arena,
-            picture,
-            crate::composite::RenderOptions {
+        let (arena, picture) = crate::clip_io::picture_document(bytes)?;
+        crate::composite::flatten(&arena, crate::composite::RenderOptions {
                 paper: true,
                 drafts: false,
-            },
-        )?
+            })?
     } else if bytes.starts_with(b"8BPS") {
         let psd = sue_io::psd::decode_psd(bytes).ok()?;
         sue_core::RasterTile2D::from_bytes(
@@ -92,12 +75,11 @@ fn thumbnail(path: &Path, bytes: &[u8], side: u32, job: &sue_core::JobContext) -
             .import(bytes, &file, &Properties::new())
             .ok()?;
         bundle
-            .entities
+            .layers
             .iter()
-            .find_map(|entity| {
-                entity
-                    .component(sue_core::ComponentKind::RasterTile2D)?
-                    .as_raster()
+            .find_map(|layer| match &layer.content {
+                sue_core::LayerContent::Raster(raster) => Some(raster),
+                _ => None,
             })?
             .clone()
     };
@@ -280,6 +262,7 @@ impl SuePaint {
         let ctx = ui.ctx().clone();
         let theme = cx.theme.clone();
         self.dialog_ui(&ctx, cx, &theme);
+        self.pose_ui(&ctx, cx);
         self.files_ui(&ctx, cx, &theme);
         self.screen_pick_frame(&ctx, cx);
         // The tool palettes' naming dialog, the saved tools and the brush
@@ -324,22 +307,13 @@ impl SuePaint {
     ) -> bool {
         match purpose {
             "material-add" => {
-                if crate::materials::is_model_file(path) && self.picture().is_some() {
-                    self.import_3d(cx, path);
-                    return true;
-                }
                 let Some(folder) = crate::materials::location(cx) else {
                     return true;
                 };
-                // The file says what it is: a glTF or GLB is a 3D model
-                // (kept in `models/`), a PNG is a brush tip or a picture.
-                let kind = if crate::materials::is_model_file(path) {
-                    crate::materials::MODEL
-                } else {
-                    match &self.extras.material.folder {
-                        Node::Kind(kind) if kind == crate::materials::TIP => crate::materials::TIP,
-                        _ => crate::materials::IMAGE,
-                    }
+                // A PNG is a brush tip or a picture.
+                let kind = match &self.extras.material.folder {
+                    Node::Kind(kind) if kind == crate::materials::TIP => crate::materials::TIP,
+                    _ => crate::materials::IMAGE,
                 };
                 let from = path.to_path_buf();
                 let name = path
@@ -351,11 +325,7 @@ impl SuePaint {
                     Some(folder.clone()),
                     move |job| {
                         job.set_progress(0.2);
-                        if kind == crate::materials::MODEL {
-                            crate::materials::register_model(&folder, &from).map(|_| ())
-                        } else {
-                            crate::materials::add_file(&folder, kind, &from).map(|_| ())
-                        }
+                        crate::materials::add_file(&folder, kind, &from).map(|_| ())
                     },
                 );
                 self.hub.copies.push(id);
@@ -387,7 +357,6 @@ fn me() -> AppletId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_core::ReversibleTransaction;
     use sue_wm::files::Thumbs;
 
     fn temp(tag: &str) -> PathBuf {
@@ -402,20 +371,16 @@ mod tests {
         // A Sue Paint project holds no THMB preview yet, so its card's
         // picture comes from Sue Paint's thumbnailer.
         let root = temp("thumb");
-        let mut arena = sue_core::Arena::new();
-        let (mut edit, picture) = crate::doc::create(&crate::doc::NewPicture {
+        let document = crate::doc::create(&crate::doc::NewPicture {
             name: "Card".to_owned(),
             width: 40,
             height: 20,
             ..crate::doc::NewPicture::default()
         })
         .unwrap();
-        edit.apply(&mut arena).unwrap();
-        assert!(arena.get_by_id(picture).is_ok());
-        let mut file = sue_core::SueFile::new();
-        file.set_arena(&arena);
         let project = root.join("Card.sue");
-        sue_platform::fs::write(&project, file.to_bytes()).unwrap();
+        let bytes = crate::sue_project::write(&[("Card", &document)]);
+        sue_platform::fs::write(&project, bytes).unwrap();
 
         let mut thumbs = Thumbs::new(Some(thumbnailer()));
         assert!(thumbs.get(&project).is_none());

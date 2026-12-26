@@ -1,5 +1,6 @@
 //! Moving, aligning and toggling layers.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use sue_core::{EntityId, Value};
 use sue_model::picture;
 use sue_wm::AppletContext;
@@ -12,17 +13,16 @@ impl SuePaint {
     /// pixels line up with the canvas's `edge` (left, hcenter, right, top,
     /// vcenter or bottom), one undo step.
     pub(crate) fn align_layer(&mut self, edge: &str, cx: &mut AppletContext<'_>) {
-        let Some(info) = self.layer_info(&cx.world.arena) else {
+        let Some(info) = self.layer_info(cx.world.current()) else {
             return;
         };
         let Some(size) = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .and_then(picture::size)
+            .and_then(|_| picture::size(cx.world.current()))
         else {
             return;
         };
-        let Some(raster) = doc::raster(&cx.world.arena, info.id) else {
+        let Some(raster) = doc::raster(cx.world.current(), info.id) else {
             return;
         };
         let Some(bytes) = raster.bytes() else {
@@ -73,8 +73,8 @@ impl SuePaint {
         let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
             return false;
         };
-        let arena = &cx.world.arena;
-        let stack: Vec<EntityId> = doc::layers(arena, picture)
+        let arena = cx.world.current();
+        let stack: Vec<EntityId> = doc::layers(arena)
             .into_iter()
             .map(|info| info.id)
             .collect();
@@ -83,7 +83,7 @@ impl SuePaint {
         };
         if doc::is_folder(arena, layer) {
             // The folder and its layers move as one block, past one layer.
-            let members = doc::members(arena, picture, layer);
+            let members = doc::members(arena, layer);
             let low = stack
                 .iter()
                 .position(|id| members.contains(id))
@@ -97,7 +97,7 @@ impl SuePaint {
                 return true;
             };
             let to = if up { low } else { at };
-            if let Some(edit) = doc::reorder(arena, picture, neighbor, to) {
+            if let Some(edit) = doc::reorder(arena, neighbor, to) {
                 Self::apply(cx, edit);
             }
             return true;
@@ -109,8 +109,8 @@ impl SuePaint {
             };
             if Some(above) == folder {
                 // Out past the top of its folder.
-                let edit = doc::reorder(arena, picture, layer, at + 1);
-                let out = crate::anim::set_folder(arena, layer, doc::folder_of(arena, above));
+                let edit = doc::reorder(arena, layer, at + 1);
+                let out = doc::set_folder(arena, layer, doc::folder_of(arena, above));
                 for edit in [edit, out].into_iter().flatten() {
                     Self::apply(cx, edit);
                 }
@@ -118,7 +118,7 @@ impl SuePaint {
             }
             let joins = if doc::is_folder(arena, above) && doc::folder_of(arena, above) == folder {
                 // Right under an empty folder.
-                doc::members(arena, picture, above)
+                doc::members(arena, above)
                     .is_empty()
                     .then_some(above)
             } else {
@@ -127,7 +127,7 @@ impl SuePaint {
                 })
             };
             if let Some(into) = joins
-                && let Some(edit) = crate::anim::set_folder(arena, layer, Some(into))
+                && let Some(edit) = doc::set_folder(arena, layer, Some(into))
             {
                 // Into the folder from below, staying put.
                 Self::apply(cx, edit);
@@ -144,7 +144,7 @@ impl SuePaint {
             {
                 // Out past the bottom of its folder, staying put.
                 if let Some(edit) =
-                    crate::anim::set_folder(arena, layer, doc::folder_of(arena, folder))
+                    doc::set_folder(arena, layer, doc::folder_of(arena, folder))
                 {
                     Self::apply(cx, edit);
                 }
@@ -155,8 +155,8 @@ impl SuePaint {
                 && doc::folder_of(arena, below) == folder
             {
                 // Down into the folder under it, as its top layer.
-                let edit = doc::reorder(arena, picture, layer, at - 1);
-                let into = crate::anim::set_folder(arena, layer, Some(below));
+                let edit = doc::reorder(arena, layer, at - 1);
+                let into = doc::set_folder(arena, layer, Some(below));
                 for edit in [edit, into].into_iter().flatten() {
                     Self::apply(cx, edit);
                 }
@@ -170,7 +170,7 @@ impl SuePaint {
         let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
             return;
         };
-        if let Some(relate) = doc::reorder(&cx.world.arena, picture, layer, index) {
+        if let Some(relate) = doc::reorder(cx.world.current(), layer, index) {
             Self::apply(cx, relate);
         }
     }
@@ -182,26 +182,24 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return;
         };
-        let now = cx
-            .world
-            .arena
-            .get_by_id(layer)
+        let now = cx.world.current()
+            .find_layer(layer)
             .ok()
             .and_then(|entity| entity.property(key))
             .and_then(Value::as_bool)
             .unwrap_or(default);
-        let ids = self.picked_layers(&cx.world.arena);
-        if let Some(edit) = doc::set_layers(&cx.world.arena, &ids, key, !now) {
+        let ids = self.picked_layers(cx.world.current());
+        if let Some(edit) = doc::set_layers(cx.world.current(), &ids, key, !now) {
             Self::apply(cx, edit);
         }
     }
 
     /// The current layer and the layers picked with it, bottom first.
-    pub(crate) fn picked_layers(&self, arena: &sue_core::Arena) -> Vec<EntityId> {
+    pub(crate) fn picked_layers(&self, arena: &sue_core::Document) -> Vec<EntityId> {
         let (Some(picture), Some(doc)) = (self.picture(), self.doc()) else {
             return Vec::new();
         };
-        doc::layers(arena, picture)
+        doc::layers(arena)
             .into_iter()
             .map(|info| info.id)
             .filter(|id| doc.layer == Some(*id) || doc.picked.contains(id))
@@ -213,11 +211,11 @@ impl SuePaint {
     /// While a folder is among them Sue asks first, unless that was turned
     /// off (`sue_paint.ask_delete_folders`) or `asked`.
     pub(crate) fn delete_layers(&mut self, cx: &mut AppletContext<'_>, asked: bool) {
-        let Some(picture) = self.picture() else {
+        if self.picture().is_none() {
             return;
-        };
-        let ids = self.picked_layers(&cx.world.arena);
-        let arena = &cx.world.arena;
+        }
+        let ids = self.picked_layers(cx.world.current());
+        let arena = cx.world.current();
         let folders = ids.iter().any(|id| doc::is_folder(arena, *id));
         if folders && !asked && cx.rice().get_bool(ASK_DELETE_FOLDERS).unwrap_or(true) {
             self.dialog = Some(crate::dialogs::Dialog::DeleteFolders(false));
@@ -225,20 +223,11 @@ impl SuePaint {
         }
         let edit = match ids[..] {
             [] => return,
-            [folder] if doc::is_folder(arena, folder) => {
-                Ok(crate::anim::delete_folder(arena, picture, folder))
-            }
-            _ => doc::delete_layers(arena, picture, &ids).map(|edit| {
-                match timeline_without(arena, picture, &doc::with_members(arena, picture, &ids)) {
-                    Some(sequence) => {
-                        edit.then(sue_core::txn::SetExtension::set(picture, sequence))
-                    }
-                    None => edit,
-                }
-            }),
+            [folder] if doc::is_folder(arena, folder) => Ok(doc::delete_folder(folder)),
+            _ => doc::delete_layers(arena, &ids),
         };
-        let stack = doc::layers(arena, picture);
-        let gone = doc::with_members(arena, picture, &ids);
+        let stack = doc::layers(arena);
+        let gone = doc::with_members(arena, &ids);
         // What is current after: the layer under the lowest one deleted.
         let next = stack
             .iter()
@@ -263,8 +252,8 @@ impl SuePaint {
 impl SuePaint {
     /// No Palette Color on the current and every picked layer, one step.
     pub(crate) fn clear_palette_color(&mut self, cx: &mut AppletContext<'_>) {
-        let ids = self.picked_layers(&cx.world.arena);
-        if let Some(edit) = doc::set_palette_color(&cx.world.arena, &ids, None) {
+        let ids = self.picked_layers(cx.world.current());
+        if let Some(edit) = doc::set_palette_color(cx.world.current(), &ids, None) {
             Self::apply(cx, edit);
         }
     }
@@ -273,23 +262,3 @@ impl SuePaint {
 /// Ask before deleting layer folders (`Bool`, on unless "Do not show
 /// again" was ticked).
 pub(crate) const ASK_DELETE_FOLDERS: &str = "sue_paint.ask_delete_folders";
-
-/// `picture`'s timeline without the tracks that stand for any layer of
-/// `gone` (a cel, camera or layer track), or `None` when none does.
-fn timeline_without(
-    arena: &sue_core::Arena,
-    picture: EntityId,
-    gone: &[EntityId],
-) -> Option<sue_model::Sequence> {
-    let sequence = crate::anim::timeline(arena, picture)?;
-    let mut out = sequence.clone();
-    out.tracks.retain(|track| {
-        let stands_for = crate::anim::setup::track_layer(track).or_else(|| {
-            (track.kind == crate::anim::CELS || track.kind == crate::anim::setup::CAMERA)
-                .then(|| crate::anim::track_folder(track))
-                .flatten()
-        });
-        stands_for.is_none_or(|id| !gone.contains(&id))
-    });
-    (out != *sequence).then_some(out)
-}

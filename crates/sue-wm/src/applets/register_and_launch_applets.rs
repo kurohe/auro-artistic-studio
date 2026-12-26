@@ -1,7 +1,7 @@
 //! The Launchpad: the runtime registry of applets, and [`Applets`],
 //! the live instances the shell drives.
 
-use sue_core::Entity;
+use sue_core::Layer;
 use sue_rice::RiceDeclaration;
 
 use crate::{AppletId, AppletManifest, AppletRole, SueApplet, WmError};
@@ -161,13 +161,13 @@ impl Applets {
 
     /// The first studio or tool that works on `entity`, studios first.
     #[must_use]
-    pub fn page_for(&self, entity: &Entity) -> Option<AppletId> {
+    pub fn page_for(&self, layer: &Layer) -> Option<AppletId> {
         [AppletRole::Studio, AppletRole::Tool]
             .into_iter()
             .find_map(|role| {
                 self.list
                     .iter()
-                    .find(|(manifest, applet)| manifest.role == role && applet.accepts(entity))
+                    .find(|(manifest, applet)| manifest.role == role && applet.accepts(layer))
             })
             .map(|(manifest, _)| manifest.id.clone())
     }
@@ -195,7 +195,7 @@ impl Applets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_core::{Arena, StringBuffer};
+    use sue_core::LayerContent;
 
     /// A studio or tool for tests that takes entities named after it.
     struct Probe(&'static str, AppletRole, i32);
@@ -208,8 +208,8 @@ mod tests {
             manifest
         }
 
-        fn accepts(&self, entity: &Entity) -> bool {
-            entity.name() == "shared" || entity.name() == self.0
+        fn accepts(&self, layer: &Layer) -> bool {
+            layer.name == "shared" || layer.name == self.0
         }
     }
 
@@ -226,11 +226,9 @@ mod tests {
                 .unwrap();
         }
         let applets = launchpad.instantiate();
-        let mut arena = Arena::new();
-        let mut page_for = |name: &str| {
-            let handle = arena.spawn(name, StringBuffer::new());
-            let entity = arena.get(handle).unwrap();
-            applets.page_for(entity).map(|id| id.as_str().to_owned())
+        let page_for = |name: &str| {
+            let layer = Layer::new(name, LayerContent::Paper);
+            applets.page_for(&layer).map(|id| id.as_str().to_owned())
         };
         assert_eq!(
             page_for("shared").as_deref(),

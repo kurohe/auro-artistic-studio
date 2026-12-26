@@ -9,49 +9,6 @@ pub(crate) enum Gesture {
     Draw(Box<crate::canvas::draw::DrawStroke>),
     /// Drawing a ruler with the Ruler Pen (picture pixels).
     RulerPen { points: Vec<[f32; 2]> },
-    /// The Object tool on a camera folder: where the drag began (picture
-    /// pixels), the camera then, and the handle it grabbed (inside moves,
-    /// a corner or an edge zooms, the stalk or outside turns).
-    Camera {
-        folder: EntityId,
-        start: [f32; 2],
-        base: crate::camera::Camera,
-        grip: crate::transform_ui::FrameGrip,
-    },
-    /// The Object tool turning a 3D layer's camera: where the drag began
-    /// (screen), the view then, its pixels then, and how it moves (0 turn,
-    /// 1 pan, 2 zoom).
-    Orbit {
-        layer: EntityId,
-        start: Pos2,
-        base: crate::three::View3D,
-        before: Vec<u8>,
-        mode: u8,
-    },
-    /// Posing a drawing figure: bending (or, with `twist`, twisting) its
-    /// `joint`; its pose and pixels from before.
-    Pose {
-        layer: EntityId,
-        joint: usize,
-        start: Pos2,
-        base: crate::figure::Pose,
-        before: Vec<u8>,
-        /// How the drag poses: 0 bends and swings the joint, 1 twists
-        /// it, 2 takes the part where the pointer goes (a hand or foot
-        /// with its limb following), 3 to 5 turn the joint about its own
-        /// x, y or z (a ring of the rotation manipulator), 6 to 8 move
-        /// the whole body along the world's x, y or z (an arrow of the
-        /// translate manipulator), 9 moves it where the pointer goes.
-        how: u8,
-        /// Where the figure stood when the drag began: its place along
-        /// x, y and z, each `None` while nothing had placed it yet.
-        stood: [Option<f32>; 3],
-        /// Where on the layer the drag began.
-        grip: [f32; 2],
-        /// The point of the model the drag carries, and for a ring the
-        /// joint on the layer and which way round the ring runs.
-        like: [f32; 3],
-    },
     /// Dragging a ruler's handle: the ruler's text from before.
     RulerHandle {
         handle: crate::rulers::Handle,
@@ -116,22 +73,10 @@ pub(crate) enum Gesture {
     /// kept as, for an exact undo), where the drag began
     /// (picture pixels), the handle of the box it grabbed and the box.
     LightTable {
-        layers: Vec<(EntityId, crate::anim::Place, Option<Value>)>,
+        layers: Vec<(EntityId, crate::light_table::Place, Option<Value>)>,
         start: Pos2,
         grip: crate::transform_ui::FrameGrip,
         quad: crate::transform_ui::Quad,
-    },
-    /// The Object tool on a layer whose keyframes are on: where the drag
-    /// began (picture pixels), how the layer stood, the handle of its box
-    /// it grabbed and the box, and the key shown while it moves (applied
-    /// in place, put back before the real step).
-    Keyed {
-        layer: EntityId,
-        start: [f32; 2],
-        base: crate::anim::motion::Pose,
-        grip: crate::transform_ui::FrameGrip,
-        quad: crate::transform_ui::Quad,
-        preview: Option<Box<crate::doc::Edit>>,
     },
     /// Picking colors while the button is down.
     Pick { mode: u8 },

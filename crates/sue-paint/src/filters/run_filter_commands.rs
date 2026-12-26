@@ -22,7 +22,7 @@ type Run = fn(&mut SuePaint, &mut AppletContext<'_>, Call<'_>);
 
 /// A filter works while the current layer is a raster layer.
 fn on_raster(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(paint.basis(facts.arena).raster)
+    when(paint.basis(facts.document).raster)
 }
 
 /// A command of this group, drawn with the icon `icon`.
@@ -70,14 +70,14 @@ fn grayscale(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         to: [255, 255, 255],
     };
     let label = tr!("grayscale");
-    let current = match paint.paintable(&cx.world.arena) {
+    let current = match paint.paintable(cx.world.current()) {
         Ok(info) => info,
         Err(error) => {
             cx.fail(error);
             return;
         }
     };
-    let arena = &cx.world.arena;
+    let arena = cx.world.current();
     let selection = paint.doc().and_then(|doc| doc.selection.clone());
     let picked = paint
         .doc()
@@ -85,7 +85,7 @@ fn grayscale(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         .unwrap_or_default();
     let others: Vec<doc::LayerInfo> = paint
         .picture()
-        .map(|picture| doc::layers(arena, picture))
+        .map(|picture| doc::layers(arena))
         .unwrap_or_default()
         .into_iter()
         .filter(|info| {

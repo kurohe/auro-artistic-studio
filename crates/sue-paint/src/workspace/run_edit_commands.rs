@@ -6,7 +6,8 @@
 //! alignments, the two kinds of transform) share a function and tell
 //! themselves apart by their name.
 
-use sue_core::{Arena, Value};
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
+use sue_core::{Document, Value};
 use sue_model::picture::{self, LayerKind};
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 
@@ -22,25 +23,25 @@ use crate::studio::{SuePaint, mirror};
 
 /// Works while a canvas is open.
 fn has_doc(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let Basis { has_doc, .. } = paint.basis(facts.arena);
+    let Basis { has_doc, .. } = paint.basis(facts.document);
     when(has_doc)
 }
 
 /// Works on a raster layer.
 fn on_raster(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let Basis { raster, .. } = paint.basis(facts.arena);
+    let Basis { raster, .. } = paint.basis(facts.document);
     when(raster)
 }
 
 /// Works while the canvas has a selection.
 fn with_selection(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let Basis { selection, .. } = paint.basis(facts.arena);
+    let Basis { selection, .. } = paint.basis(facts.document);
     when(selection)
 }
 
 /// Works while something was copied and a canvas is open.
 fn with_clipboard(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    let Basis { has_doc, .. } = paint.basis(facts.arena);
+    let Basis { has_doc, .. } = paint.basis(facts.document);
     when(has_doc && paint.clipboard.is_some())
 }
 
@@ -70,7 +71,7 @@ fn copy(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// the system clipboard, for a program that draws vectors. With lines
 /// picked by the Operation tool only those go, else all of the layer.
 fn copy_svg(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some((text, count)) = vectors_svg(paint, &cx.world.arena) else {
+    let Some((text, count)) = vectors_svg(paint, cx.world.current()) else {
         cx.notify(tr!("no-vector-lines-to-copy"));
         return;
     };
@@ -82,7 +83,7 @@ fn copy_svg(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 /// The lines Copy vectors as SVG copies, as SVG code the size of the
 /// canvas, and how many shapes it holds; `None` when there is none.
-fn vectors_svg(_: &SuePaint, _: &Arena) -> Option<(String, usize)> {
+fn vectors_svg(_: &SuePaint, _: &Document) -> Option<(String, usize)> {
     None
 }
 
@@ -97,12 +98,7 @@ fn paste_here(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let (Some(doc), Some(clip)) = (paint.doc(), paint.clipboard.as_ref()) else {
         return;
     };
-    let size = cx
-        .world
-        .arena
-        .get_by_id(doc.picture)
-        .ok()
-        .and_then(picture::size)
+    let size = picture::size(cx.world.current())
         .unwrap_or([1, 1]);
     let center = doc
         .view
@@ -148,14 +144,14 @@ fn smart_smoothing(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>
 /// the layer or, while it is edited, on its mask (where the transparent
 /// color hides and any other shows).
 fn fill(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let target = match paint.area_target(&cx.world.arena) {
+    let target = match paint.area_target(cx.world.current()) {
         Ok(target) => target,
         Err(error) => {
             cx.fail(error);
             return;
         }
     };
-    let Some(selection) = paint.selection_or_all(&cx.world.arena) else {
+    let Some(selection) = paint.selection_or_all(cx.world.current()) else {
         return;
     };
     let size = selection.size();
@@ -165,7 +161,7 @@ fn fill(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         .collect();
     let label = tr!("fill");
     match crate::doc::rewrite(
-        &cx.world.arena,
+        cx.world.current(),
         target.id,
         &label,
         |pixels, width, height| match target.color {
@@ -201,7 +197,7 @@ fn fill(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 }
 
 fn advanced_fill(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Err(error) = paint.paintable(&cx.world.arena) {
+    if let Err(error) = paint.paintable(cx.world.current()) {
         cx.fail(error);
         return;
     }
@@ -319,13 +315,14 @@ fn align(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
 fn canvas_measures(paint: &SuePaint, cx: &AppletContext<'_>) -> Option<([u32; 2], f64)> {
     paint
         .picture()
-        .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-        .and_then(|entity| {
-            let dpi = entity
-                .property(picture::DPI)
+        .map(|_| cx.world.current())
+        .and_then(|arena| {
+            let dpi = arena
+                .properties
+                .get(picture::DPI)
                 .and_then(Value::as_f64)
                 .unwrap_or(72.0);
-            picture::size(entity).map(|size| (size, dpi))
+            picture::size(arena).map(|size| (size, dpi))
         })
 }
 
@@ -369,12 +366,7 @@ fn crop(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         return;
     };
     let [x0, y0, x1, y1] = bounds;
-    match doc::resize_canvas(
-        &cx.world.arena,
-        picture,
-        [x1 - x0, y1 - y0],
-        [-i64::from(x0), -i64::from(y0)],
-    ) {
+    match doc::resize_canvas(cx.world.current(), [x1 - x0, y1 - y0], [-i64::from(x0), -i64::from(y0)]) {
         Ok(edit) => {
             let edit = sue_core::txn::Batch::new(tr!("crop")).then(edit);
             SuePaint::apply(cx, edit);
@@ -390,14 +382,13 @@ fn canvas_properties(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'
     let Some(picture) = paint.picture() else {
         return;
     };
-    let arena = &cx.world.arena;
-    let entity = arena.get_by_id(picture).ok();
-    let paper = doc::layers(arena, picture)
+    let arena = cx.world.current();
+    let paper = doc::layers(arena)
         .into_iter()
         .find(|info| info.kind == LayerKind::Paper);
     let paper_color = paper
         .as_ref()
-        .and_then(|info| arena.get_by_id(info.id).ok())
+        .and_then(|info| arena.find_layer(info.id).ok())
         .map(|entity| {
             let rgb = picture::paper_color(entity)
                 .to_space(sue_core::ColorSpace::Srgb)
@@ -406,11 +397,12 @@ fn canvas_properties(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'
         });
     paint.dialog = Some(Dialog::CanvasProperties(crate::dialogs::CanvasProperties {
         picture,
-        name: entity
-            .map(|entity| entity.name().to_owned())
-            .unwrap_or_default(),
-        dpi: entity
-            .and_then(|entity| entity.property(picture::DPI))
+        name: sue_model::picture::name(arena)
+            .unwrap_or_default()
+            .to_owned(),
+        dpi: arena
+            .properties
+            .get(picture::DPI)
             .and_then(Value::as_f64)
             .unwrap_or(72.0),
         paper: paper.as_ref().map(|info| info.id),
@@ -434,9 +426,9 @@ fn brush_tip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 fn material_image(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let name = paint
-        .layer_info(&cx.world.arena)
+        .layer_info(cx.world.current())
         .map_or_else(|| tr!("material"), |info| info.name);
-    if paint.paintable(&cx.world.arena).is_ok() {
+    if paint.paintable(cx.world.current()).is_ok() {
         paint.dialog = Some(Dialog::Material(crate::dialogs::RegisterForm::new(name)));
     } else {
         cx.fail(tr!("pick-raster-layer-register-as-material"));

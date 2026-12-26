@@ -181,11 +181,11 @@ impl SuePaint {
         let quad = session.quad();
         if !keep {
             for part in &session.parts {
-                crate::studio::lift::put_down(&mut cx.world.arena, part.layer, &part.before);
+                crate::studio::lift::put_down(cx.world.current_mut(), part.layer, &part.before);
             }
             if let Some(doc) = self.docs.get_mut(self.active) {
                 doc.compositor
-                    .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                    .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
             }
             self.release_selection(cx);
             return;
@@ -210,7 +210,7 @@ impl SuePaint {
                 }
                 let part = &session.parts[index];
                 let after = session.render(index, keep_original, interpolation);
-                if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, part.layer)
+                if let Some(bytes) = doc::raster_mut(cx.world.current_mut(), part.layer)
                     .and_then(RasterTile2D::bytes_mut)
                     .filter(|bytes| bytes.len() == after.len())
                 {
@@ -219,17 +219,17 @@ impl SuePaint {
                 if let Some(patch) =
                     doc::diff_patch(&part.before, &after, part.size[0], part.size[1])
                 {
-                    cx.record(ArenaEdit(sue_core::txn::RasterEdit::new(
+                    cx.record(DocumentEdit { document: cx.world.current.unwrap_or_default(), edit: sue_core::txn::RasterEdit::new(
                         part.layer,
                         label.clone(),
                         vec![patch],
-                    )));
+                    ) });
                 }
             }
         });
         if let Some(doc) = self.docs.get_mut(self.active) {
             doc.compositor
-                .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
         }
         if session.selected
             && session.mesh.is_none()
@@ -309,10 +309,10 @@ impl SuePaint {
             return false;
         };
         // The layer as it was, so the step's undo has it.
-        crate::studio::lift::put_down(&mut cx.world.arena, part.layer, &part.before);
+        crate::studio::lift::put_down(cx.world.current_mut(), part.layer, &part.before);
         let offset = [part.offset[0] + low[0], part.offset[1] + low[1]];
         let edit = sue_core::txn::Batch::new(label.to_owned())
-            .then(sue_core::txn::ReplaceComponent::new(
+            .then(sue_core::txn::SetPixels::new(
                 part.layer, grown, label,
             ))
             .then(sue_core::txn::SetProperty::new(
@@ -372,11 +372,25 @@ pub(crate) fn frame_grip(
         return FrameGrip::Edge(edge);
     }
     let points = quad.map(|at| [at.x, at.y]);
-    if outside_turns && !crate::camera::inside(&points, [pos.x, pos.y]) {
+    if outside_turns && !inside(&points, [pos.x, pos.y]) {
         FrameGrip::Turn
     } else {
         FrameGrip::Inside
     }
+}
+
+/// `true` if `at` is inside the four corners `quad`.
+fn inside(quad: &[[f32; 2]; 4], at: [f32; 2]) -> bool {
+    let mut within = false;
+    for i in 0..4 {
+        let (a, b) = (quad[i], quad[(i + 1) % 4]);
+        if (a[1] > at[1]) != (b[1] > at[1])
+            && at[0] < a[0] + (at[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            within = !within;
+        }
+    }
+    within
 }
 
 /// The point `grip` holds on `quad` (picture pixels) and the point it

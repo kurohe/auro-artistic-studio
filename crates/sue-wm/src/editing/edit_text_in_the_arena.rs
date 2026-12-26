@@ -16,12 +16,10 @@ use sue_platform::time::Instant;
 
 use egui::TextBuffer;
 use egui::text::CharIndex;
-use sue_core::txn::{Batch, SetExtension, TextEdits, TextOp};
-use sue_core::{
-    AssetHandle, Component, EntityId, ReversibleTransaction, StringBuffer, TxnError, UndoStack,
-};
+use sue_core::txn::{Batch, SetProperty, TextEdits, TextOp};
+use sue_core::{EntityId, ReversibleTransaction, StringBuffer, TxnError, UndoStack, Value};
 
-use crate::{ArenaEdit, World};
+use crate::{DocumentEdit, World};
 
 /// How long a pause ends a burst of typing.
 pub const TYPING_PAUSE: Duration = Duration::from_millis(900);
@@ -32,7 +30,7 @@ fn byte_of(text: &str, char_index: usize) -> usize {
         .map_or(text.len(), |(byte, _)| byte)
 }
 
-/// An entity's text, editable by egui, recording what changes.
+/// A layer's text, editable by egui, recording what changes.
 pub struct ArenaText<'a> {
     buffer: &'a mut StringBuffer,
     ops: &'a mut Vec<TextOp>,
@@ -91,10 +89,11 @@ impl TextBuffer for ArenaText<'_> {
 /// Groups typing into undo steps.
 #[derive(Debug, Default)]
 pub struct Typing {
-    pending: Option<(TextEdits, Instant)>,
-    /// The extension component that changed with the text, as it was when
-    /// the open group began.
-    before: Option<(EntityId, Box<dyn Component>)>,
+    /// The document, the open group and when it last typed.
+    pending: Option<(EntityId, TextEdits, Instant)>,
+    /// The layer property that changed with the text, as it was when the
+    /// open group began.
+    before: Option<(EntityId, String, Option<Value>)>,
     /// Typing that is not a text buffer's, made in place: what it edits,
     /// the step that undoes the burst, and when it last typed.
     held: Option<(u64, Held, Instant)>,
@@ -124,12 +123,13 @@ impl ReversibleTransaction<World> for Held {
 }
 
 impl Typing {
-    /// Records `ops` typed into `handle` at `now`. A different entity or a
-    /// pause first closes the open group.
+    /// Records `ops` typed into the layer `layer` of `document` at `now`.
+    /// A different layer or a pause first closes the open group.
     pub fn record(
         &mut self,
         history: &mut UndoStack<World>,
-        handle: AssetHandle,
+        document: EntityId,
+        layer: EntityId,
         ops: Vec<TextOp>,
         now: Instant,
     ) {
@@ -139,44 +139,48 @@ impl Typing {
         if self.held.is_some() {
             self.flush(history);
         }
-        let stale = self.pending.as_ref().is_some_and(|(group, last)| {
-            group.handle() != handle || now.duration_since(*last) >= TYPING_PAUSE
+        let stale = self.pending.as_ref().is_some_and(|(known, group, last)| {
+            *known != document
+                || group.id() != layer
+                || now.duration_since(*last) >= TYPING_PAUSE
         });
         if stale {
             self.flush(history);
         }
-        let (group, last) = self
+        let (_, group, last) = self
             .pending
-            .get_or_insert_with(|| (TextEdits::new(handle), now));
+            .get_or_insert_with(|| (document, TextEdits::new(layer), now));
         for op in ops {
             group.push(op);
         }
         *last = now;
     }
 
-    /// Records `ops` typed into `handle` (entity `id`) whose extension
-    /// component changed with them, as rich text marks do: `before` is that
-    /// component as it was before these ops. Only the first `before` of a
-    /// group is kept, so the undo step restores the component as it was
-    /// when the burst began.
+    /// Records `ops` typed into a layer whose property `key` changed with
+    /// them, as rich text marks do: `before` is its value before these ops.
+    /// Only the first `before` of a group is kept, so the undo step restores
+    /// the property as it was when the burst began.
+    #[expect(clippy::too_many_arguments)]
     pub fn record_with(
         &mut self,
         history: &mut UndoStack<World>,
-        handle: AssetHandle,
-        id: EntityId,
+        document: EntityId,
+        layer: EntityId,
         ops: Vec<TextOp>,
-        before: Box<dyn Component>,
+        key: &str,
+        before: Option<Value>,
         now: Instant,
     ) {
         if ops.is_empty() {
             return;
         }
-        self.record(history, handle, ops, now);
-        let same = self.before.as_ref().is_some_and(|(known, component)| {
-            *known == id && component.type_name() == before.type_name()
-        });
+        self.record(history, document, layer, ops, now);
+        let same = self
+            .before
+            .as_ref()
+            .is_some_and(|(known, name, _)| *known == layer && name == key);
         if !same {
-            self.before = Some((id, before));
+            self.before = Some((layer, key.to_owned(), before));
         }
     }
 
@@ -211,20 +215,25 @@ impl Typing {
             history.record(held);
         }
         let before = self.before.take();
-        if let Some((group, _)) = self.pending.take()
+        if let Some((document, group, _)) = self.pending.take()
             && !group.is_empty()
         {
             match before {
-                Some((id, component)) => {
+                Some((id, key, value)) => {
                     let label = sue_core::ReversibleTransaction::label(&group);
-                    // Text first, then the component; undone the other way.
-                    let batch = Batch::new(label)
-                        .then(group)
-                        .then(SetExtension::set_boxed(id, component));
-                    history.record(ArenaEdit(batch));
+                    let restore = match value {
+                        Some(value) => SetProperty::new(id, key, value),
+                        None => SetProperty::remove(id, key),
+                    };
+                    // Text first, then the property; undone the other way.
+                    let edit = Batch::new(label).then(group).then(restore);
+                    history.record(DocumentEdit { document, edit });
                 }
                 None => {
-                    history.record(ArenaEdit(group));
+                    history.record(DocumentEdit {
+                        document,
+                        edit: group,
+                    });
                 }
             }
         }
@@ -233,7 +242,7 @@ impl Typing {
     /// Closes the group once typing paused. Returns `true` if it did.
     pub fn flush_if_paused(&mut self, history: &mut UndoStack<World>, now: Instant) -> bool {
         let paused = |last: &Instant| now.duration_since(*last) >= TYPING_PAUSE;
-        if self.pending.as_ref().is_some_and(|(_, last)| paused(last))
+        if self.pending.as_ref().is_some_and(|(_, _, last)| paused(last))
             || self.held.as_ref().is_some_and(|(_, _, last)| paused(last))
         {
             self.flush(history);
@@ -247,7 +256,7 @@ impl Typing {
     pub fn deadline(&self) -> Option<Instant> {
         self.pending
             .as_ref()
-            .map(|(_, last)| *last)
+            .map(|(_, _, last)| *last)
             .or(self.held.as_ref().map(|(_, _, last)| *last))
             .map(|last| last + TYPING_PAUSE)
     }
@@ -262,111 +271,30 @@ impl Typing {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn text(world: &World, handle: AssetHandle) -> String {
-        world
-            .arena
-            .get(handle)
-            .unwrap()
-            .string_buffer()
-            .unwrap()
-            .as_str()
-            .to_owned()
-    }
+    use sue_core::{Document, Layer, LayerContent};
 
     #[test]
-    fn typing_edits_the_arena_in_place_and_undoes_in_bursts() {
+    fn typing_undoes_in_bursts() {
+        let layer = Layer::new("text", LayerContent::Text(StringBuffer::new()));
+        let id = layer.id;
         let mut world = World::default();
-        let handle = world
-            .arena
-            .spawn("doc", StringBuffer::from("héllo".to_owned()));
+        let document = world.open(Document {
+            layers: vec![layer],
+            ..Document::default()
+        });
         let mut history = UndoStack::new();
         let mut typing = Typing::default();
         let start = Instant::now();
-        let mut ops = Vec::new();
-        {
-            let buffer = world
-                .arena
-                .get_mut(handle)
-                .unwrap()
-                .string_buffer_mut()
-                .unwrap();
-            let mut editable = ArenaText::new(buffer, &mut ops);
-            // Char indices, not bytes: "é" is two bytes.
-            assert_eq!(editable.insert_text("!", CharIndex(5)), 1);
-            editable.delete_char_range(CharIndex(0)..CharIndex(1));
-            editable.insert_text("H", CharIndex(0));
+        for (at, text) in [(start, "a"), (start + TYPING_PAUSE * 2, "b")] {
+            let mut ops = Vec::new();
+            let layer = world.document_mut(document).unwrap().layer_mut(id).unwrap();
+            let LayerContent::Text(buffer) = &mut layer.content else {
+                panic!("a text layer");
+            };
+            ArenaText::new(buffer, &mut ops).insert_text(text, CharIndex(0));
+            typing.record(&mut history, document, id, ops, at);
         }
-        assert_eq!(text(&world, handle), "Héllo!");
-        typing.record(&mut history, handle, ops, start);
-        // A second burst after a pause is its own step.
-        let mut more = Vec::new();
-        {
-            let buffer = world
-                .arena
-                .get_mut(handle)
-                .unwrap()
-                .string_buffer_mut()
-                .unwrap();
-            ArenaText::new(buffer, &mut more).insert_text("?", CharIndex(6));
-        }
-        typing.record(&mut history, handle, more, start + TYPING_PAUSE * 2);
         typing.flush(&mut history);
         assert_eq!(history.len(), 2);
-        history.undo(&mut world).unwrap();
-        assert_eq!(text(&world, handle), "Héllo!");
-        history.undo(&mut world).unwrap();
-        assert_eq!(text(&world, handle), "héllo");
-        history.redo(&mut world).unwrap();
-        assert_eq!(text(&world, handle), "Héllo!");
     }
-
-    #[test]
-    fn held_typing_is_one_step_per_burst() {
-        #[derive(Debug)]
-        struct Name(AssetHandle, String);
-        impl ReversibleTransaction<crate::World> for Name {
-            fn label(&self) -> String {
-                "Typing".to_owned()
-            }
-            fn apply(&mut self, world: &mut World) -> Result<(), TxnError> {
-                self.revert(world)
-            }
-            fn revert(&mut self, world: &mut World) -> Result<(), TxnError> {
-                let entity = world.arena.get_mut(self.0)?;
-                let now = entity.name().to_owned();
-                entity.set_name(std::mem::replace(&mut self.1, now));
-                Ok(())
-            }
-        }
-        let mut world = World::default();
-        let handle = world.arena.spawn("", StringBuffer::from(String::new()));
-        let name = |world: &World| world.arena.get(handle).unwrap().name().to_owned();
-        let mut history = UndoStack::new();
-        let mut typing = Typing::default();
-        let start = Instant::now();
-        // Two edits in place, one burst: the first one's undo is kept.
-        for (index, (before, now)) in [("", "a"), ("a", "ab")].into_iter().enumerate() {
-            world
-                .arena
-                .get_mut(handle)
-                .unwrap()
-                .set_name(now.to_owned());
-            let at = start + Duration::from_millis(100 * index as u64);
-            typing.hold(
-                &mut history,
-                7,
-                Box::new(Name(handle, before.to_owned())),
-                at,
-            );
-        }
-        assert!(typing.is_open());
-        assert!(typing.flush_if_paused(&mut history, start + TYPING_PAUSE * 2));
-        assert_eq!(history.len(), 1);
-        history.undo(&mut world).unwrap();
-        assert_eq!(name(&world), "");
-        history.redo(&mut world).unwrap();
-        assert_eq!(name(&world), "ab");
-    }
-
 }

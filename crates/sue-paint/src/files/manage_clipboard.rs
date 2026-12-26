@@ -20,21 +20,12 @@ impl SuePaint {
                 self.apply_template(cx, material);
                 return;
             }
-            crate::materials::Placement::Model => {
-                self.place_model_material(cx, material);
-                return;
-            }
             crate::materials::Placement::Cover | crate::materials::Placement::Fit => {}
         }
         let Some(picture) = self.picture() else {
             return;
         };
-        let Some(size) = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(picture::size)
+        let Some(size) = picture::size(cx.world.current())
         else {
             return;
         };
@@ -57,18 +48,12 @@ impl SuePaint {
             return;
         };
         let above = match props.map(|props| props.order) {
-            Some(crate::material_props::Order::Top) => doc::layers(&cx.world.arena, picture)
+            Some(crate::material_props::Order::Top) => doc::layers(cx.world.current())
                 .last()
                 .map(|info| info.id),
             _ => self.layer(),
         };
-        match doc::add_layer_pixels(
-            &cx.world.arena,
-            picture,
-            above,
-            material.name.clone(),
-            raster,
-        ) {
+        match doc::add_layer_pixels(cx.world.current(), above, material.name.clone(), raster) {
             Ok((spawn, id)) => {
                 if Self::apply(
                     cx,
@@ -84,7 +69,7 @@ impl SuePaint {
 
     /// Copies the selected pixels of the current layer.
     pub(crate) fn copy(&mut self, cx: &mut AppletContext<'_>) -> bool {
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let Some(info) = self.layer_info(arena) else {
             return false;
         };
@@ -150,8 +135,8 @@ impl SuePaint {
         let (Some(picture), Some(clip)) = (self.picture(), self.clipboard.clone()) else {
             return;
         };
-        let arena = &cx.world.arena;
-        let Some([width, height]) = arena.get_by_id(picture).ok().and_then(picture::size) else {
+        let arena = cx.world.current();
+        let Some([width, height]) = picture::size(arena) else {
             return;
         };
         let mut pixels = vec![0_u8; (width * height * 4) as usize];
@@ -173,7 +158,7 @@ impl SuePaint {
         // In the picked folder, or right above the picked layer in its
         // folder, as every new layer goes.
         let Ok((spawn, id)) =
-            doc::add_layer_pixels(arena, picture, self.layer(), name.to_owned(), raster)
+            doc::add_layer_pixels(arena, self.layer(), name.to_owned(), raster)
         else {
             return;
         };

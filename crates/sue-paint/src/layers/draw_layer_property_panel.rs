@@ -1,6 +1,7 @@
 //! The Layer Property palette, its effects and its live properties, and
 //! the Simple Tone Settings dialog of New Layer, Tone.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{RichText, Ui};
 use sue_core::{EntityId, Value};
 use sue_model::picture::{self, LayerKind};
@@ -103,7 +104,7 @@ impl SuePaint {
             );
             return;
         };
-        let folder = doc::is_folder(&cx.world.arena, info.id);
+        let folder = doc::is_folder(cx.world.current(), info.id);
         sue_wm::ui::ScrollView::vertical("sue-paint-layer-property").show(ui, theme, |ui| {
             Density::Compact.scope(ui, |ui| {
                 ui.label(
@@ -143,10 +144,8 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) {
-        let paper = cx
-            .world
-            .arena
-            .get_by_id(info.id)
+        let paper = cx.world.current()
+            .find_layer(info.id)
             .map(picture::paper_color)
             .unwrap_or_else(|_| sue_core::Color::srgb8(255, 255, 255));
         let [r, g, b] = color::bytes(paper.rgb);
@@ -212,7 +211,7 @@ impl SuePaint {
                 );
             }
         });
-        if let Some(raster) = doc::raster(&cx.world.arena, info.id) {
+        if let Some(raster) = doc::raster(cx.world.current(), info.id) {
             caption(
                 ui,
                 &tr!(
@@ -241,10 +240,8 @@ impl SuePaint {
         (scale, suffix): (f64, &str),
         theme: &Theme,
     ) {
-        let stored = cx
-            .world
-            .arena
-            .get_by_id(id)
+        let stored = cx.world.current()
+            .find_layer(id)
             .ok()
             .and_then(|entity| entity.property(key))
             .and_then(Value::as_f64)
@@ -270,10 +267,8 @@ impl SuePaint {
         label: &str,
         theme: &Theme,
     ) {
-        let on = cx
-            .world
-            .arena
-            .get_by_id(id)
+        let on = cx.world.current()
+            .find_layer(id)
             .ok()
             .and_then(|entity| entity.property(key))
             .and_then(Value::as_bool)
@@ -295,10 +290,8 @@ impl SuePaint {
         (label, names): (&str, &[String]),
         theme: &Theme,
     ) {
-        let now = cx
-            .world
-            .arena
-            .get_by_id(id)
+        let now = cx.world.current()
+            .find_layer(id)
             .ok()
             .and_then(|entity| entity.property(key))
             .and_then(Value::as_i64)
@@ -326,10 +319,8 @@ impl SuePaint {
         label: &str,
         theme: &Theme,
     ) {
-        let color = match cx
-            .world
-            .arena
-            .get_by_id(id)
+        let color = match cx.world.current()
+            .find_layer(id)
             .ok()
             .and_then(|entity| entity.property(key))
         {
@@ -369,7 +360,7 @@ impl SuePaint {
         theme: &Theme,
     ) {
         use sue_wm::icons::Icon;
-        let Ok(entity) = cx.world.arena.get_by_id(info.id) else {
+        let Ok(entity) = cx.world.current().find_layer(info.id) else {
             return;
         };
         let now = effects::Effects::of(entity, 72.0);
@@ -700,8 +691,8 @@ impl SuePaint {
     /// its expression color shows (gray, or black and white), as one step;
     /// the expression color is set back to Color.
     fn apply_expression(&mut self, cx: &mut AppletContext<'_>, id: EntityId) {
-        let arena = &cx.world.arena;
-        let Ok(entity) = arena.get_by_id(id) else {
+        let arena = cx.world.current();
+        let Ok(entity) = arena.find_layer(id) else {
             return;
         };
         let mut only = effects::Effects::of(entity, 72.0);
@@ -830,8 +821,8 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let arena = &cx.world.arena;
-        let Some([width, height]) = arena.get_by_id(picture).ok().and_then(picture::size) else {
+        let arena = cx.world.current();
+        let Some([width, height]) = picture::size(arena) else {
             return;
         };
         let selection = self.doc().and_then(|doc| doc.selection.clone());
@@ -852,7 +843,7 @@ impl SuePaint {
             return;
         };
         let name = tr!("tone");
-        let Ok((spawn, id)) = doc::add_layer_pixels(arena, picture, self.layer(), name, raster)
+        let Ok((spawn, id)) = doc::add_layer_pixels(arena, self.layer(), name, raster)
         else {
             return;
         };
@@ -909,7 +900,7 @@ impl SuePaint {
     ) {
         let label = doc::label(key, &value);
         if changed {
-            let Ok(entity) = cx.world.arena.get_by_id_mut(id) else {
+            let Ok(entity) = cx.world.current_mut().find_layer_mut(id) else {
                 return;
             };
             if self
@@ -923,19 +914,22 @@ impl SuePaint {
                     old: entity.property(key).cloned(),
                 });
             }
-            entity.properties_mut().set(key, value);
+            entity.properties.set(key, value);
         }
         if finished && let Some(live) = self.live.take_if(|live| live.id == id && live.key == key) {
             let step = match live.old {
                 Some(old) => sue_core::txn::SetProperty::new(id, key, old),
                 None => sue_core::txn::SetProperty::remove(id, key),
             };
-            cx.record(sue_wm::ArenaEdit(doc::Edit::new(label).then(step)));
+            cx.record(sue_wm::DocumentEdit {
+            document: cx.world.current.unwrap_or_default(),
+            edit: doc::Edit::new(label).then(step),
+        });
         }
     }
 }
 
 /// Where `entity`'s pixels start in the picture.
-fn info_offset(entity: &sue_core::Entity) -> [i64; 2] {
+fn info_offset(entity: &sue_core::Layer) -> [i64; 2] {
     picture::LayerStyle::of(entity).offset
 }

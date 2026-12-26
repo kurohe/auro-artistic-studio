@@ -21,7 +21,7 @@ use crate::{
 /// The plan an operator returns: one undoable step.
 pub type Plan<T> = Box<dyn ReversibleTransaction<T>>;
 
-/// An action on a target (the arena, the world) and a selection.
+/// An action on a target (the document, the world) and a selection.
 pub trait Operator<T>: Send + Sync {
     /// Unique, namespaced id, e.g. `audio.normalize`.
     fn id(&self) -> &str;
@@ -372,20 +372,20 @@ impl PresetLibrary {
 mod tests {
     use super::*;
     use crate::txn::SetProperty;
-    use crate::{Arena, Entity, StringBuffer, Value};
+    use crate::{Document, Layer, LayerContent, Value};
 
-    fn registry() -> OperatorRegistry<Arena> {
+    fn registry() -> OperatorRegistry<Document> {
         let mut registry = OperatorRegistry::new();
         registry.register(
             FnOperator::new(
                 "audio.gain",
                 "Set gain",
-                |_: &Arena, selection: &[EntityId], params: &Properties| {
+                |_: &Document, selection: &[EntityId], params: &Properties| {
                     let id = *selection
                         .first()
                         .ok_or_else(|| TxnError::new("select something"))?;
                     let gain = params.f64("audio.gain").unwrap_or_default();
-                    Ok(Box::new(SetProperty::new(id, "audio.gain", gain)) as Plan<Arena>)
+                    Ok(Box::new(SetProperty::new(id, "audio.gain", gain)) as Plan<Document>)
                 },
             )
             .category("Audio")
@@ -398,38 +398,41 @@ mod tests {
     #[test]
     fn operators_validate_plan_and_undo() {
         let registry = registry();
-        let mut arena = Arena::new();
-        let handle = arena.insert(Entity::new("take", StringBuffer::new()));
-        let id = arena.get(handle).unwrap().id();
+        let layer = Layer::new("take", LayerContent::Folder(Vec::new()));
+        let id = layer.id;
+        let mut document = Document {
+            layers: vec![layer],
+            ..Document::default()
+        };
         let mut history = UndoStack::new();
-        assert_eq!(registry.available(&arena, &[]).count(), 0);
-        assert_eq!(registry.available(&arena, &[id]).count(), 1);
+        assert_eq!(registry.available(&document, &[]).count(), 0);
+        assert_eq!(registry.available(&document, &[id]).count(), 1);
         registry
             .run(
                 "audio.gain",
-                &mut arena,
+                &mut document,
                 &mut history,
                 &[id],
                 &Properties::new(),
             )
             .unwrap();
         assert_eq!(
-            arena.get(handle).unwrap().property("audio.gain"),
+            document.layer(id).unwrap().properties.get("audio.gain"),
             Some(&Value::Float(-3.0))
         );
         let loud = Properties::new().with("audio.gain", 50.0);
         assert!(
             registry
-                .run("audio.gain", &mut arena, &mut history, &[id], &loud)
+                .run("audio.gain", &mut document, &mut history, &[id], &loud)
                 .is_err()
         );
         assert!(
             registry
-                .run("nope", &mut arena, &mut history, &[id], &loud)
+                .run("nope", &mut document, &mut history, &[id], &loud)
                 .is_err()
         );
-        history.undo(&mut arena).unwrap();
-        assert!(arena.get(handle).unwrap().property("audio.gain").is_none());
+        history.undo(&mut document).unwrap();
+        assert!(document.layer(id).unwrap().properties.get("audio.gain").is_none());
     }
 
     #[test]

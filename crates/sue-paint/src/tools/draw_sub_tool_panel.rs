@@ -533,7 +533,7 @@ impl SuePaint {
         let command = egui::ScrollArea::vertical()
             .id_salt("sue-paint-props")
             .show(&mut inner, |ui| {
-                self.tool_properties(ui, tool, &cx.world.arena, theme)
+                self.tool_properties(ui, tool, cx.world.current(), theme)
             })
             .inner;
         if let Some(command) = command {
@@ -545,24 +545,6 @@ impl SuePaint {
         // Effect lines from Tool Property, drawn again as one step.
         if let Some((layer, lines)) = self.pending_effect.take() {
             self.redraw_effect(cx, layer, &lines);
-        }
-        // A 3D layer's view from Tool Property: shown now, kept when let go.
-        if let Some((layer, view)) = self.pending_view3d.take() {
-            self.preview_view3d(cx, layer, &view);
-        }
-        // A figure's pose from Tool Property: shown now, kept when let go.
-        if let Some((layer, pose)) = self.pending_pose.take() {
-            self.preview_pose(cx, layer, &pose, None);
-        }
-        if std::mem::take(&mut self.pose_release)
-            && let Some((layer, base, before)) = self.pose_before.take()
-        {
-            self.finish_pose(cx, layer, &base, &before, None);
-        }
-        if std::mem::take(&mut self.view3d_release)
-            && let Some((layer, base, before)) = self.view3d_before.take()
-        {
-            self.finish_view3d(cx, layer, base, &before);
         }
     }
 

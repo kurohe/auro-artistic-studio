@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use sue_core::{Arena, EntityId, PixelFormat, RasterTile2D};
+use sue_core::{Document, EntityId, PixelFormat, RasterTile2D};
 use sue_model::picture;
 
 use super::gather::{gather_view, prepare};
@@ -65,7 +65,7 @@ impl FrameView {
     /// folder and keyed folder around it, outermost first, then through
     /// its own keyframes. `None` when nothing moves it.
     #[must_use]
-    pub fn warp(&self, arena: &Arena, id: EntityId) -> Option<[f32; 6]> {
+    pub fn warp(&self, document: &Document, id: EntityId) -> Option<[f32; 6]> {
         if self.cameras.is_empty() && self.moves.is_empty() {
             return None;
         }
@@ -86,7 +86,7 @@ impl FrameView {
             }
         };
         let mut out: Option<[f32; 6]> = None;
-        let mut around = crate::doc::folders_around(arena, id);
+        let mut around = crate::doc::folders_around(document, id);
         around.reverse();
         around.push(id);
         for layer in around {
@@ -99,7 +99,6 @@ impl FrameView {
         }
         out
     }
-
 }
 
 /// A hidden cel shown anyway: in a color, faintly.
@@ -126,13 +125,12 @@ pub struct Skin {
 /// layers.
 #[must_use]
 pub fn render_view(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     [x0, y0, x1, y1]: [u32; 4],
     options: RenderOptions,
     view: Option<&FrameView>,
 ) -> Vec<u8> {
-    let mut layers = gather_view(arena, picture, options, view);
+    let mut layers = gather_view(document, options, view);
     prepare(&mut layers, [x0, y0, x1, y1]);
     let (width, height) = (
         x1.saturating_sub(x0) as usize,
@@ -151,13 +149,12 @@ pub fn render_view(
 /// the layers.
 #[must_use]
 pub fn flatten_view(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     options: RenderOptions,
     view: Option<&FrameView>,
 ) -> Option<RasterTile2D> {
-    let [width, height] = picture::size(arena.get_by_id(picture).ok()?)?;
-    let pixels = render_view(arena, picture, [0, 0, width, height], options, view);
+    let [width, height] = picture::size(document)?;
+    let pixels = render_view(document, [0, 0, width, height], options, view);
     RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, pixels).ok()
 }
 

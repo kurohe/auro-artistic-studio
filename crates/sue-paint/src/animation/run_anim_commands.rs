@@ -7,7 +7,7 @@
 //! entries are found by name here as well as through the registry.
 
 use sue_core::txn::{Relate, SetProperty};
-use sue_core::{Arena, EntityId, Relation};
+use sue_core::{Document, EntityId, Relation};
 use sue_model::Sequence;
 use sue_wm::{AppletContext, Call, Command, Facts, FilePick, Flags, ItemState, ShellRequest};
 
@@ -117,7 +117,7 @@ struct Here {
 impl SuePaint {
     /// Where an Animation command acts now; `None` with no canvas open,
     /// when no Animation command does anything.
-    fn here(&self, arena: &Arena) -> Option<Here> {
+    fn here(&self, arena: &Document) -> Option<Here> {
         let picture = self.picture()?;
         let timeline = self
             .timeline_here(arena)
@@ -171,7 +171,7 @@ fn timeline_new(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 /// Edit Timeline: its frame rate and length, in a dialog.
 fn timeline_edit(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     if let Some((sequence, length)) = &here.timeline {
@@ -186,7 +186,7 @@ fn timeline_edit(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) 
 
 /// The exposure sheet, in a dialog.
 fn exposure_sheet(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     if here.timeline.is_some() {
@@ -198,7 +198,7 @@ fn exposure_sheet(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>)
 
 /// Enable Timeline: switches the timeline on and off.
 fn timeline_enable(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.here(&cx.world.arena).is_some() {
+    if paint.here(cx.world.current()).is_some() {
         paint.timeline_on = !paint.timeline_on;
     }
 }
@@ -209,11 +209,11 @@ fn timeline_enable(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>
 /// timeline track, right above the current layer (Clip Studio Paint's
 /// New Animation Folder).
 fn layer_folder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
     let opened = here.timeline.is_none();
-    let (edit, folder, track) = anim::add_folder(&cx.world.arena, here.picture, paint.layer());
+    let (edit, folder, track) = anim::add_folder(cx.world.current(), here.picture, paint.layer());
     if SuePaint::apply(cx, edit) {
         if opened {
             paint.panels.timeline = true;
@@ -227,10 +227,10 @@ fn layer_folder(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 
 /// New Camera Folder, made the current layer.
 fn layer_camera(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(here) = paint.here(&cx.world.arena) else {
+    let Some(here) = paint.here(cx.world.current()) else {
         return;
     };
-    let (edit, folder) = crate::camera::new_camera(&cx.world.arena, here.picture, paint.layer());
+    let (edit, folder) = crate::camera::new_camera(cx.world.current(), here.picture, paint.layer());
     if SuePaint::apply(cx, edit)
         && let Some(doc) = paint.doc_mut()
     {

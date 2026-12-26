@@ -9,50 +9,52 @@ impl SuePaint {
         &mut self,
         cx: &mut AppletContext<'_>,
         name: &str,
-        file: &str,
+        _file: &str,
         psd: &sue_io::psd::Psd,
         dpi: f64,
         as_layer: bool,
     ) -> Result<Option<EntityId>, String> {
         if let Some(picture) = self.picture().filter(|_| as_layer) {
             let below = self.doc().and_then(|doc| doc.layer);
-            let edit = crate::psd_io::import(&cx.world.arena, picture, below, psd)?;
+            let edit = crate::psd_io::import(cx.world.current(), below, psd)?;
             Self::apply(cx, edit);
             return Ok(None);
         }
-        let image = Entity::empty(name.to_owned(), class::IMAGE)
-            .with_property(picture::WIDTH, i64::from(psd.width))
-            .with_property(picture::HEIGHT, i64::from(psd.height))
-            .with_property(picture::DPI, dpi);
-        let picture = image.id();
-        let layers = crate::psd_io::import(&cx.world.arena, picture, None, psd)?;
-        let edit = Batch::new(tr!("open-3", file = file))
-            .then(SpawnEntity::new(image))
-            .then(layers);
-        if Self::apply(cx, edit) {
-            self.activate(&cx.world.arena, picture);
-            self.saved_at.insert(picture, cx.history.cursor());
-            if let Some(top) = doc::layers(&cx.world.arena, picture)
-                .iter()
-                .rev()
-                .find(|info| !doc::is_folder(&cx.world.arena, info.id))
-                .map(|info| info.id)
-                && let Some(doc) = self.doc_mut()
-            {
-                doc.layer = Some(top);
-            }
-            return Ok(Some(picture));
+        // A new canvas is a new document, so there is no edit to undo.
+        let mut document = sue_core::Document {
+            properties: Properties::default()
+                .with(picture::NAME, name.to_owned())
+                .with(picture::WIDTH, i64::from(psd.width))
+                .with(picture::HEIGHT, i64::from(psd.height))
+                .with(picture::DPI, dpi),
+            layers: Vec::new(),
+        };
+        let mut layers = crate::psd_io::import(&document, None, psd)?;
+        sue_core::ReversibleTransaction::apply(&mut layers, &mut document)
+            .map_err(|error| error.to_string())?;
+        let picture = cx.world.open(document);
+        cx.world.current = Some(picture);
+        self.activate(&cx.world, picture);
+        self.saved_at.insert(picture, cx.history.cursor());
+        if let Some(top) = doc::layers(cx.world.current())
+            .iter()
+            .rev()
+            .find(|info| !doc::is_folder(cx.world.current(), info.id))
+            .map(|info| info.id)
+            && let Some(doc) = self.doc_mut()
+        {
+            doc.layer = Some(top);
         }
-        Ok(None)
+        Ok(Some(picture))
     }
 
     /// File, Import, Vector, Movie or Pattern from Image: the file at
     /// `path` as a vector layer, as cels of a new animation folder, or
     /// tiled over a new layer.
     pub(crate) fn import_file(&mut self, cx: &mut AppletContext<'_>, purpose: &str, path: &Path) {
-        let Some(picture) = self.picture() else {
+        if self.picture().is_none() {
             return;
-        };
+        }
         if let Some(dir) = path.parent() {
             self.last_dir = Some(dir.to_path_buf());
         }
@@ -67,23 +69,13 @@ impl SuePaint {
                 return;
             }
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let below = self.doc().and_then(|doc| doc.layer);
-        let size = arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(picture::size)
+        let size = picture::size(arena)
             .unwrap_or([1, 1]);
         let made: Result<(doc::Edit, Option<EntityId>), String> = match purpose {
             "import-vector" => Err("Vector layers are not available yet.".to_owned()),
-            "import-movie" => sue_io::decode_frames(&bytes).and_then(|(frames, fps)| {
-                let (edit, track) =
-                    crate::anim::import_frames(arena, picture, below, &name, &frames, fps)?;
-                if let Some(doc) = self.doc_mut() {
-                    doc.track = track;
-                }
-                Ok((edit, None))
-            }),
+            "import-movie" => Err("Animation import is not available.".to_owned()),
             _ => sue_io::decode_picture(&bytes, None)
                 .map(|tile| to_rgba(&tile))
                 .and_then(|tile| {
@@ -92,7 +84,7 @@ impl SuePaint {
                 })
                 .and_then(|raster| {
                     let (spawn, id) =
-                        doc::add_layer_pixels(arena, picture, below, name.clone(), raster)?;
+                        doc::add_layer_pixels(arena, below, name.clone(), raster)?;
                     Ok((
                         doc::Edit::new(tr!("pattern-from", name = name)).then(spawn),
                         Some(id),
@@ -102,14 +94,76 @@ impl SuePaint {
         match made {
             Ok((edit, layer)) => {
                 if Self::apply(cx, edit) {
-                    if purpose == "import-movie" {
-                        self.panels.timeline = true;
-                    }
                     if let Some(layer) = layer
                         && let Some(doc) = self.doc_mut()
                     {
                         doc.layer = Some(layer);
                     }
+                }
+            }
+            Err(error) => cx.fail(tr!("cannot-import", name = name, error = error)),
+        }
+    }
+
+    /// Imports the glTF, GLB or OBJ model at `path` as a new layer above
+    /// the current one, drawn from the default camera, as one undo step.
+    pub(crate) fn import_model(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
+        if self.picture().is_none() {
+            return;
+        }
+        if let Some(dir) = path.parent() {
+            self.last_dir = Some(dir.to_path_buf());
+        }
+        let name = path.file_stem().map_or_else(
+            || tr!("model"),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let bytes = match sue_platform::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                cx.fail(tr!("cannot-read", path = path.display(), error = error));
+                return;
+            }
+        };
+        let extension = path
+            .extension()
+            .map_or_else(String::new, |ext| ext.to_string_lossy().into_owned());
+        // Buffers and pictures a .gltf file keeps next to it.
+        let beside = |file: &str| {
+            path.parent()
+                .and_then(|dir| sue_platform::fs::read(&dir.join(file)).ok())
+        };
+        let arena = cx.world.current();
+        let below = self.doc().and_then(|doc| doc.layer);
+        let size = picture::size(arena).unwrap_or([1, 1]);
+        let made = crate::three::import(bytes, &name, &extension, &beside).and_then(|model| {
+            // Shaded only: no outline.
+            let view = crate::three::View3D {
+                style: 0,
+                ..crate::three::View3D::default()
+            };
+            let raster = crate::three::surface_of(&model, &crate::three::Placement::default())
+                .and_then(|(surface, frame)| {
+                    let buffers = crate::three::render_surface(&surface, &view, size, frame);
+                    crate::three::draw(&buffers, &view)
+                })
+                .ok_or_else(|| "The model could not be drawn.".to_owned())?;
+            let file = crate::three::file_of(&model).map(|(bytes, _)| bytes.to_vec());
+            doc::add_layer_pixels(arena, below, name.clone(), raster)
+                .map(|(spawn, id)| (spawn, id, file.unwrap_or_default()))
+        });
+        match made {
+            Ok((spawn, id, file)) => {
+                // The file stays with the layer, so it can be posed.
+                let keep = sue_core::txn::SetProperty::new(
+                    id,
+                    crate::posing::FILE,
+                    Value::Bytes(file),
+                );
+                if Self::apply(cx, doc::Edit::new(name.as_str()).then(spawn).then(keep))
+                    && let Some(doc) = self.doc_mut()
+                {
+                    doc.layer = Some(id);
                 }
             }
             Err(error) => cx.fail(tr!("cannot-import", name = name, error = error)),
@@ -123,20 +177,20 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let options = RenderOptions {
             paper: true,
             drafts: false,
         };
-        let pages: Vec<RasterTile2D> = composite::flatten(arena, picture, options)
+        let pages: Vec<RasterTile2D> = composite::flatten(arena, options)
             .into_iter()
             .collect();
-        let entity = arena.get_by_id(picture).ok();
-        let dpi = entity
-            .and_then(|entity| entity.property(picture::DPI))
+        let dpi = arena
+            .properties
+            .get(picture::DPI)
             .and_then(Value::as_f64)
             .unwrap_or(72.0) as f32;
-        let name = entity.map_or_else(|| tr!("print"), |entity| entity.name().to_owned());
+        let name = sue_model::picture::name(arena).map_or_else(|| tr!("print"), str::to_owned);
         let folder = crate::colorsets::folder(cx)
             .map_or_else(std::env::temp_dir, |folder| folder.join("print"));
         let path = folder.join(format!("{}.pdf", name.replace(['/', '\\', ':'], "_")));
@@ -182,13 +236,12 @@ impl SuePaint {
         };
         let mut written = 0;
         for picture in pictures {
-            let arena = &cx.world.arena;
-            let Some(flat) = composite::flatten(arena, picture, options) else {
+            let arena = cx.world.current();
+            let Some(flat) = composite::flatten(arena, options) else {
                 continue;
             };
-            let name = arena
-                .get_by_id(picture)
-                .map_or_else(|_| tr!("picture"), |entity| entity.name().to_owned());
+            let name = sue_model::picture::name(arena)
+                .map_or_else(|| tr!("picture"), str::to_owned);
             let target = free_path(&dir.join(format!("{stem}-{name}.{extension}")));
             match sue_io::encode_as(&flat, &extension, jpeg_quality(cx), jxl_effort(cx)).and_then(
                 |bytes| sue_platform::fs::write(&target, bytes).map_err(|error| error.to_string()),
@@ -238,7 +291,7 @@ impl SuePaint {
                 return;
             }
         }
-        self.sync_docs(&cx.world.arena);
+        self.sync_docs(&cx.world);
         cx.notify(tr!("reverted-changes-redo-brings-them-back", steps = steps));
     }
 
@@ -291,9 +344,12 @@ pub(in super::super) fn read_pixels(
     // decodes those itself.
     let read = imported.as_ref().ok().and_then(|bundle| {
         bundle
-            .entities
+            .layers
             .iter()
-            .find_map(|entity| entity.component(ComponentKind::RasterTile2D)?.as_raster())
+            .find_map(|layer| match &layer.content {
+                sue_core::LayerContent::Raster(raster) => Some(raster),
+                _ => None,
+            })
             .map(|raster| (raster.format(), to_rgba(raster)))
     });
     // Float pixels come in as an 8-bit copy: Save must not write that

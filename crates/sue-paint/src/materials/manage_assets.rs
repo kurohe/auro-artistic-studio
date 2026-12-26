@@ -8,6 +8,7 @@
 //! Template row and the Material palette put a template's layers on a
 //! canvas, one undo step.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::{Path, PathBuf};
 
 use sue_core::{EntityId, Value};
@@ -52,7 +53,7 @@ impl SuePaint {
             return;
         }
         let path = template_path(&folder, name);
-        let written = crate::clip_io::encode(&cx.world.arena, picture).and_then(|bytes| {
+        let written = crate::clip_io::encode(cx.world.current(), picture).and_then(|bytes| {
             if let Some(dir) = path.parent() {
                 sue_platform::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
             }
@@ -123,12 +124,12 @@ impl SuePaint {
         template.root.children.retain(|layer| !layer.is_paper());
         let label = tr!("template-name", name = material.name);
         let current = self.layer();
-        match crate::clip_io::into_picture(&cx.world.arena, picture, current, &template, &label) {
+        match crate::clip_io::into_picture(cx.world.current(), picture, current, &template, &label) {
             Ok((edit, _)) => {
-                let before = doc::layers(&cx.world.arena, picture);
+                let before = doc::layers(cx.world.current());
                 if Self::apply(cx, edit) {
                     // The template's top layer is the one to draw on.
-                    let made = doc::layers(&cx.world.arena, picture)
+                    let made = doc::layers(cx.world.current())
                         .into_iter()
                         .rev()
                         .find(|info| !before.iter().any(|old| old.id == info.id))
@@ -149,15 +150,6 @@ impl SuePaint {
         }
     }
 
-    /// Puts a 3D model material on the canvas as a 3D layer of its own.
-    pub(crate) fn place_model_material(&mut self, cx: &mut AppletContext<'_>, material: &Material) {
-        let Some(model) = crate::materials::model_of(material) else {
-            cx.fail(tr!("cannot-read-the-material", name = material.name));
-            return;
-        };
-        self.add_3d_layer(cx, &crate::localize(&material.name), model);
-    }
-
     /// File, New's Template row: once the new canvas is made, the
     /// template named `name` goes onto it.
     pub(crate) fn new_from_template(&mut self, cx: &mut AppletContext<'_>, key: &str) {
@@ -174,8 +166,8 @@ impl SuePaint {
 
     /// Whether `layer` shows a file kept outside the picture (a File
     /// Object layer).
-    pub(crate) fn is_file_object(arena: &sue_core::Arena, layer: EntityId) -> bool {
-        arena.get_by_id(layer).is_ok_and(|entity| {
+    pub(crate) fn is_file_object(arena: &sue_core::Document, layer: EntityId) -> bool {
+        arena.find_layer(layer).is_ok_and(|entity| {
             entity
                 .property(FILE_OBJECT)
                 .and_then(Value::as_str)
@@ -207,12 +199,13 @@ pub(super) fn decode_file(path: &Path, bytes: &[u8]) -> Result<sue_core::RasterT
     let formats = sue_io::formats(sue_model::registry());
     let imported = formats.import(bytes, &file, &sue_core::Properties::new());
     let read = imported.as_ref().ok().and_then(|bundle| {
-        bundle.entities.iter().find_map(|entity| {
-            entity
-                .component(ComponentKind::RasterTile2D)?
-                .as_raster()
-                .map(super::to_rgba)
-        })
+        bundle.layers
+            .iter()
+            .find_map(|layer| match &layer.content {
+                sue_core::LayerContent::Raster(raster) => Some(raster),
+                _ => None,
+            })
+            .map(super::to_rgba)
     });
     if let Some(rgba) = read {
         return Ok(rgba);
@@ -313,12 +306,7 @@ impl SuePaint {
                 return;
             }
         };
-        let size = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(sue_model::picture::size)
+        let size = sue_model::picture::size(cx.world.current())
             .unwrap_or([tile.width(), tile.height()]);
         let at = [
             (i64::from(size[0]) - i64::from(tile.width())) / 2,
@@ -328,18 +316,12 @@ impl SuePaint {
             || tr!("file-object"),
             |stem| stem.to_string_lossy().into_owned(),
         );
-        let layer = sue_core::Entity::new(name.clone(), tile)
-            .with_class(sue_model::class::LAYER)
-            .with_property(FILE_OBJECT, path.display().to_string())
-            .with_property(sue_model::picture::X, at[0])
-            .with_property(sue_model::picture::Y, at[1]);
-        let id = layer.id();
-        let edit = doc::Edit::new(tr!("new-file-object", name = name)).then(doc::landed(
-            &cx.world.arena,
-            picture,
-            self.layer(),
-            layer,
-        ));
+        let mut layer = sue_core::Layer::new(name.clone(), sue_core::LayerContent::Raster(tile));
+        layer.properties.set(FILE_OBJECT, path.display().to_string());
+        layer.properties.set(sue_model::picture::X, at[0]);
+        layer.properties.set(sue_model::picture::Y, at[1]);
+        let id = layer.id;
+        let edit = doc::Edit::new(tr!("new-file-object", name = name)).then(doc::landed(cx.world.current(), self.layer(), layer));
         if Self::apply(cx, edit)
             && let Some(doc) = self.doc_mut()
         {
@@ -354,10 +336,8 @@ impl SuePaint {
         let Some(layer) = self.layer() else {
             return;
         };
-        let Some(path) = cx
-            .world
-            .arena
-            .get_by_id(layer)
+        let Some(path) = cx.world.current()
+            .find_layer(layer)
             .ok()
             .and_then(|entity| entity.property(FILE_OBJECT))
             .and_then(Value::as_str)
@@ -375,14 +355,14 @@ impl SuePaint {
                 return;
             }
         };
-        if doc::raster(&cx.world.arena, layer)
+        if doc::raster(cx.world.current(), layer)
             .is_some_and(|now| now.bytes() == tile.bytes() && now.width() == tile.width())
         {
             cx.notify(tr!("file-object-is-up-to-date"));
             return;
         }
         let edit = doc::Edit::new(tr!("update-file-object")).then(
-            sue_core::txn::ReplaceComponent::new(layer, tile, tr!("update-file-object")),
+            sue_core::txn::SetPixels::new(layer, tile, tr!("update-file-object")),
         );
         Self::apply(cx, edit);
     }
@@ -405,7 +385,7 @@ impl SuePaint {
         let (Some(picture), Some(layer)) = (self.picture(), self.layer()) else {
             return;
         };
-        let stack = doc::layers(&cx.world.arena, picture);
+        let stack = doc::layers(cx.world.current());
         let Some(at) = stack.iter().position(|info| info.id == layer) else {
             return;
         };
@@ -420,7 +400,7 @@ impl SuePaint {
     /// being recorded: how many places it moved, from `from` in the stack.
     pub(crate) fn record_layer_move(
         &mut self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         layer: EntityId,
         from: usize,
     ) {
@@ -430,7 +410,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let Some(to) = doc::layers(arena, picture)
+        let Some(to) = doc::layers(arena)
             .iter()
             .position(|info| info.id == layer)
         else {

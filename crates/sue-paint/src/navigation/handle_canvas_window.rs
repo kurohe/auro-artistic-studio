@@ -84,7 +84,7 @@ impl SuePaint {
         let (active, count) = (self.active, self.docs.len());
         self.active = index;
         if let Some(doc) = self.docs.get_mut(index) {
-            doc.compositor.sync(&cx.world.arena);
+            doc.compositor.sync(cx.world.current());
         }
         f(self, ui, cx);
         let took = pressed_in(ui, area);
@@ -97,8 +97,8 @@ impl SuePaint {
     pub(super) fn doc_name(&self, index: usize, cx: &AppletContext<'_>) -> String {
         self.docs
             .get(index)
-            .and_then(|doc| cx.world.arena.get_by_id(doc.picture).ok())
-            .map_or_else(|| tr!("picture"), |entity| entity.name().to_owned())
+            .and_then(|_| sue_model::picture::name(cx.world.current()))
+            .map_or_else(|| tr!("picture"), str::to_owned)
     }
 
     /// Moves canvas `index` into a window of its own and makes it current;

@@ -183,48 +183,6 @@ impl ComponentData {
         }
     }
 
-    /// As [`Self::encode`], but a raster goes by reference into the pixel
-    /// store of the file being written, when there is one.
-    pub(crate) fn encode_with(&self, out: &mut Writer, pixels: Option<&mut PixelWriter<'_>>) {
-        match (self, pixels) {
-            (Self::RasterTile2D(tile), Some(pixels)) => pixels.write_raster(tile, out),
-            _ => self.encode(out),
-        }
-    }
-
-    /// As [`Self::decode_if_known`], reading a raster written by reference
-    /// from `pixels`, the store of the file being read. Without a store, a
-    /// raster by reference is one this build cannot read, kept as bytes.
-    ///
-    /// # Errors
-    /// If the bytes are malformed, or a tile is missing or damaged.
-    pub(crate) fn decode_if_known_with(
-        kind: ComponentKind,
-        input: &mut Reader<'_>,
-        pixels: Option<&PixelReader<'_>>,
-    ) -> Result<Option<Self>, CodecError> {
-        if kind == ComponentKind::RasterTile2D
-            && let Some(pixels) = pixels
-        {
-            let mut peek = input.clone();
-            let tiled = peek
-                .raw(8)
-                .and_then(|_| peek.u8())
-                .is_ok_and(|code| code & TILED != 0);
-            if tiled {
-                let mut body = input.clone();
-                return Ok(match pixels.read_raster(&mut body)? {
-                    Some(tile) => {
-                        *input = body;
-                        Some(Self::RasterTile2D(tile))
-                    }
-                    None => None,
-                });
-            }
-        }
-        Self::decode_if_known(kind, input)
-    }
-
     /// As [`Self::decode`], but a payload this build cannot read because a
     /// newer Sue wrote it gives `None` and leaves `input` where it was, so
     /// the caller can keep the bytes and write them back (Rule 3). Today

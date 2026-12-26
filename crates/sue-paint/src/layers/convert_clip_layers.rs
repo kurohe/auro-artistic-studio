@@ -56,7 +56,7 @@ fn color8([r, g, b, a]: [u8; 4]) -> Color {
 /// The color stored at `key` of `entity`.
 fn color_at(entity: &Entity, key: &str) -> Option<Color> {
     match entity.property(key) {
-        Some(Value::Color(color)) => Some(*color),
+        Some(Value::Color(color)) => Some(color),
         _ => None,
     }
 }

@@ -47,8 +47,8 @@ impl TextureTile {
             let (px, py) = ((ix + dx).rem_euclid(side), (iy + dy).rem_euclid(side));
             let at = (py as usize * self.side + px as usize) * 4;
             let alpha = f32::from(self.rgba[at + 3]) / 255.0;
-            for c in 0..3 {
-                sum[c] += f32::from(self.rgba[at + c]) * alpha * weight;
+            for (c, total) in sum.iter_mut().enumerate().take(3) {
+                *total += f32::from(self.rgba[at + c]) * alpha * weight;
             }
             sum[3] += alpha * weight;
         }

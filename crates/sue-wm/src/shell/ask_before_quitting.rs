@@ -34,7 +34,7 @@ impl Shell {
         // once it is saved it leaves the list, and if not it is asked again.
         let next = io.applets.iter().find_map(|(manifest, applet)| {
             applet
-                .unsaved(&io.world.arena)
+                .unsaved(io.world)
                 .into_iter()
                 .find(|(key, _)| !skipped.contains(&(manifest.id.clone(), key.clone())))
                 .map(|(key, name)| (manifest.id.clone(), manifest.title(), key, name))

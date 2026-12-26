@@ -78,7 +78,7 @@ impl SuePaint {
             });
         } else {
             let picture = doc.picture;
-            let rulers = crate::rulers::Rulers::of(&cx.world.arena, picture);
+            let rulers = crate::rulers::Rulers::of(cx.world.current());
             let reach = 9.0 / doc.view.zoom.max(0.01);
             let hit = doc
                 .show_rulers
@@ -91,7 +91,7 @@ impl SuePaint {
                 Some(handle) => {
                     self.gesture = Some(Gesture::RulerHandle {
                         handle,
-                        before: crate::rulers::Rulers::stored(&cx.world.arena, picture)
+                        before: crate::rulers::Rulers::stored(cx.world.current())
                             .text(handle.key()),
                     });
                 }
@@ -139,7 +139,7 @@ impl SuePaint {
                 if dx.abs() < 4.0 || dy.abs() < 4.0 {
                     return;
                 }
-                let current = Rulers::of(&cx.world.arena, picture).omni;
+                let current = Rulers::of(cx.world.current()).omni;
                 let omni =
                     rulers::Omni::with_quad(current.as_ref(), [from.x, from.y], [to.x, to.y]);
                 (
@@ -153,7 +153,7 @@ impl SuePaint {
                 if !dragged {
                     return;
                 }
-                let current = Rulers::of(&cx.world.arena, picture).omni;
+                let current = Rulers::of(cx.world.current()).omni;
                 let stroke = [[from.x, from.y], end];
                 let omni = if sub.omni_perspective {
                     match rulers::Omni::with_stroke(current.as_ref(), stroke) {
@@ -179,7 +179,7 @@ impl SuePaint {
             }
             _ => return,
         };
-        let edit = rulers::edit_shown(&cx.world.arena, picture, key, text, &label);
+        let edit = rulers::edit_shown(cx.world.current(), key, text, &label);
         if self.apply_ruler(cx, edit, sub, &label)
             && let Some(doc) = self.doc_mut()
         {
@@ -227,14 +227,12 @@ impl SuePaint {
         let picture = doc.picture;
         let key = handle.key();
         let base = crate::rulers::Rulers::from_key_text(key, before.as_deref())
-            .shifted(crate::rulers::link_shift(&cx.world.arena, picture));
+            .shifted(crate::rulers::link_shift(cx.world.current()));
         let moved = base.moved(handle, [p.x, p.y], snap);
-        let kept = crate::rulers::kept_text(&cx.world.arena, picture, key, moved.text(key));
-        if let Some(text) = kept
-            && let Ok(entity) = cx.world.arena.get_by_id_mut(picture)
-        {
+        let kept = crate::rulers::kept_text(cx.world.current(), key, moved.text(key));
+        if let Some(text) = kept {
             // Shown as it moves; one undo step when it is let go.
-            entity.properties_mut().set(key, text);
+            cx.world.current_mut().properties.set(key, text);
         }
     }
 
@@ -243,26 +241,27 @@ impl SuePaint {
         let Gesture::RulerHandle { handle, before } = gesture else {
             return;
         };
-        let Some(picture) = self.picture() else {
+        if self.picture().is_none() {
             return;
-        };
+        }
         let key = handle.key();
-        let after = crate::rulers::Rulers::stored(&cx.world.arena, picture).text(key);
+        let after = crate::rulers::Rulers::stored(cx.world.current()).text(key);
         // Back as it was, then the move as one undo step.
-        if let Ok(entity) = cx.world.arena.get_by_id_mut(picture) {
+        {
+            let properties = &mut cx.world.current_mut().properties;
             match &before {
                 Some(text) => {
-                    entity.properties_mut().set(key, text.clone());
+                    properties.set(key, text.clone());
                 }
                 None => {
-                    entity.properties_mut().remove(key);
+                    properties.remove(key);
                 }
             }
         }
         if after != before {
             Self::apply(
                 cx,
-                crate::rulers::edit(picture, key, after, &tr!("move-ruler")),
+                crate::rulers::edit(key, after, &tr!("move-ruler")),
             );
         }
     }

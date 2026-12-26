@@ -1,11 +1,11 @@
 //! Compositing while a stroke paints one layer: the stacks under and over
 //! it kept per tile ([`Focus`]).
 
-use sue_core::{Arena, EntityId};
+use sue_core::{Document, EntityId};
 
 use super::gather::{Layer, Source, gather_view, prepare};
 use super::rows::{Stack, composite_span, fold, fold_plain, rows, shown, to_byte, unit};
-use super::{Compositor, RenderOptions, workers};
+use super::{Compositor, RenderOptions, signature, workers};
 
 /// Side of a [`Focus`] tile.
 const FOCUS_TILE: u32 = 64;
@@ -273,13 +273,13 @@ impl Compositor {
     /// pixel wider for the filtering. As they are when nothing moves it.
     pub(super) fn shown_rects(
         &self,
-        arena: &Arena,
+        document: &Document,
         rects: &[[u32; 4]],
         painted: Option<EntityId>,
     ) -> Vec<[u32; 4]> {
         let warp = painted
             .zip(self.view.as_ref())
-            .and_then(|(layer, view)| view.warp(arena, layer));
+            .and_then(|(layer, view)| view.warp(document, layer));
         let Some([a, b, c, d, tx, ty]) = warp else {
             return rects.to_vec();
         };
@@ -323,12 +323,13 @@ impl Compositor {
     /// the last look is to `painted` (a stroke's layer, written to
     /// although its pen moved too little to paint): no recomposite for
     /// that. Any other change is left for [`Self::sync`].
-    pub fn accept(&mut self, arena: &Arena, painted: EntityId) {
-        let signature = self.signature(arena);
+    pub fn accept(&mut self, document: &Document, painted: EntityId) {
+        let signature = signature(document);
         let only = signature.len() == self.seen.len()
-            && signature.iter().zip(&self.seen).all(|(now, seen)| {
-                now == seen || (now.0 == seen.0 && now.0 == painted)
-            });
+            && signature
+                .iter()
+                .zip(&self.seen)
+                .all(|(now, seen)| now == seen || (now.0 == seen.0 && now.0 == painted));
         if only {
             self.seen = signature;
         }
@@ -336,9 +337,9 @@ impl Compositor {
 
     /// Recomposites the rectangle `[x0, y0, x1, y1]` after an edit made in
     /// place, and takes the edit as seen.
-    pub fn refresh(&mut self, arena: &Arena, rect: [u32; 4]) {
+    pub fn refresh(&mut self, document: &Document, rect: [u32; 4]) {
         if self.size == [0, 0] {
-            self.sync(arena);
+            self.sync(document);
             return;
         }
         let rect = [
@@ -356,13 +357,13 @@ impl Compositor {
                 .looks
                 .as_ref()
                 .is_some_and(|looks| looks.signature == self.seen)
-            && self.signature(arena) != self.seen
+            && signature(document) != self.seen
         {
-            self.follow(arena, None);
+            self.follow(document, None);
             return;
         }
-        self.paint(arena, rect);
-        self.seen = self.signature(arena);
+        self.paint(document, rect);
+        self.seen = signature(document);
     }
 
     /// Recomposites the rectangles `[x0, y0, x1, y1]` after an edit made in
@@ -370,9 +371,14 @@ impl Compositor {
     /// takes the edit as seen. `painted` is the layer the edit changed:
     /// the stacks under and over it are kept for the next refresh (see
     /// [`Focus`]).
-    pub fn refresh_rects(&mut self, arena: &Arena, rects: &[[u32; 4]], painted: Option<EntityId>) {
+    pub fn refresh_rects(
+        &mut self,
+        document: &Document,
+        rects: &[[u32; 4]],
+        painted: Option<EntityId>,
+    ) {
         if self.size == [0, 0] {
-            self.sync(arena);
+            self.sync(document);
             return;
         }
         let [width, height] = self.size;
@@ -396,16 +402,11 @@ impl Compositor {
             .fold(rects[0], |[a, b, c, d], [x0, y0, x1, y1]| {
                 [a.min(*x0), b.min(*y0), c.max(*x1), d.max(*y1)]
             });
-        let mut layers = gather_view(
-            arena,
-            self.picture,
-            RenderOptions::default(),
-            self.view.as_ref(),
-        );
+        let mut layers = gather_view(document, RenderOptions::default(), self.view.as_ref());
         prepare(&mut layers, bounds);
-        self.attach(arena, &mut layers, false);
+        self.attach(&mut layers, false);
         let stride = width as usize * 4;
-        let signature = self.signature(arena);
+        let signature = signature(document);
         // The stacks of the tiles this refresh needs.
         let mut wanted = Vec::new();
         for [x0, y0, x1, y1] in &rects {

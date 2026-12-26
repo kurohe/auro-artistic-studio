@@ -123,14 +123,6 @@ impl Canvas {
         self.settle(3);
     }
 
-    fn redo(&mut self) {
-        self.frame(vec![key(
-            egui::Key::Z,
-            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        )]);
-        self.settle(3);
-    }
-
     /// One frame with `events` and the keys held, read through egui's
     /// accessibility tree: every widget with a name, and where it is.
     fn frame(&mut self, mut events: Vec<egui::Event>) -> Vec<(String, egui::Rect)> {
@@ -365,11 +357,6 @@ impl Canvas {
             });
         }
         out
-    }
-
-    /// The entity `id` as it is now (for undo comparisons).
-    fn entity(&self, id: EntityId) -> sue_core::Entity {
-        self.arena().get_by_id(id).unwrap().clone()
     }
 }
 

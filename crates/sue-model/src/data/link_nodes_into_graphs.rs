@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sue_core::codec::{CodecError, Reader, Writer};
 use sue_core::{
-    Arena, ComponentType, CoreError, EntityId, Properties, PropertyDef, ReversibleTransaction,
+    ComponentType, EntityId, Properties, PropertyDef, ReversibleTransaction,
     TxnError, Value,
 };
 
@@ -390,17 +390,15 @@ pub enum GraphOp {
 /// inverse of each.
 #[derive(Debug)]
 pub struct GraphEdit {
-    id: EntityId,
     label: String,
     ops: Vec<GraphOp>,
     undo: Vec<Vec<GraphOp>>,
 }
 
 impl GraphEdit {
-    /// An edit of `id`'s graph.
-    pub fn new(id: EntityId, label: impl Into<String>, ops: Vec<GraphOp>) -> Self {
+    /// An edit of a graph.
+    pub fn new(label: impl Into<String>, ops: Vec<GraphOp>) -> Self {
         Self {
-            id,
             label: label.into(),
             ops,
             undo: Vec::new(),
@@ -470,20 +468,12 @@ fn run_inverse(graph: &mut NodeGraph, ops: &[GraphOp]) {
     }
 }
 
-fn graph_mut(arena: &mut Arena, id: EntityId) -> Result<&mut NodeGraph, TxnError> {
-    arena
-        .get_by_id_mut(id)?
-        .ext_mut::<NodeGraph>()
-        .ok_or_else(|| TxnError::from(CoreError::UnknownId(id)))
-}
-
-impl ReversibleTransaction<Arena> for GraphEdit {
+impl ReversibleTransaction<NodeGraph> for GraphEdit {
     fn label(&self) -> String {
         self.label.clone()
     }
 
-    fn apply(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let graph = graph_mut(arena, self.id)?;
+    fn apply(&mut self, graph: &mut NodeGraph) -> Result<(), TxnError> {
         let mut undo = Vec::with_capacity(self.ops.len());
         for op in &self.ops {
             match run(graph, op) {
@@ -500,8 +490,7 @@ impl ReversibleTransaction<Arena> for GraphEdit {
         Ok(())
     }
 
-    fn revert(&mut self, arena: &mut Arena) -> Result<(), TxnError> {
-        let graph = graph_mut(arena, self.id)?;
+    fn revert(&mut self, graph: &mut NodeGraph) -> Result<(), TxnError> {
         for inverse in self.undo.drain(..).rev() {
             run_inverse(graph, &inverse);
         }
@@ -512,7 +501,7 @@ impl ReversibleTransaction<Arena> for GraphEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sue_core::{Entity, UndoStack};
+    use sue_core::UndoStack;
 
     fn registry() -> NodeRegistry {
         let mut registry = NodeRegistry::new();
@@ -543,15 +532,12 @@ mod tests {
         let read = graph.add(registry.instantiate("comp.read", [0.0, 0.0]).unwrap());
         let blur = graph.add(registry.instantiate("comp.blur", [1.0, 0.0]).unwrap());
         graph.link(link(read, "image", blur, "image"));
-        let mut arena = Arena::new();
-        let handle = arena.insert(Entity::empty("Comp", "comp.tree").with_ext(graph.clone()));
-        let id = arena.get(handle).unwrap().id();
+        let mut edited = graph.clone();
         let mut history = UndoStack::new();
         history
             .apply(
-                &mut arena,
+                &mut edited,
                 GraphEdit::new(
-                    id,
                     "Tweak",
                     vec![
                         GraphOp::SetParam(blur, "radius".into(), Value::Float(12.0)),
@@ -562,30 +548,17 @@ mod tests {
                 ),
             )
             .unwrap();
-        let now = arena
-            .get(handle)
-            .unwrap()
-            .ext::<NodeGraph>()
-            .unwrap()
-            .clone();
-        assert_eq!(now.nodes().count(), 1);
-        assert_eq!(now.node(blur).unwrap().params.f64("radius"), Some(12.0));
-        history.undo(&mut arena).unwrap();
-        assert_eq!(
-            arena.get(handle).unwrap().ext::<NodeGraph>().unwrap(),
-            &graph
-        );
+        assert_eq!(edited.nodes().count(), 1);
+        assert_eq!(edited.node(blur).unwrap().params.f64("radius"), Some(12.0));
+        history.undo(&mut edited).unwrap();
+        assert_eq!(edited, graph);
         // A failing op takes back the ones before it.
         let bad = GraphEdit::new(
-            id,
             "Bad",
             vec![GraphOp::Move(blur, [9.0, 9.0]), GraphOp::Remove(99)],
         );
-        assert!(history.apply(&mut arena, bad).is_err());
-        assert_eq!(
-            arena.get(handle).unwrap().ext::<NodeGraph>().unwrap(),
-            &graph
-        );
+        assert!(history.apply(&mut edited, bad).is_err());
+        assert_eq!(edited, graph);
 
         let mut out = Writer::new();
         ComponentType::encode(&graph, &mut out);

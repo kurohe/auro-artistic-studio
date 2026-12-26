@@ -20,7 +20,7 @@ impl Doc {
         Self {
             picture,
             view: View::default(),
-            compositor: Compositor::new(picture),
+            compositor: Compositor::new(),
             layer: None,
             frame: 0,
             track: 0,
@@ -150,9 +150,9 @@ impl SuePaint {
     }
 
     /// The current layer's panel facts.
-    pub(crate) fn layer_info(&self, arena: &Arena) -> Option<doc::LayerInfo> {
+    pub(crate) fn layer_info(&self, arena: &Document) -> Option<doc::LayerInfo> {
         let (picture, layer) = (self.picture()?, self.layer()?);
-        doc::layers(arena, picture)
+        doc::layers(arena)
             .into_iter()
             .find(|info| info.id == layer)
     }
@@ -160,18 +160,13 @@ impl SuePaint {
     /// The current layer if brushes may paint on it, or why not.
     /// The current layer if raster tools can work on it: not a vector
     /// layer, which only pens, brushes and erasers draw on.
-    pub(crate) fn paintable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
+    pub(crate) fn paintable(&self, arena: &Document) -> Result<doc::LayerInfo, String> {
         let info = self.drawable(arena)?;
         Ok(info)
     }
 
     /// The current layer if pens and brushes can draw on it.
-    pub(crate) fn drawable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
-        if let Some(info) = self.layer_info(arena)
-            && crate::three::is_3d(arena, info.id)
-        {
-            return Err(tr!("n-3d-layer-draw-layer-above-use", name = info.name));
-        }
+    pub(crate) fn drawable(&self, arena: &Document) -> Result<doc::LayerInfo, String> {
         let info = self.layer_info(arena).ok_or(tr!("pick-layer-draw-first"))?;
         // A File Object layer shows its file: it is rasterized first.
         if Self::is_file_object(arena, info.id) {
@@ -204,9 +199,9 @@ impl SuePaint {
     /// Applies an arena edit through the global history.
     pub(crate) fn apply(
         cx: &mut AppletContext<'_>,
-        edit: impl ReversibleTransaction<Arena> + 'static,
+        edit: impl ReversibleTransaction<Document> + 'static,
     ) -> bool {
-        match cx.apply(ArenaEdit(edit)) {
+        match cx.apply(DocumentEdit { document: cx.world.current.unwrap_or_default(), edit: edit }) {
             Ok(_) => true,
             Err(error) => {
                 cx.fail(tr!("sue-paint", error = error));
@@ -222,14 +217,14 @@ impl SuePaint {
         label: &str,
         change: impl FnOnce(&mut [u8], u32, u32),
     ) {
-        let info = match self.paintable(&cx.world.arena) {
+        let info = match self.paintable(cx.world.current()) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
                 return;
             }
         };
-        match doc::rewrite(&cx.world.arena, info.id, label, change) {
+        match doc::rewrite(cx.world.current(), info.id, label, change) {
             Ok(Some(edit)) => {
                 Self::apply(cx, edit);
             }
@@ -248,12 +243,7 @@ impl SuePaint {
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
-        let Some(size) = cx
-            .world
-            .arena
-            .get_by_id(doc.picture)
-            .ok()
-            .and_then(picture::size)
+        let Some(size) = picture::size(cx.world.current())
         else {
             return;
         };

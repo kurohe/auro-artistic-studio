@@ -1,11 +1,11 @@
 //! Mask layers: a layer in Mask mode masks the layers below it in its
 //! folder by its alpha.
 
-use sue_core::txn::{Relate, SetProperty, SpawnEntity, Unrelate};
-use sue_core::{Arena, CHILD, Entity, EntityId, PixelFormat, RasterTile2D, Relation};
-use sue_model::{BlendMode, class, picture};
+use sue_core::txn::{AddLayer, RemoveLayer};
+use sue_core::{Document, EntityId, Layer, LayerContent, PixelFormat, RasterTile2D};
+use sue_model::{BlendMode, picture};
 
-use super::{Edit, MASKING, MEMBER, OPEN, folder_of, keys_above, size_of};
+use super::{Edit, MASKING, OPEN, size_of};
 
 /// How much a mask raster shows at its pixel `(x, y)`, 0 to 1: 0 outside
 /// it.
@@ -33,61 +33,40 @@ pub fn cover(mask: &RasterTile2D, x: i64, y: i64) -> f32 {
 /// The folder takes over the layer's mode, opacity and clipping.
 ///
 /// # Errors
-/// If `layer` is in no picture or the picture has no size.
+/// If `layer` is not in the picture or the picture has no size.
 pub fn mask_layer_over(
-    arena: &Arena,
+    document: &Document,
     layer: EntityId,
     show: impl Fn(i64, i64) -> f32,
 ) -> Result<Edit, String> {
-    let entity = arena.get_by_id(layer).map_err(|error| error.to_string())?;
-    let picture_id =
-        picture::picture_of(arena, layer).ok_or(tr!("only-raster-layer-takes-mask"))?;
-    let [width, height] = size_of(arena, picture_id)?;
-    let mut rgba = vec![255_u8; (width * height * 4) as usize];
+    let missing = || tr!("only-raster-layer-takes-mask");
+    let mut inside = document.layer(layer).ok_or_else(missing)?.clone();
+    let (parent, index) = document.position(layer).ok_or_else(missing)?;
+    let [width, height] = size_of(document)?;
+    let mut rgba = vec![255_u8; width as usize * height as usize * 4];
     for y in 0..height {
         for x in 0..width {
             let cover = show(i64::from(x), i64::from(y)).clamp(0.0, 1.0);
-            rgba[((y * width + x) * 4 + 3) as usize] = (cover * 255.0).round() as u8;
+            let at = (y as usize * width as usize + x as usize) * 4 + 3;
+            rgba[at] = (cover * 255.0).round() as u8;
         }
     }
     let tile = RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, rgba)
         .map_err(|error| error.to_string())?;
-    let mask = Entity::new(tr!("mask"), tile)
-        .with_class(class::LAYER)
-        .with_property(MASKING, true);
-    let mut folder = Entity::empty(entity.name().to_owned(), class::FOLDER)
-        .with_property(OPEN, false)
-        .with_property(picture::BLEND, BlendMode::Normal.name());
-    let mut moved = Vec::new();
+    let mut mask = Layer::new(tr!("mask"), LayerContent::Raster(tile));
+    mask.properties.set(MASKING, true);
+    let mut folder = Layer::new(inside.name.clone(), LayerContent::Folder(Vec::new()));
+    folder.properties.set(OPEN, false);
+    folder
+        .properties
+        .set(picture::BLEND, BlendMode::Normal.name());
     for key in [picture::BLEND, picture::OPACITY, picture::CLIP] {
-        if let Some(value) = entity.property(key) {
-            folder = folder.with_property(key, value.clone());
-            moved.push(key);
+        if let Some(value) = inside.properties.remove(key) {
+            folder.properties.set(key, value);
         }
     }
-    let [mask_key, folder_key] =
-        <[_; 2]>::try_from(keys_above(arena, picture_id, Some(layer), 2))
-            .map_err(|_| tr!("only-raster-layer-takes-mask"))?;
-    let (mask_id, folder_id) = (mask.id(), folder.id());
-    let parent = folder_of(arena, layer);
-    let mut spawn_folder = SpawnEntity::new(folder)
-        .with_relation(Relation::new(picture_id, CHILD, folder_id).ordered(folder_key));
-    if let Some(parent) = parent {
-        spawn_folder = spawn_folder.with_relation(Relation::new(parent, MEMBER, folder_id));
-    }
-    let mut edit = Edit::new(tr!("new-layer-mask"))
-        .then(
-            SpawnEntity::new(mask)
-                .with_relation(Relation::new(picture_id, CHILD, mask_id).ordered(mask_key)),
-        )
-        .then(spawn_folder);
-    for key in moved {
-        edit = edit.then(SetProperty::remove(layer, key));
-    }
-    if let Some(parent) = parent {
-        edit = edit.then(Unrelate::new(parent, MEMBER, layer));
-    }
-    Ok(edit
-        .then(Relate::new(Relation::new(folder_id, MEMBER, layer)))
-        .then(Relate::new(Relation::new(folder_id, MEMBER, mask_id))))
+    folder.content = LayerContent::Folder(vec![inside, mask]);
+    Ok(Edit::new(tr!("new-layer-mask"))
+        .then(RemoveLayer::new(layer))
+        .then(AddLayer::new(parent, index, folder)))
 }

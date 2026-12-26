@@ -4,6 +4,7 @@
 //! at the right, the frame shown and the playback range in the chosen
 //! unit, and while it plays, the frames a second it reaches.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Align2, Rect, pos2};
 use sue_wm::icons::Icon;
 use sue_wm::ui::{self as wm_ui, Density, Space, TextRole};
@@ -50,7 +51,7 @@ impl SuePaint {
     /// Whether the current track is an animation folder's.
     fn folder_track_here(&self, cx: &AppletContext<'_>) -> bool {
         let track = self.doc().map_or(0, |doc| doc.track);
-        self.timeline_here(&cx.world.arena)
+        self.timeline_here(cx.world.current())
             .is_some_and(|(_, sequence, _)| {
                 sequence
                     .tracks
@@ -68,12 +69,11 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) {
-        let here = self.timeline_here(&cx.world.arena);
+        let here = self.timeline_here(cx.world.current());
         let playing = self.doc().is_some_and(|doc| doc.playing.is_some());
         let keyed = self.layer().is_some_and(|layer| {
-            cx.world
-                .arena
-                .get_by_id(layer)
+            cx.world.current()
+                .find_layer(layer)
                 .is_ok_and(anim::motion::keyframes_on)
         });
         let buttons: [Button; 24] = [
@@ -116,7 +116,7 @@ impl SuePaint {
             let fps = anim::fps(sequence).round().max(1.0) as u32;
             let unit = self.anim_ui.unit;
             let frame = self.doc().map_or(0, |doc| doc.frame);
-            let (start, end) = anim::setup::Settings::of(&cx.world.arena, *picture).range(*length);
+            let (start, end) = anim::setup::Settings::of(cx.world.current(), *picture).range(*length);
             let mut text = format!(
                 "{}   {} {}  {}",
                 unit.show(frame, fps),
@@ -310,14 +310,14 @@ impl SuePaint {
     fn cel_items(&self, cx: &AppletContext<'_>) -> Vec<sue_wm::MenuItem> {
         use sue_wm::MenuItem;
         let mut items = Vec::new();
-        if let Some((picture, sequence, _)) = self.timeline_here(&cx.world.arena) {
+        if let Some((picture, sequence, _)) = self.timeline_here(cx.world.current()) {
             let track = self.doc().map_or(0, |doc| doc.track);
             if let Some(folder) = sequence.tracks.get(track).and_then(anim::track_folder) {
-                for cel in anim::cels(&cx.world.arena, picture, folder)
+                for cel in anim::cels(cx.world.current(), picture, folder)
                     .into_iter()
                     .rev()
                 {
-                    if let Ok(entity) = cx.world.arena.get_by_id(cel) {
+                    if let Ok(entity) = cx.world.current().find_layer(cel) {
                         items.push(MenuItem::action(
                             entity.name().to_owned(),
                             format!("anim.cel.show.{cel}"),
@@ -340,19 +340,19 @@ impl SuePaint {
     /// folder (folder cels included), the one shown marked; a pick shows
     /// it from the frame shown.
     fn cel_list_popup(&mut self, response: &egui::Response, cx: &mut AppletContext<'_>) {
-        let Some((picture, sequence, _)) = self.timeline_here(&cx.world.arena) else {
+        let Some((picture, sequence, _)) = self.timeline_here(cx.world.current()) else {
             return;
         };
         let (frame, track) = self.doc().map_or((0, 0), |doc| (doc.frame, doc.track));
         let Some(folder) = sequence.tracks.get(track).and_then(anim::track_folder) else {
             return;
         };
-        let arena = &cx.world.arena;
+        let arena = cx.world.current();
         let shown = anim::cel_at(&sequence.tracks[track], sequence.rate, frame);
         let cels: Vec<(sue_core::EntityId, String)> = anim::cels(arena, picture, folder)
             .into_iter()
             .rev()
-            .filter_map(|cel| Some((cel, arena.get_by_id(cel).ok()?.name().to_owned())))
+            .filter_map(|cel| Some((cel, arena.find_layer(cel).ok()?.name().to_owned())))
             .collect();
         let mut picked = None;
         egui::Popup::menu(response).show(|ui| {

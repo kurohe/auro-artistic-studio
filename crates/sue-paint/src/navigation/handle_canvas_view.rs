@@ -1,6 +1,7 @@
 //! Drawing the picture into the view, with the tone overlay, page
 //! frames, rulers along the edges and the scrollbars.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::epaint::Vertex;
 use egui::{
     Align2, Color32, CornerRadius, Id, Key, Mesh, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2,
@@ -27,13 +28,13 @@ impl SuePaint {
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        let arena = &cx.world.arena;
-        let tones: Vec<doc::LayerInfo> = doc::layers(arena, doc.picture)
+        let arena = cx.world.current();
+        let tones: Vec<doc::LayerInfo> = doc::layers(arena)
             .into_iter()
             .filter(|info| {
                 info.style.visible
                     && arena
-                        .get_by_id(info.id)
+                        .find_layer(info.id)
                         .ok()
                         .and_then(|entity| entity.property(crate::effects::TONE))
                         .and_then(sue_core::Value::as_bool)
@@ -44,7 +45,7 @@ impl SuePaint {
             return;
         }
         let version = tones.iter().fold(0_u64, |sum, info| {
-            sum.wrapping_mul(31).wrapping_add(info.revision)
+            sum.wrapping_mul(31).wrapping_add(crate::find_layers::stamp_of(arena, info.id))
         });
         let (_, _, shown) = doc.compositor.display();
         let version = version ^ shown;

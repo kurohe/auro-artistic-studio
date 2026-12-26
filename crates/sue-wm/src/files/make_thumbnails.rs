@@ -153,20 +153,14 @@ impl Thumbs {
     }
 }
 
-/// The thumbnail of `path`: the preview a `.sue` file holds, else what
-/// `maker` makes of it, else the picture Sue reads by itself.
+/// The thumbnail of `path`: what `maker` makes of it, else the picture Sue
+/// reads by itself.
 fn thumbnail(
     path: &Path,
     maker: Option<&Thumbnailer>,
     side: u32,
     job: &JobContext,
 ) -> Option<Thumb> {
-    if let Some(thumb) = sue_platform::fs::open(path)
-        .ok()
-        .and_then(|mut file| preview_from(&mut file, side))
-    {
-        return Some(thumb);
-    }
     let bytes = sue_platform::fs::read(path).ok()?;
     match maker {
         Some(maker) => maker.make(path, &bytes, side, job),
@@ -175,34 +169,6 @@ fn thumbnail(
             Some(shrink(&tile, side))
         }
     }
-}
-
-/// The preview a `.sue` file's `THMB` part holds (PNG or JPEG XL bytes),
-/// made at most `side` on its long edge. `None` for any other file, a
-/// file without one, or one that cannot be read; nothing else of the
-/// document is decoded.
-#[must_use]
-pub fn preview(bytes: &[u8], side: u32) -> Option<Thumb> {
-    if !sue_core::SueFile::sniff(bytes) {
-        return None;
-    }
-    preview_from(&mut std::io::Cursor::new(bytes), side)
-}
-
-/// The preview a `.sue` file's `THMB` part holds, read from `input`: the
-/// header, the frame of each chunk and the preview, and nothing else.
-/// `None` as for [`preview`].
-pub fn preview_from<R: std::io::Read + std::io::Seek>(input: &mut R, side: u32) -> Option<Thumb> {
-    let directory = sue_core::SueFile::scan(input).ok()?;
-    let entry = directory.chunk(sue_core::file::THUMBNAIL)?;
-    let chunk = sue_core::file::Directory::read(input, entry).ok()?;
-    let name = if chunk.payload.starts_with(b"\x89PNG") {
-        "preview.png"
-    } else {
-        "preview.jxl"
-    };
-    let tile = sue_io::picture_ops::read_picture(Path::new(name), &chunk.payload).ok()?;
-    Some(shrink(&tile, side))
 }
 
 /// `tile` (RGBA8) box-filtered down to at most `side` on its long edge,

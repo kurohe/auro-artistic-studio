@@ -1,172 +1,103 @@
-//! Where a layer sits in its picture's stack: order keys for new layers,
-//! and the edits that move layers.
+//! Where a layer sits in its picture's tree: where new layers go, and the
+//! edits that move layers.
 
-use sue_core::txn::Relate;
-use sue_core::{Arena, CHILD, EntityId, OrderKey, Relation};
+use sue_core::txn::{AddLayer, RemoveLayer};
+use sue_core::{Document, EntityId, Layer, LayerContent};
 
-use super::{Edit, LayerInfo, layers};
+use super::{Edit, folders_around, layers};
 
-/// The order key for a new layer right below `above` (the bottom when
-/// `above` is not in the picture).
-#[must_use]
-pub fn key_below(arena: &Arena, picture: EntityId, above: EntityId) -> OrderKey {
-    let stack = layers(arena, picture);
-    let Some(index) = stack.iter().position(|layer| layer.id == above) else {
-        return OrderKey::between(None, stack.first().map(|layer| &layer.order));
-    };
-    let high = &stack[index].order;
-    match index.checked_sub(1).map(|below| &stack[below].order) {
-        Some(low) if low < high => OrderKey::between(Some(low), Some(high)),
-        _ => OrderKey::between(None, Some(high)),
+/// The layers beside each other in `parent` (`None`: the top level),
+/// bottom first.
+pub(super) fn siblings(document: &Document, parent: Option<EntityId>) -> &[Layer] {
+    match parent {
+        None => &document.layers,
+        Some(folder) => match document.layer(folder).map(|layer| &layer.content) {
+            Some(LayerContent::Folder(inside)) => inside,
+            _ => &[],
+        },
     }
 }
 
-/// The edit that moves `block` (layers of `picture`, bottom first) to sit
-/// together right above `low` (`None`: at the bottom), in the same order.
-/// `None` when `low` is not in the picture or is in the block.
+/// The edit that moves `block` (bottom first) to sit together right above
+/// `low`, in the folder `low` is in (`None`: at the bottom of the picture).
+/// `None` when `low` is not in the picture or moves with the block.
 #[must_use]
 pub fn move_block(
-    arena: &Arena,
-    picture: EntityId,
+    document: &Document,
     block: &[EntityId],
     low: Option<EntityId>,
 ) -> Option<Edit> {
-    if block.is_empty() || low.is_some_and(|low| block.contains(&low)) {
-        return None;
-    }
-    let others: Vec<LayerInfo> = layers(arena, picture)
-        .into_iter()
-        .filter(|info| !block.contains(&info.id))
+    // A layer inside a moving folder moves with the folder.
+    let moving: Vec<&Layer> = block
+        .iter()
+        .filter(|id| {
+            !folders_around(document, **id)
+                .iter()
+                .any(|folder| block.contains(folder))
+        })
+        .filter_map(|id| document.layer(*id))
         .collect();
-    let at = match low {
-        Some(low) => Some(others.iter().position(|info| info.id == low)?),
-        None => None,
-    };
-    let low_key = at.map(|index| others[index].order.clone());
-    let high_key = others
-        .get(at.map_or(0, |index| index + 1))
-        .map(|info| info.order.clone());
-    if let (Some(low), Some(high)) = (&low_key, &high_key)
-        && low >= high
-    {
+    if moving.is_empty() {
         return None;
     }
+    let (parent, at) = match low {
+        Some(low) => {
+            let inside = folders_around(document, low);
+            if block.contains(&low) || inside.iter().any(|folder| block.contains(folder)) {
+                return None;
+            }
+            let (parent, _) = document.position(low)?;
+            let index = siblings(document, parent)
+                .iter()
+                .filter(|layer| !block.contains(&layer.id))
+                .position(|layer| layer.id == low)?;
+            (parent, index + 1)
+        }
+        None => (None, 0),
+    };
     let mut edit = Edit::new(tr!("move-layer"));
-    let mut last = low_key;
-    for id in block {
-        let key = OrderKey::between(last.as_ref(), high_key.as_ref());
-        edit = edit.then(Relate::new(
-            Relation::new(picture, CHILD, *id).ordered(key.clone()),
-        ));
-        last = Some(key);
+    for layer in &moving {
+        edit = edit.then(RemoveLayer::new(layer.id));
+    }
+    for (offset, layer) in moving.into_iter().enumerate() {
+        edit = edit.then(AddLayer::new(parent, at + offset, layer.clone()));
     }
     Some(edit)
 }
 
-/// The order key for a new layer right above `below` (or at the top).
-pub(crate) fn key_above(arena: &Arena, picture: EntityId, below: Option<EntityId>) -> OrderKey {
-    let stack = layers(arena, picture);
-    let Some(index) = below.and_then(|id| stack.iter().position(|layer| layer.id == id)) else {
-        return arena.relations().next_order(picture, CHILD);
-    };
-    let low = &stack[index].order;
-    match stack.get(index + 1) {
-        Some(next) if next.order > *low => OrderKey::between(Some(low), Some(&next.order)),
-        _ => OrderKey::between(Some(low), None),
-    }
-}
-
-/// `count` increasing order keys for new layers right above `below` (or
-/// at the top), bottom first.
+/// Moves `layer` to position `index` of the rows [`layers`] lists (0 is
+/// the bottom), into the folder of the row then below it.
 #[must_use]
-pub fn keys_above(
-    arena: &Arena,
-    picture: EntityId,
-    below: Option<EntityId>,
-    count: usize,
-) -> Vec<OrderKey> {
-    let stack = layers(arena, picture);
-    let at = below.and_then(|id| stack.iter().position(|layer| layer.id == id));
-    let mut low = match at {
-        Some(index) => Some(stack[index].order.clone()),
-        None => stack.last().map(|layer| layer.order.clone()),
-    };
-    let high = at
-        .and_then(|index| stack.get(index + 1))
-        .map(|layer| layer.order.clone());
-    let mut out = Vec::with_capacity(count);
-    for _ in 0..count {
-        let order = match (&low, &high) {
-            (Some(low), Some(high)) if high > low => OrderKey::between(Some(low), Some(high)),
-            (low, _) => OrderKey::between(low.as_ref(), None),
-        };
-        out.push(order.clone());
-        low = Some(order);
-    }
-    out
-}
-
-/// Moves `layer` to position `index` of the stack (0 is the bottom).
-#[must_use]
-pub fn reorder(arena: &Arena, picture: EntityId, layer: EntityId, index: usize) -> Option<Edit> {
-    let stack: Vec<LayerInfo> = layers(arena, picture);
-    let from = stack.iter().position(|info| info.id == layer)?;
-    let others: Vec<&LayerInfo> = stack.iter().filter(|info| info.id != layer).collect();
+pub fn reorder(document: &Document, layer: EntityId, index: usize) -> Option<Edit> {
+    let rows = layers(document);
+    let from = rows.iter().position(|row| row.id == layer)?;
+    let others: Vec<EntityId> = rows
+        .iter()
+        .map(|row| row.id)
+        .filter(|id| *id != layer && !folders_around(document, *id).contains(&layer))
+        .collect();
     let index = index.min(others.len());
     if index == from {
         return None;
     }
-    let low = index
-        .checked_sub(1)
-        .and_then(|at| others.get(at))
-        .map(|info| &info.order);
-    let high = others.get(index).map(|info| &info.order);
-    let order = match (low, high) {
-        (Some(low), Some(high)) if low >= high => return None,
-        _ => OrderKey::between(low, high),
-    };
-    Some(Edit::new(tr!("move-layer")).then(Relate::new(
-        Relation::new(picture, CHILD, layer).ordered(order),
-    )))
+    let low = index.checked_sub(1).map(|at| others[at]);
+    move_block(document, &[layer], low)
 }
 
-/// Where `count` new layers go when they are made with `current` picked,
-/// as Clip Studio Paint puts them: bottom first, their order keys and the
-/// folder they join. With a folder picked they go in it, on top of what
-/// it holds; with a layer picked, right above it in the folder it is in;
-/// with nothing picked, on top of the picture outside every folder.
+/// Where a new layer goes with `current` picked, as its folder and place
+/// in it: on top inside a picked folder, right above a picked layer, or on
+/// top of the picture with nothing picked.
 #[must_use]
-pub fn landing(
-    arena: &Arena,
-    picture: EntityId,
-    current: Option<EntityId>,
-    count: usize,
-) -> (Vec<OrderKey>, Option<EntityId>) {
-    let Some(current) =
-        current.filter(|id| layers(arena, picture).iter().any(|layer| layer.id == *id))
-    else {
-        return (keys_above(arena, picture, None, count), None);
+pub fn landing(document: &Document, current: Option<EntityId>) -> (Option<EntityId>, usize) {
+    let top = (None, document.layers.len());
+    let Some(current) = current else {
+        return top;
     };
-    if !super::is_folder(arena, current) {
-        return (
-            keys_above(arena, picture, Some(current), count),
-            super::folder_of(arena, current),
-        );
+    match document.layer(current).map(|layer| &layer.content) {
+        Some(LayerContent::Folder(inside)) => (Some(current), inside.len()),
+        Some(_) => document
+            .position(current)
+            .map_or(top, |(parent, index)| (parent, index + 1)),
+        None => top,
     }
-    // Right under the folder's own row: on top of its layers.
-    let mut out = Vec::with_capacity(count);
-    let high = layers(arena, picture)
-        .into_iter()
-        .find(|layer| layer.id == current)
-        .map(|layer| layer.order);
-    let mut low = Some(key_below(arena, picture, current));
-    for _ in 0..count {
-        let key = match (&low, &high) {
-            (Some(low), Some(high)) if low < high => OrderKey::between(Some(low), Some(high)),
-            (low, _) => OrderKey::between(low.as_ref(), None),
-        };
-        out.push(key.clone());
-        low = Some(key);
-    }
-    (out, Some(current))
 }

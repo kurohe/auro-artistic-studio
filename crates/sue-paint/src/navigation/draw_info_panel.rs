@@ -186,14 +186,14 @@ impl SuePaint {
             lines.push(tr!("no-canvas"));
             return lines;
         };
-        let arena = &cx.world.arena;
-        let entity = arena.get_by_id(doc.picture).ok();
-        let size = entity.and_then(sue_model::picture::size).unwrap_or([0, 0]);
-        let dpi = entity
-            .and_then(|entity| entity.property(sue_model::picture::DPI))
+        let arena = cx.world.current();
+        let size = sue_model::picture::size(arena).unwrap_or([0, 0]);
+        let dpi = arena
+            .properties
+            .get(sue_model::picture::DPI)
             .and_then(sue_core::Value::as_f64)
             .unwrap_or(72.0);
-        let layers = crate::doc::layers(arena, doc.picture);
+        let layers = crate::doc::layers(arena);
         if options.canvas {
             let view = (doc.view.zoom, doc.view.rotation);
             canvas_lines(&mut lines, size, dpi, layers.len(), view);

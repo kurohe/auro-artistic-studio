@@ -49,8 +49,6 @@ mod object;
 mod ruler;
 #[path = "../text/use_text_tool.rs"]
 mod text;
-#[path = "../three_d/use_three_tool.rs"]
-mod three;
 #[path = "use_view_tool.rs"]
 mod view;
 
@@ -130,9 +128,6 @@ impl SuePaint {
             Some(Gesture::Pick { mode }) => self.pick(pos, mode, viewport, size, cx),
             Some(Gesture::Draw(_)) => self.draw_drag(pos, viewport, size),
             Some(Gesture::Blend { .. }) => self.blend_drag(pos, viewport, size, cx),
-            Some(Gesture::Pose { .. }) => self.pose_drag(pos, viewport, size, cx),
-            Some(Gesture::Orbit { .. }) => self.orbit_drag(pos, cx),
-            Some(Gesture::Camera { .. }) => self.camera_drag(pos, viewport, size),
             Some(Gesture::Transform { .. }) => self.transform_box_drag(pos, viewport, size, cx),
             Some(Gesture::RulerHandle { .. }) => self.ruler_handle_drag(pos, viewport, size, cx),
             Some(Gesture::Pin { .. }) => self.pin_drag(pos, viewport, size, cx),
@@ -148,7 +143,6 @@ impl SuePaint {
             }
             Some(Gesture::Bucket { .. }) => self.bucket_drag(pos, viewport, size),
             Some(Gesture::Scrub { .. }) => self.scrub_drag(pos, viewport, size, cx),
-            Some(Gesture::Keyed { .. }) => self.keyed_drag(pos, viewport, size, cx),
             Some(Gesture::Nudge { .. }) => self.nudge_drag(pos, viewport, size, cx),
             Some(Gesture::CanvasSize { .. }) => self.canvas_size_drag(pos, viewport, size),
         }
@@ -214,20 +208,6 @@ impl SuePaint {
             },
             Gesture::Draw(stroke) => self.draw_release(*stroke, cx),
             gesture @ Gesture::RulerPen { .. } => self.ruler_pen_release(gesture, cx),
-            Gesture::Camera { .. } => self.camera_release(cx),
-            Gesture::Orbit {
-                layer,
-                base,
-                before,
-                ..
-            } => self.finish_view3d(cx, layer, base, &before),
-            Gesture::Pose {
-                layer,
-                base,
-                before,
-                stood,
-                ..
-            } => self.finish_pose(cx, layer, &base, &before, Some(stood)),
             gesture @ Gesture::RulerHandle { .. } => self.ruler_handle_release(gesture, cx),
             Gesture::Comic(edit) => self.finish_comic_edit(*edit, cx),
             gesture @ Gesture::LightTable { .. } => self.light_table_let_go(gesture, cx),
@@ -237,7 +217,6 @@ impl SuePaint {
             gesture @ Gesture::Scrub { .. } => self.scrub_release(gesture, viewport, size, cx),
             // Move layer's drag of the selected pixels ends with it.
             Gesture::Transform { .. } if self.move_lift => self.move_lift_release(cx),
-            gesture @ Gesture::Keyed { .. } => self.keyed_release(gesture, cx),
             Gesture::Pan { .. }
             | Gesture::Rotate { .. }
             | Gesture::Pick { .. }

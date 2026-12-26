@@ -54,7 +54,7 @@ impl Shell {
             .page
             .as_ref()
             .and_then(|page| io.applets.get(page))
-            .and_then(|applet| applet.window_title(&io.world.arena))
+            .and_then(|applet| applet.window_title(io.world))
             .unwrap_or_else(|| "Auro Artistic Studio".to_owned());
         if title != self.window_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));

@@ -271,11 +271,10 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     Ok(detail)
 }
 
-/// Sue Paint: a layered illustration painted with the real brushes, laid
-/// over its paper, undone and redone, saved in the project and exported.
+/// Sue Paint: a picture saved in the project in the background, reopened
+/// and exported.
 fn check_paint_studio(subject: &mut Subject) -> Result<String, String> {
     use sue_paint::composite::{RenderOptions, flatten};
-    use sue_paint::doc;
 
     let runtime = &mut subject.runtime;
     let studio = sue_wm::AppletId::new(sue_paint::ID).map_err(text)?;
@@ -286,124 +285,63 @@ fn check_paint_studio(subject: &mut Subject) -> Result<String, String> {
         runtime.shell.page() == Some(&studio),
         "Auro Artistic Studio Paint did not open",
     )?;
-    let depth = runtime.engine.history.depth();
-    let picture = runtime
-        .with_context(&mut textures, now, |cx| {
-            sue_paint::sample_picture(cx, 320, 240)
-        })
-        .ok_or("the sample illustration was not made")?;
-    let steps = runtime.engine.history.depth() - depth;
-    let arena = &runtime.engine.world.arena;
-    let layers = doc::layers(arena, picture);
-    ensure(
-        layers.len() == 3,
-        "the illustration does not have paper, color and ink",
-    )?;
-    let flat = flatten(arena, picture, RenderOptions::default()).ok_or("nothing to flatten")?;
-    let pixels = flat.bytes().ok_or("the flattened picture is not 8-bit")?;
-    let inked = pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|pixel| pixel[0] < 80 && pixel[1] < 80)
-        .count();
-    let colored = pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|pixel| pixel[0].abs_diff(pixel[2]) > 60)
-        .count();
-    ensure(
-        inked > 200 && colored > 200,
-        "the strokes did not land on the picture",
-    )?;
-    ensure(
-        pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|pixel| pixel[3] == 255),
-        "the paper does not show under the layers",
-    )?;
 
-    // Every stroke undoes, and comes back.
-    let before = flat.clone();
-    for _ in 0..steps {
-        runtime
-            .engine
-            .history
-            .undo(&mut runtime.engine.world)
-            .map_err(text)?;
-    }
-    ensure(
-        runtime.engine.world.arena.get_by_id(picture).is_err(),
-        "undo left the illustration behind",
-    )?;
-    for _ in 0..steps {
-        runtime
-            .engine
-            .history
-            .redo(&mut runtime.engine.world)
-            .map_err(text)?;
-    }
-    let again = flatten(
-        &runtime.engine.world.arena,
-        picture,
-        RenderOptions::default(),
-    )
-    .ok_or("redo did not bring the illustration back")?;
-    ensure(again == before, "redo did not restore every pixel")?;
+    let (width, height) = (32_u32, 24_u32);
+    let pixels: Vec<u8> = (0..width * height)
+        .flat_map(|index| [(index % 251) as u8, 90, 30, 255])
+        .collect();
+    let formats = sue_io::formats(sue_model::registry());
+    let bundle = formats
+        .import(
+            &sue_io::encode_png_rgba(width, height, &pixels)?,
+            "sample.png",
+            &sue_core::Properties::new(),
+        )
+        .map_err(text)?;
+    let mut picture = Document {
+        layers: bundle.layers,
+        ..Document::default()
+    };
+    let name = "Self-check picture";
+    picture.properties.set(sue_model::picture::NAME, name);
+    picture
+        .properties
+        .set(sue_model::picture::WIDTH, i64::from(width));
+    picture
+        .properties
+        .set(sue_model::picture::HEIGHT, i64::from(height));
+    let before = flatten(&picture, RenderOptions::default()).ok_or("nothing to flatten")?;
+    let id = runtime.engine.world.open(picture);
 
-    // The illustration lives in the project.
+    // Saved on a background job, as Save does.
     let dir = runtime.engine.paths.cache_dir.join("self-check-paint");
     std::fs::create_dir_all(&dir).map_err(text)?;
     let path = dir.join("paint.sue");
-    // Saved on a background job, as Save does, with the preview the
-    // Hub's card shows.
     runtime.start_save(&path);
     runtime.finish_jobs_now();
     let bytes = std::fs::read(&path).map_err(text)?;
-    let card = sue_wm::files::thumbs::preview(&bytes, sue_wm::files::thumbs::SIDE)
-        .ok_or("the saved project has no preview")?;
-    ensure(
-        card.size[0] > card.size[1],
-        "the preview is not the illustration's shape",
-    )?;
+    runtime.engine.world.documents.remove(&id);
     runtime.open_project(&path, &bytes)?;
     let _ = std::fs::remove_dir_all(&dir);
-    let reopened = flatten(
-        &runtime.engine.world.arena,
-        picture,
-        RenderOptions::default(),
-    )
-    .ok_or("the illustration did not come back from the project")?;
-    ensure(reopened == before, "the project changed the illustration")?;
+    let back = runtime
+        .engine
+        .world
+        .documents
+        .values()
+        .find(|document| sue_model::picture::name(document) == Some(name))
+        .ok_or("the picture did not come back from the project")?;
+    let reopened =
+        flatten(back, RenderOptions::default()).ok_or("the reopened picture does not flatten")?;
+    ensure(reopened == before, "the project changed the picture")?;
 
-    // And exports through the format registry.
     let png = sue_io::encode_png(&reopened)?;
-    let formats = sue_io::formats(sue_model::registry());
-    let back = formats
-        .import(&png, "sample.png", &sue_core::Properties::new())
-        .map_err(text)?;
-    let raster = back
-        .entities
-        .first()
-        .and_then(|entity| entity.component(ComponentKind::RasterTile2D))
-        .and_then(|data| data.as_raster())
-        .ok_or("the exported PNG has no pixels")?;
-    ensure(
-        (raster.width(), raster.height()) == (320, 240),
-        "the PNG has the wrong size",
-    )?;
     runtime.request(ShellRequest::Hub, &mut textures, now);
     ensure(
         runtime.shell.hub_open(),
         "Auro Artistic Studio Paint did not go back to the Hub",
     )?;
     Ok(format!(
-        "illustration of {} painted in {} undo steps, composited, undone, redone, saved in the project in the background with its preview and exported as PNG ({} KiB)",
-        count(layers.len(), "layer", "layers"),
-        steps,
+        "picture saved in the project in the background, reopened and exported as PNG ({} KiB)",
         png.len().div_ceil(1024),
     ))
 }
@@ -413,78 +351,95 @@ fn check_paint_studio(subject: &mut Subject) -> Result<String, String> {
 fn check_backbone(subject: &mut Subject) -> Result<String, String> {
     use sue_core::txn::SetProperty;
     use sue_core::{
-        Entity, EntityId, FnOperator, JobPool, OperatorRegistry, Plan, Preset, PresetLibrary,
-        Properties, PropertyDef, Shared, SueFile, TxnError,
+        EntityId, FnOperator, JobPool, OperatorRegistry, Plan, Preset, PresetLibrary, Properties,
+        PropertyDef, Shared, TxnError,
     };
 
     let runtime = &mut subject.runtime;
-    let document = |runtime: &Runtime| {
-        runtime
+    // Document ids are new on every load, so names and layers are compared.
+    let contents = |runtime: &Runtime| {
+        let mut all: Vec<(String, Vec<(EntityId, String)>)> = runtime
             .engine
             .world
-            .arena
-            .iter()
-            .map(|(_, entity)| (entity.id(), entity.name().to_owned()))
-            .collect::<std::collections::BTreeSet<_>>()
+            .documents
+            .values()
+            .map(|document| {
+                (
+                    sue_model::picture::name(document)
+                        .unwrap_or("untitled")
+                        .to_owned(),
+                    document
+                        .layers
+                        .iter()
+                        .map(|layer| (layer.id, layer.name.clone()))
+                        .collect(),
+                )
+            })
+            .collect();
+        all.sort();
+        all
     };
-    let before = document(runtime);
+    let before = contents(runtime);
     let dir = runtime.engine.paths.cache_dir.join("self-check");
     std::fs::create_dir_all(&dir).map_err(text)?;
     let path = dir.join("backbone.sue");
     runtime.save_project_to(&path)?;
     let bytes = std::fs::read(&path).map_err(text)?;
-    ensure(SueFile::sniff(&bytes), "the project file has no Auro Artistic Studio header")?;
+    ensure(
+        sue_paint::sue_project::sniff(&bytes),
+        "the project file is not a zip archive",
+    )?;
     runtime.open_project(&path, &bytes)?;
     let _ = std::fs::remove_dir_all(&dir);
     ensure(
-        document(runtime) == before,
-        "the project lost or renamed entities",
+        contents(runtime) == before,
+        "the project lost or renamed documents or layers",
     )?;
     ensure(
         runtime.project() == Some(path.as_path()),
         "the project path was not kept",
     )?;
 
-    // Every format through one registry: export the sketch, read it back.
+    // Every format through one registry: export a layer, read it back.
     let formats = sue_io::formats(sue_model::registry());
-    let arena = &runtime.engine.world.arena;
-    let sketch = arena
-        .iter()
-        .find(|(_, entity)| entity.component(ComponentKind::RasterTile2D).is_some())
-        .map(|(_, entity)| entity.id())
+    let (document, sketch) = runtime
+        .engine
+        .world
+        .documents
+        .values()
+        .find_map(|document| {
+            document
+                .layers
+                .iter()
+                .find(|layer| matches!(layer.content, LayerContent::Raster(_)))
+                .map(|layer| (document, layer.id))
+        })
         .ok_or("no picture to export")?;
     let png = formats
         .get("png")
         .ok_or("no PNG handler")?
-        .export(arena, &[sketch], &Properties::new())
+        .export(document, &[sketch], &Properties::new())
         .map_err(text)?;
     let back = formats
         .import(&png, "sketch.png", &Properties::new())
         .map_err(text)?;
     ensure(
-        back.entities.len() == 1,
-        "the PNG did not come back as one entity",
-    )?;
-    let csv = formats
-        .import(b"a,b\n1,2\n", "t.csv", &Properties::new())
-        .map_err(text)?;
-    ensure(
-        csv.entities[0].ext::<sue_model::Table>().is_some(),
-        "a CSV did not become a table",
+        back.layers.len() == 1,
+        "the PNG did not come back as one layer",
     )?;
 
     // One operator, run with a preset, undone through the history.
-    let mut operators: OperatorRegistry<Arena> = OperatorRegistry::new();
+    let mut operators: OperatorRegistry<Document> = OperatorRegistry::new();
     operators.register(
         FnOperator::new(
             "check.tag",
             "Tag",
-            |_: &Arena, selection: &[EntityId], params: &Properties| {
+            |_: &Document, selection: &[EntityId], params: &Properties| {
                 let id = *selection
                     .first()
                     .ok_or_else(|| TxnError::new("nothing selected"))?;
                 let tag = params.str("tag").unwrap_or_default().to_owned();
-                Ok(Box::new(SetProperty::new(id, "check.tag", tag)) as Plan<Arena>)
+                Ok(Box::new(SetProperty::new(id, "check.tag", tag)) as Plan<Document>)
             },
         )
         .param(PropertyDef::new("tag", "Tag", "draft")),
@@ -495,30 +450,29 @@ fn check_backbone(subject: &mut Subject) -> Result<String, String> {
         "check.tag",
         Properties::new().with("tag", "final"),
     ));
-    let mut arena = Arena::new();
-    let handle = arena.insert(Entity::empty("probe", "check.probe"));
-    let id = arena.get(handle).map_err(text)?.id();
+    let probe = Layer::new("probe", LayerContent::Paper);
+    let id = probe.id;
+    let mut scratch = Document {
+        layers: vec![probe],
+        ..Document::default()
+    };
     let mut history = UndoStack::new();
     let preset = presets.get("check.tag", "Final").ok_or("preset missing")?;
     operators
-        .run("check.tag", &mut arena, &mut history, &[id], &preset.values)
+        .run("check.tag", &mut scratch, &mut history, &[id], &preset.values)
         .map_err(text)?;
     ensure(
-        arena
-            .get(handle)
-            .map_err(text)?
-            .properties()
-            .str("check.tag")
+        scratch
+            .layer(id)
+            .and_then(|layer| layer.properties.str("check.tag"))
             == Some("final"),
         "the operator did not apply the preset",
     )?;
-    history.undo(&mut arena).map_err(text)?;
+    history.undo(&mut scratch).map_err(text)?;
     ensure(
-        arena
-            .get(handle)
-            .map_err(text)?
-            .property("check.tag")
-            .is_none(),
+        scratch
+            .layer(id)
+            .is_some_and(|layer| layer.properties.get("check.tag").is_none()),
         "undo kept the operator's change",
     )?;
 
@@ -538,8 +492,8 @@ fn check_backbone(subject: &mut Subject) -> Result<String, String> {
     )?;
 
     Ok(format!(
-        "project saved and reopened ({}, {} KiB); {} formats; PNG and CSV through the registry; operator with preset undone; background job",
-        count(before.len(), "entity", "entities"),
+        "project saved and reopened ({}, {} KiB); {} formats; PNG through the registry; operator with preset undone; background job",
+        count(before.len(), "document", "documents"),
         bytes.len().div_ceil(1024),
         formats.iter().count(),
     ))

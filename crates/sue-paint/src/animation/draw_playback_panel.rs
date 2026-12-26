@@ -1,6 +1,7 @@
 //! The timeline in the studio: the cel being drawn, the frame shown,
 //! playing with its sound, and the light table's file.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use std::path::Path;
 
 use sue_core::EntityId;
@@ -17,9 +18,9 @@ impl SuePaint {
     /// The current picture's timeline, cloned, and its length.
     /// The cel being drawn: the one the current folder shows at the
     /// current frame.
-    pub(crate) fn editing_cel(&self, arena: &sue_core::Arena) -> Option<EntityId> {
+    pub(crate) fn editing_cel(&self, arena: &sue_core::Document) -> Option<EntityId> {
         // A locked cel stays the one being drawn on every frame.
-        if let Some(cel) = self.cel_lock.filter(|cel| arena.get_by_id(*cel).is_ok()) {
+        if let Some(cel) = self.cel_lock.filter(|cel| arena.find_layer(*cel).is_ok()) {
             return Some(cel);
         }
         let (_, sequence, _) = self.timeline_here(arena)?;
@@ -35,7 +36,7 @@ impl SuePaint {
     /// the timeline's current track `track`, else the first.
     pub(crate) fn cel_target(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
         sequence: &Sequence,
         track: usize,
     ) -> Option<EntityId> {
@@ -61,7 +62,7 @@ impl SuePaint {
 
     pub(crate) fn timeline_here(
         &self,
-        arena: &sue_core::Arena,
+        arena: &sue_core::Document,
     ) -> Option<(EntityId, Sequence, u32)> {
         let picture = self.picture()?;
         let sequence = anim::timeline(arena, picture)?.clone();
@@ -87,19 +88,20 @@ impl SuePaint {
         if !Self::apply(cx, edit) {
             return;
         }
-        let timeline = anim::new_timeline(&cx.world.arena, picture, fps, frames);
+        let timeline = anim::new_timeline(cx.world.current(), picture, fps, frames);
         if Self::apply(cx, timeline) {
-            self.activate(&cx.world.arena, picture);
+            cx.world.current = Some(picture);
+            self.activate(&cx.world, picture);
             // The first layer becomes cel 1, in the animation folder.
-            if let Some(layer) = doc::layers(&cx.world.arena, picture)
+            if let Some(layer) = doc::layers(cx.world.current())
                 .into_iter()
                 .rev()
                 .find(|info| info.kind == sue_model::picture::LayerKind::Raster)
-                && let Some((_, sequence, length)) = self.timeline_here(&cx.world.arena)
+                && let Some((_, sequence, length)) = self.timeline_here(cx.world.current())
             {
                 let mut edit = Edit::new(tr!("name-cel")).then(Rename::new(layer.id, "1"));
                 if let Some(folder) = sequence.tracks.first().and_then(anim::track_folder)
-                    && let Some(into) = anim::set_folder(&cx.world.arena, layer.id, Some(folder))
+                    && let Some(into) = anim::set_folder(cx.world.current(), layer.id, Some(folder))
                 {
                     edit = edit.then(into);
                 }
@@ -115,7 +117,7 @@ impl SuePaint {
             }
             // Every other layer (the paper) has a track too, as Clip
             // Studio Paint's timeline lists every layer.
-            if let Some(tracks) = anim::setup::give_every_layer_a_track(&cx.world.arena, picture) {
+            if let Some(tracks) = anim::setup::give_every_layer_a_track(cx.world.current(), picture) {
                 Self::apply(cx, tracks);
             }
         }
@@ -124,7 +126,7 @@ impl SuePaint {
     /// Moves to `frame` (wrapped into the timeline) and makes the cel it
     /// shows in the current folder the current layer (in a folder cel, a
     /// layer of it: see [`drawn_in`]).
-    pub(crate) fn go_to_frame(&mut self, arena: &sue_core::Arena, frame: i64) {
+    pub(crate) fn go_to_frame(&mut self, arena: &sue_core::Document, frame: i64) {
         let Some((picture, sequence, length)) = self.timeline_here(arena) else {
             return;
         };
@@ -143,11 +145,11 @@ impl SuePaint {
         // say, stays picked as the frame moves.
         let keyed = doc.layer.is_some_and(|layer| {
             crate::camera::is_camera(arena, layer)
-                || arena.get_by_id(layer).is_ok_and(anim::motion::keyframes_on)
+                || arena.find_layer(layer).is_ok_and(anim::motion::keyframes_on)
         });
         let on_track = |layer: EntityId| {
             anim::track_folder(&sequence.tracks[doc.track]).is_some_and(|folder| {
-                layer == folder || doc::members(arena, picture, folder).contains(&layer)
+                layer == folder || doc::members(arena, folder).contains(&layer)
             })
         };
         if !keyed
@@ -169,15 +171,15 @@ impl SuePaint {
         self.sound_export_ui(cx, ctx);
         // The timeline's current track follows the layer picked: an
         // animation folder or one of its cels.
-        if let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena)
+        if let Some((_, sequence, _)) = self.timeline_here(cx.world.current())
             && let Some(layer) = self.layer()
-            && let Some(track) = anim::track_for_layer(&cx.world.arena, &sequence, layer)
+            && let Some(track) = anim::track_for_layer(cx.world.current(), &sequence, layer)
             && let Some(doc) = self.doc_mut()
         {
             doc.track = track;
         }
         let timeline = self
-            .timeline_here(&cx.world.arena)
+            .timeline_here(cx.world.current())
             .filter(|_| self.timeline_on);
         let Some((_, sequence, length)) = timeline else {
             if let Some(doc) = self.doc_mut() {
@@ -193,7 +195,7 @@ impl SuePaint {
         let (first, last) = self
             .picture()
             .map_or((0, length.saturating_sub(1)), |picture| {
-                anim::setup::Settings::of(&cx.world.arena, picture).range(length)
+                anim::setup::Settings::of(cx.world.current(), picture).range(length)
             });
         let span = i64::from(last - first + 1);
         let mut moved = None;
@@ -214,7 +216,7 @@ impl SuePaint {
             ctx.request_repaint();
         }
         if let Some(frame) = moved {
-            self.go_to_frame(&cx.world.arena, frame);
+            self.go_to_frame(cx.world.current(), frame);
             self.measure_playback(now, frame as u32);
         } else {
             self.anim_ui.clock = None;
@@ -233,24 +235,23 @@ impl SuePaint {
         }
         let settings = self
             .picture()
-            .map(|picture| anim::Onion::of(&cx.world.arena, picture))
+            .map(|picture| anim::Onion::of(cx.world.current(), picture))
             .unwrap_or_default();
         // The light table of the cel being drawn, and the general one.
         let size_now = self
             .picture()
-            .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-            .and_then(sue_model::picture::size)
+            .and_then(|_| sue_model::picture::size(cx.world.current()))
             .unwrap_or([0, 0]);
         let traced = if self.light_table && self.light_cel {
-            self.editing_cel(&cx.world.arena)
-                .map(|cel| anim::traced_on(&cx.world.arena, cel, anim::LIGHT_TABLE, size_now))
+            self.editing_cel(cx.world.current())
+                .map(|cel| anim::traced_on(cx.world.current(), cel, anim::LIGHT_TABLE, size_now))
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
         let general = match self.picture() {
             Some(picture) if self.light_table && self.light_general => anim::traced_on(
-                &cx.world.arena,
+                cx.world.current(),
                 picture,
                 anim::GENERAL_LIGHT_TABLE,
                 size_now,
@@ -264,7 +265,7 @@ impl SuePaint {
             }
             traced
         };
-        let traced = match self.editing_cel(&cx.world.arena) {
+        let traced = match self.editing_cel(cx.world.current()) {
             Some(cel) => held(
                 crate::panels::cels::Table {
                     from: cel,
@@ -290,10 +291,9 @@ impl SuePaint {
             .light_color
             .then_some(self.light_tint.map(|channel| f32::from(channel) / 255.0));
         // The camera folders at the frame shown.
-        let (arena, picture) = (&cx.world.arena, self.picture());
+        let (arena, picture) = (cx.world.current(), self.picture());
         let size = picture
-            .and_then(|picture| arena.get_by_id(picture).ok())
-            .and_then(sue_model::picture::size)
+            .and_then(|_| sue_model::picture::size(arena))
             .unwrap_or([0, 0]);
         let rate = sequence.rate;
         // The camera being set up shows its layers as they are, with its
@@ -463,9 +463,8 @@ impl SuePaint {
                     // volume, mixes again.
                     clip.duration.flicks().hash(&mut hasher);
                     anim::volume_of(clip).to_bits().hash(&mut hasher);
-                    cx.world
-                        .arena
-                        .get_by_id(clip.source)
+                    cx.world.current()
+                        .find_layer(clip.source)
                         .map_or(0, |entity| entity.revision())
                         .hash(&mut hasher);
                 }
@@ -477,7 +476,7 @@ impl SuePaint {
             .as_ref()
             .is_none_or(|(seen, _)| *seen != signature)
         {
-            self.audio_mix = anim::mix(&cx.world.arena, sequence)
+            self.audio_mix = anim::mix(cx.world.current(), sequence)
                 .map(|pcm| (signature, sue_core::Shared::new(pcm)));
         }
         self.audio_mix.clone().map(|(_, mixed)| mixed)
@@ -524,7 +523,7 @@ impl SuePaint {
     /// Select and register file: the picture at `path` on the cel's light
     /// table only, a layer that never shows in the picture itself.
     pub(crate) fn light_table_file(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let Some(cel) = self.editing_cel(&cx.world.arena) else {
+        let Some(cel) = self.editing_cel(cx.world.current()) else {
             return;
         };
         let before = self.layer();
@@ -641,7 +640,7 @@ impl CelPeek {
 /// topmost layer that is no folder, so a folder cel is drawn into on its
 /// own layers.
 pub(crate) fn drawn_in(
-    arena: &sue_core::Arena,
+    arena: &sue_core::Document,
     picture: EntityId,
     cel: EntityId,
     current: Option<EntityId>,
@@ -649,7 +648,7 @@ pub(crate) fn drawn_in(
     if !doc::is_folder(arena, cel) {
         return cel;
     }
-    let members = doc::members(arena, picture, cel);
+    let members = doc::members(arena, cel);
     current
         .filter(|layer| members.contains(layer))
         .or_else(|| {

@@ -4,6 +4,7 @@
 //! launcher under the current layer's drawing while the Operation tool is
 //! out. View turns each of them on and off.
 
+use crate::find_layers::{FindLayer as _, LayerFacts as _};
 use egui::{Id, Pos2, Rect, Ui, Vec2, pos2, vec2};
 use sue_wm::icons::Icon;
 use sue_wm::ui::{Density, Elevation, Radius, Space, Tip};
@@ -298,7 +299,7 @@ impl SuePaint {
         if !self.light_tool {
             return;
         }
-        let Some((layers, quad)) = self.light_table_box(&cx.world.arena) else {
+        let Some((layers, quad)) = self.light_table_box(cx.world.current()) else {
             return;
         };
         let Some(view) = self.docs.get(self.active).map(|doc| doc.view) else {
@@ -375,24 +376,23 @@ impl SuePaint {
             Some("launcher.light.flip") => {
                 let Some(size) = self
                     .picture()
-                    .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
-                    .and_then(sue_model::picture::size)
+                    .and_then(|_| sue_model::picture::size(cx.world.current()))
                 else {
                     return;
                 };
-                let layers = Self::with_kept(&cx.world.arena, layers);
+                let layers = Self::with_kept(cx.world.current(), layers);
                 for (layer, was, _) in &layers {
-                    if let Ok(entity) = cx.world.arena.get_by_id_mut(*layer) {
+                    if let Ok(entity) = cx.world.current_mut().find_layer_mut(*layer) {
                         let flipped = was.then(middle, 0.0, 1.0, true, size);
                         entity
-                            .properties_mut()
-                            .set(crate::anim::PLACE, flipped.text());
+                            .properties
+                            .set(crate::light_table::PLACE, flipped.text());
                     }
                 }
                 Self::light_table_step(cx, &layers);
                 if let Some(doc) = self.docs.get_mut(self.active) {
                     doc.compositor
-                        .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
+                        .refresh(cx.world.current(), [0, 0, u32::MAX, u32::MAX]);
                 }
             }
             Some(command) => {
@@ -408,61 +408,13 @@ impl SuePaint {
     /// edge handles, the turning handle on its stalk and its centre.
     fn keyed_marks(
         &self,
-        ui: &Ui,
-        viewport: Rect,
-        size: [u32; 2],
-        cx: &AppletContext<'_>,
-        theme: &Theme,
+        _ui: &Ui,
+        _viewport: Rect,
+        _size: [u32; 2],
+        _cx: &AppletContext<'_>,
+        _theme: &Theme,
     ) {
-        use crate::canvas::marks;
-        use crate::transform_ui::FrameGrip;
-        let Some((_, pose, quad, _)) = self.keyed_box(&cx.world.arena) else {
-            return;
-        };
-        let Some(view) = self.docs.get(self.active).map(|doc| doc.view) else {
-            return;
-        };
-        let grip = match &self.gesture {
-            Some(crate::studio::Gesture::Keyed { grip, .. }) => Some(*grip),
-            _ => None,
-        };
-        let shown = quad.map(|at| view.to_screen(viewport, size, pos2(at[0], at[1])));
-        let painter = ui.painter().with_clip_rect(viewport);
-        marks::guide(&painter, shown.to_vec(), true, theme);
-        for (corner, at) in shown.iter().enumerate() {
-            marks::handle(
-                &painter,
-                *at,
-                grip == Some(FrameGrip::Corner(corner)),
-                theme,
-            );
-            note_mark(ui.ctx(), &format!("keyed.corner.{corner}"), shown[corner]);
-        }
-        for edge in 0..4 {
-            let (a, b) = (shown[edge], shown[(edge + 1) % 4]);
-            marks::handle(
-                &painter,
-                pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
-                grip == Some(FrameGrip::Edge(edge)),
-                theme,
-            );
-        }
-        let (from, stalk) = crate::transform_ui::stalk_of(&shown, marks::STALK);
-        marks::stalk(&painter, from, stalk, grip == Some(FrameGrip::Turn), theme);
-        note_mark(ui.ctx(), "keyed.stalk", stalk);
-        let middle = crate::transform_ui::middle(&quad);
-        let _ = pose;
-        marks::pivot(
-            &painter,
-            view.to_screen(viewport, size, pos2(middle[0], middle[1])),
-            false,
-            theme,
-        );
-        note_mark(
-            ui.ctx(),
-            "keyed.middle",
-            view.to_screen(viewport, size, pos2(middle[0], middle[1])),
-        );
+        // There are no keyframes without a timeline.
     }
 
     /// The Text launcher, under the current text layer's words: edit
@@ -492,7 +444,7 @@ impl SuePaint {
         let Some(layer) = doc.layer else {
             return;
         };
-        let Some(entity) = cx.world.arena.get_by_id(layer).ok() else {
+        let Some(entity) = cx.world.current().find_layer(layer).ok() else {
             return;
         };
         let (Some(lettering), Some([x0, y0, x1, y1])) = (
@@ -549,13 +501,11 @@ impl SuePaint {
         {
             return;
         }
-        let Some(info) = self.layer_info(&cx.world.arena) else {
+        let Some(info) = self.layer_info(cx.world.current()) else {
             return;
         };
-        if cx
-            .world
-            .arena
-            .get_by_id(info.id)
+        if cx.world.current()
+            .find_layer(info.id)
             .ok()
             .and_then(crate::lettering::Lettering::of)
             .is_some()
@@ -564,11 +514,12 @@ impl SuePaint {
             return;
         }
         // Where its drawing is, worked out again only when it changes.
+        let stamp = crate::find_layers::stamp_of(cx.world.current(), info.id);
         if self
             .object_bounds
-            .is_none_or(|(layer, revision, _)| layer != info.id || revision != info.revision)
+            .is_none_or(|(layer, revision, _)| layer != info.id || revision != stamp)
         {
-            let bounds = crate::doc::raster(&cx.world.arena, info.id).and_then(|raster| {
+            let bounds = crate::doc::raster(cx.world.current(), info.id).and_then(|raster| {
                 let bytes = raster.bytes()?;
                 let width = raster.width() as usize;
                 let mut found: Option<[usize; 4]> = None;
@@ -586,7 +537,7 @@ impl SuePaint {
             });
             self.object_bounds = Some((
                 info.id,
-                info.revision,
+                stamp,
                 bounds.map(|[x0, y0, x1, y1]| {
                     let [ox, oy] = info.style.offset.map(|value| value as f32);
                     [

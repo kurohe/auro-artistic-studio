@@ -1,0 +1,18 @@
+[package]
+name = "sue-3d"
+description = "Sue's standalone 3D model importer and software renderer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+license-file.workspace = true
+
+[dependencies]
+sue-core.workspace = true
+sue-model.workspace = true
+sue_io = { package = "sue-io", path = "../sue-io" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

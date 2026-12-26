@@ -1,21 +1,11 @@
-//! # sue-io: universal sniffer and first-class JPEG XL
+//! # sue-io: the codecs behind `.suepaint` work
 //!
-//! [`sniff_stream`] routes any byte stream by content alone to one of three
-//! tiers: native media decoders, structured AST parsers, or the interactive
-//! hex / byte-map fallback. [`ingest_bytes`] turns the routed bytes into an
-//! arena entity. [`JxlPipeline`] is the JPEG XL interface; [`NativeJxlPipeline`]
-//! decodes with `jxl-oxide`, rebuilds recompressed JPEGs bit for bit, and
-//! encodes losslessly with `zune-jpegxl`. PNG and JPEG decode with `zune`,
-//! audio (MP3, FLAC, WAV, Ogg Vorbis, AAC) with `symphonia`; [`encode_png`]
-//! and [`encode_wav`] write pictures and sound out. [`TileCache`] keeps
-//! encoded tiles under a byte budget, and [`byte_map_tile`] turns raw bytes
-//! into a zero-copy `Gray8` raster.
+//! [`sniff_stream`] tells formats apart by content. PNG and JPEG decode with
+//! `zune`, JPEG XL through [`JxlPipeline`], other pictures through the `image`
+//! crate, and sound with `symphonia`.
 //!
-//! [`formats`] puts all of it behind the kernel's one `FormatRegistry`:
-//! each format imports to entities of a well-known class and exports back,
-//! and formats Sue cannot decode yet are kept byte for byte.
-//!
-//! Specification: `HUMANZ.md` §2.
+//! [`formats`] puts the picture formats behind the kernel's one
+//! `FormatRegistry`: each file opens as one raster layer.
 
 #[path = "sound/decode_and_encode_sound.rs"]
 mod audio;
@@ -27,12 +17,8 @@ mod bytemap;
 pub mod clip;
 #[path = "handlers/core/build_format_registry.rs"]
 mod formats;
-#[path = "ingest/ingest_into_arena.rs"]
-mod ingest;
 #[path = "pictures/code_jpeg_xl.rs"]
 mod jxl;
-#[path = "layered/open_as_layers.rs"]
-mod layered;
 #[path = "documents/write_pdf.rs"]
 pub mod pdf;
 #[path = "pictures/transform_and_save_pictures.rs"]
@@ -62,16 +48,12 @@ pub use audio::{
     AudioInfo, DecodedAudio, SampleDepth, SoundOptions, decode_audio, encode_aiff, encode_flac,
     encode_wav, encode_wav_as, probe_audio, transform_sound, write_sound,
 };
-pub use bytemap::{byte_map_tile, shannon_entropy};
+pub use bytemap::shannon_entropy;
 pub use formats::formats;
-pub use ingest::{
-    IngestOptions, IngestView, Ingested, ingest_bytes, is_flat_picture, meta, route_label,
-};
 pub use jxl::{
     DC_PREVIEW_SCALE, DecodedJxl, FourCc, JXL_CODESTREAM_SIGNATURE, JXL_CONTAINER_SIGNATURE,
     JxlError, JxlImageInfo, JxlPipeline, JxlProbe, NativeJxlPipeline, ProgressiveTarget, probe_jxl,
 };
-pub use layered::{IMPORT_FINGERPRINT, LayeredFormat};
 pub use pictures::{
     PICTURE_SAVE_TYPES, PictureFormat, decode_picture, encode_apng, encode_as,
     encode_gif_animation, encode_gif_animation_looping, encode_gif_animation_with, encode_picture,

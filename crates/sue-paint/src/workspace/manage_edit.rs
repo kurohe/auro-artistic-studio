@@ -1,9 +1,9 @@
 //! Edit's work on pixels: fills, filters, canvas transforms, clearing,
 //! selections by color, Quick Mask and puppet warp.
 
-use sue_core::{Arena, EntityId, RasterTile2D};
+use sue_core::{Document, EntityId, RasterTile2D};
 use sue_model::picture;
-use sue_wm::{AppletContext, ArenaEdit};
+use sue_wm::{AppletContext, DocumentEdit};
 
 use super::{SuePaint, WarpSession};
 use crate::color;
@@ -16,7 +16,7 @@ impl SuePaint {
     /// Edit, Advanced Fill with its settings: in the selection (or the
     /// whole canvas), looking at the current layer or every shown one.
     pub(crate) fn advanced_fill_now(&mut self, cx: &mut AppletContext<'_>) {
-        let Some(selection) = self.selection_or_all(&cx.world.arena) else {
+        let Some(selection) = self.selection_or_all(cx.world.current()) else {
             return;
         };
         let Some(picture) = self.picture() else {
@@ -25,17 +25,12 @@ impl SuePaint {
         let size = selection.size();
         let settings = self.advanced_fill.clone();
         let reference = if settings.refer_all {
-            crate::composite::render(
-                &cx.world.arena,
-                picture,
-                [0, 0, size[0], size[1]],
-                crate::composite::RenderOptions {
+            crate::composite::render(cx.world.current(), [0, 0, size[0], size[1]], crate::composite::RenderOptions {
                     paper: false,
                     drafts: true,
-                },
-            )
+                })
         } else {
-            match self.layer_on_picture(&cx.world.arena, size) {
+            match self.layer_on_picture(cx.world.current(), size) {
                 Some(pixels) => pixels,
                 None => return,
             }
@@ -53,7 +48,7 @@ impl SuePaint {
         }
         .map(|rgb| rgb.map(|value| f32::from(value) / 255.0));
         let (offset, alpha_lock) = self
-            .layer_info(&cx.world.arena)
+            .layer_info(cx.world.current())
             .map_or(([0, 0], false), |info| {
                 (info.style.offset, info.alpha_locked)
             });
@@ -77,14 +72,14 @@ impl SuePaint {
         if self.warp.is_some() {
             return;
         }
-        let info = match self.paintable(&cx.world.arena) {
+        let info = match self.paintable(cx.world.current()) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
                 return;
             }
         };
-        let Some(raster) = doc::raster(&cx.world.arena, info.id) else {
+        let Some(raster) = doc::raster(cx.world.current(), info.id) else {
             return;
         };
         let Some(before) = raster.bytes().map(<[u8]>::to_vec) else {
@@ -122,7 +117,7 @@ impl SuePaint {
         } else {
             warp.before.clone()
         };
-        if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, warp.layer)
+        if let Some(bytes) = doc::raster_mut(cx.world.current_mut(), warp.layer)
             .and_then(RasterTile2D::bytes_mut)
             .filter(|bytes| bytes.len() == after.len())
         {
@@ -131,11 +126,11 @@ impl SuePaint {
         if keep
             && let Some(patch) = doc::diff_patch(&warp.before, &after, warp.size[0], warp.size[1])
         {
-            cx.record(ArenaEdit(sue_core::txn::RasterEdit::new(
+            cx.record(DocumentEdit { document: cx.world.current.unwrap_or_default(), edit: sue_core::txn::RasterEdit::new(
                 warp.layer,
                 warp.label.clone(),
                 vec![patch],
-            )));
+            ) });
         }
     }
 
@@ -145,8 +140,8 @@ impl SuePaint {
         // one step.
         if filter.to_text().is_some()
             && self.doc().is_some_and(|doc| !doc.picked.is_empty())
-            && let Ok(info) = self.paintable(&cx.world.arena)
-            && let Some(raster) = doc::raster(&cx.world.arena, info.id)
+            && let Ok(info) = self.paintable(cx.world.current())
+            && let Some(raster) = doc::raster(cx.world.current(), info.id)
         {
             let dialog = FilterDialog::new(
                 filter,
@@ -160,7 +155,7 @@ impl SuePaint {
         }
         let selection = self.doc().and_then(|doc| doc.selection.clone());
         let offset = self
-            .layer_info(&cx.world.arena)
+            .layer_info(cx.world.current())
             .map_or([0, 0], |info| info.style.offset);
         self.rewrite(cx, &filter.label(), |pixels, width, height| {
             filter.apply(pixels, width, height, selection.as_ref(), offset);
@@ -169,14 +164,14 @@ impl SuePaint {
 
     /// Opens a filter's dialog over the current layer.
     pub(crate) fn filter_dialog(&mut self, cx: &mut AppletContext<'_>, filter: Filter) {
-        let info = match self.paintable(&cx.world.arena) {
+        let info = match self.paintable(cx.world.current()) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
                 return;
             }
         };
-        let Some(raster) = doc::raster(&cx.world.arena, info.id) else {
+        let Some(raster) = doc::raster(cx.world.current(), info.id) else {
             return;
         };
         self.dialog = Some(Dialog::Filter(
@@ -192,10 +187,10 @@ impl SuePaint {
     }
 
     /// The selection, or everything when nothing is selected.
-    pub(crate) fn selection_or_all(&self, arena: &Arena) -> Option<Selection> {
+    pub(crate) fn selection_or_all(&self, arena: &Document) -> Option<Selection> {
         let doc = self.doc()?;
         doc.selection.clone().or_else(|| {
-            let [width, height] = picture::size(arena.get_by_id(doc.picture).ok()?)?;
+            let [width, height] = picture::size(arena)?;
             Some(Selection::all(width, height))
         })
     }
@@ -212,7 +207,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        match doc::flip_canvas(&cx.world.arena, picture, flip_h, flip_v, label) {
+        match doc::flip_canvas(cx.world.current(), flip_h, flip_v, label) {
             Ok(edit) if !edit.is_empty() => {
                 Self::apply(cx, edit);
             }
@@ -240,10 +235,10 @@ impl SuePaint {
             .collect();
         let rgb = color::unit(self.drawing_color());
         let alpha_lock = self
-            .layer_info(&cx.world.arena)
+            .layer_info(cx.world.current())
             .is_some_and(|info| info.alpha_locked);
         let offset = self
-            .layer_info(&cx.world.arena)
+            .layer_info(cx.world.current())
             .map_or([0, 0], |info| info.style.offset);
         self.rewrite(cx, &tr!("outline-selection"), |pixels, w, h| {
             crate::fill::paint_mask(pixels, [w, h], offset, &mask, size, rgb, 1.0, alpha_lock);
@@ -252,14 +247,14 @@ impl SuePaint {
 
     /// Clears the selected pixels (or, `outside`, the unselected ones).
     pub(crate) fn run_clear(&mut self, cx: &mut AppletContext<'_>, outside: bool, label: &str) {
-        let Some(mut selection) = self.selection_or_all(&cx.world.arena) else {
+        let Some(mut selection) = self.selection_or_all(cx.world.current()) else {
             return;
         };
         if outside {
             selection.invert();
         }
         let offset = self
-            .layer_info(&cx.world.arena)
+            .layer_info(cx.world.current())
             .map_or([0, 0], |info| info.style.offset);
         self.rewrite(cx, label, |pixels, width, _| {
             clear_selected(pixels, width, offset, &selection);
@@ -326,7 +321,7 @@ impl SuePaint {
     /// layer and, as the line art, the layer right above it (else the
     /// topmost other one).
     pub(crate) fn open_colorize(&mut self, cx: &mut AppletContext<'_>) {
-        let info = match self.paintable(&cx.world.arena) {
+        let info = match self.paintable(cx.world.current()) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
@@ -336,10 +331,10 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let layers = doc::layers(&cx.world.arena, picture);
+        let layers = doc::layers(cx.world.current());
         let choices: Vec<(EntityId, String)> = layers
             .iter()
-            .filter(|layer| layer.id != info.id && doc::raster(&cx.world.arena, layer.id).is_some())
+            .filter(|layer| layer.id != info.id && doc::raster(cx.world.current(), layer.id).is_some())
             .rev()
             .map(|layer| (layer.id, layer.name.clone()))
             .collect();
@@ -367,13 +362,13 @@ impl SuePaint {
         let (Some(picture), Some(lines)) = (self.picture(), dialog.line_layer()) else {
             return;
         };
-        let arena = &cx.world.arena;
-        let Some([width, height]) = arena.get_by_id(picture).ok().and_then(picture::size) else {
+        let arena = cx.world.current();
+        let Some([width, height]) = picture::size(arena) else {
             return;
         };
         let on_canvas = |layer: EntityId| -> Option<Vec<u8>> {
             let raster = doc::raster(arena, layer)?;
-            let offset = doc::layers(arena, picture)
+            let offset = doc::layers(arena)
                 .into_iter()
                 .find(|info| info.id == layer)
                 .map_or([0, 0], |info| info.style.offset);
@@ -406,14 +401,14 @@ impl SuePaint {
             return;
         };
         // Right under the line art: above the layer below it.
-        let layers = doc::layers(arena, picture);
+        let layers = doc::layers(arena);
         let below = layers
             .iter()
             .position(|layer| layer.id == lines)
             .and_then(|at| at.checked_sub(1))
             .and_then(|at| layers.get(at))
             .map(|layer| layer.id);
-        match doc::add_layer_pixels(arena, picture, below, tr!("colorize"), raster) {
+        match doc::add_layer_pixels(arena, below, tr!("colorize"), raster) {
             Ok((spawn, id)) => {
                 if Self::apply(cx, doc::Edit::new(tr!("colorize")).then(spawn))
                     && let Some(doc) = self.doc_mut()

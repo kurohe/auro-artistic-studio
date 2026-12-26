@@ -54,8 +54,7 @@ pub(super) fn exports(tour: &mut Tour<'_>) -> Result<(), String> {
     let frames =
         sue_paint::timelapse::folder(&tour.runtime.engine.catalog.folders["paint"], picture);
     let flat = sue_paint::composite::flatten(
-        &tour.runtime.engine.world.arena,
-        picture,
+        tour.runtime.engine.world.current(),
         sue_paint::composite::RenderOptions::default(),
     )
     .ok_or("the canvas flattens")?;
