@@ -6,6 +6,9 @@ You need to add glb/gltf 3d models manually, it is required that you download th
 
 Use your preferred language by importing an .ftl file from https://github.com/kurohe/auropulsar/tree/languages
 
+Why bridges and not ARENA: ARENA spaghetti-fies things together, having to edit other parts of the project to make things work. It is better to use bridges, like so: for save files, make a file for each app (.auropaint, .aurowrite) that then gets put together into a .auro, which is just a ZIP with a different name.
+this structure is easily expandable and modular.
+
 # Auro artistic studio(sue fork - sayn license) WIP
 
 > 
