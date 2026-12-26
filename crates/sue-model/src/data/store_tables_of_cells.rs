@@ -298,7 +298,7 @@ impl Table {
 pub type Placed = ((u32, u32), Cell);
 
 /// The class of a table set in running text: a word processor's table,
-/// shown where an `embed` mark ([`crate::mark_kind::EMBED`]) names it.
+/// shown where an add-on's mark names it.
 pub const TEXT_TABLE: &str = "sue.text_table";
 /// How many rows at the top of a table are its headings, repeated at the
 /// top of each page it runs onto (`Int`, a property of its entity).

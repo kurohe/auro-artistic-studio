@@ -103,7 +103,6 @@ file.export.gif
 file.export.jpg
 file.export.jxl
 file.export.layer_comps
-file.export.movie
 file.export.png
 file.export.psb
 file.export.psd

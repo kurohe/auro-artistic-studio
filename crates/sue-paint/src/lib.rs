@@ -68,7 +68,7 @@ mod key_lookup;
 mod launchers;
 #[path = "workspace/style_the_layout.rs"]
 mod layout_style;
-#[path = "comic/type_lettering.rs"]
+#[path = "text/type_lettering.rs"]
 mod lettering;
 #[path = "materials/edit_material_properties.rs"]
 mod material_props;

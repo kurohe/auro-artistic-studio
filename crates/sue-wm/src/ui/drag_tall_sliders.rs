@@ -150,8 +150,6 @@ impl<'a> TallSlider<'a> {
 /// checkerboard stays crisp.
 pub(super) struct TallGeometry {
     pub(super) track: Rect,
-    /// Half the grip's extent along the track, at rest.
-    pub(super) half_grip: f32,
     pub(super) density: Density,
     pub(super) cell: f32,
     pub(super) fading: bool,
@@ -182,7 +180,6 @@ impl TallGeometry {
         );
         Self {
             track,
-            half_grip,
             density,
             cell,
             fading,

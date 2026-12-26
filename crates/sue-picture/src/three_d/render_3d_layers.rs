@@ -17,11 +17,9 @@ use sue_model::{Geometry, PrimKind};
 
 use crate::doc::Edit;
 
-#[path = "smooth_mesh_surfaces.rs"]
+#[path = "flat_mesh_surfaces.rs"]
 mod surface;
-pub use surface::{
-    Relief, Surface, Texture, frame_of_points, light_of, render_surface, smooth_normals,
-};
+pub use surface::{Face, Surface, Texture, faces, frame_of_points, light_of, render_surface};
 
 /// The class of a 3D layer.
 pub const CLASS: &str = "sue.paint.layer3d";
@@ -766,140 +764,26 @@ impl Camera {
     }
 }
 
-/// The middle and largest extent of `mesh`, which a camera frames it by
-/// (a box 2 wide round the middle when it has no points).
+/// The middle and largest extent of `mesh`, which a camera frames it by.
 #[must_use]
 pub fn frame_of(mesh: &MeshBuffer3D) -> ([f32; 3], f32) {
-    let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-    for p in mesh.positions() {
-        for axis in 0..3 {
-            min[axis] = min[axis].min(p[axis]);
-            max[axis] = max[axis].max(p[axis]);
-        }
-    }
-    if !min[0].is_finite() {
-        return ([0.0; 3], 2.0);
-    }
-    let middle = [0, 1, 2].map(|axis| (min[axis] + max[axis]) / 2.0);
-    let extent = (0..3)
-        .map(|axis| max[axis] - min[axis])
-        .fold(0.0_f32, f32::max);
-    (middle, extent)
+    frame_of_points(mesh.positions())
 }
 
-/// The model `mesh` as `view` sees it on a `size` canvas: the depth,
-/// normal and light of every pixel. The model is fitted to a box 2 wide
-/// round the middle first, so any model shows whole.
+/// The model `mesh` as `view` sees it on a `size` canvas, framed by its
+/// own bounds, with no floor shadow.
 #[must_use]
 pub fn render_buffers(mesh: &MeshBuffer3D, view: &View3D, size: [u32; 2]) -> Buffers {
-    render_framed(mesh, view, size, None)
-}
-
-/// [`render_buffers`], framed by `frame` (a middle and a size) instead of
-/// the model's own bounds when given, so a model that moves (a posed
-/// figure) keeps its scale.
-#[must_use]
-pub fn render_framed(
-    mesh: &MeshBuffer3D,
-    view: &View3D,
-    size: [u32; 2],
-    frame: Option<([f32; 3], f32)>,
-) -> Buffers {
-    let (w, h) = (size[0] as usize, size[1] as usize);
-    let mut buffers = Buffers {
-        size,
-        depth: vec![f32::INFINITY; w * h],
-        normal: vec![[0.0; 3]; w * h],
-        light: vec![0.0; w * h],
-        fog: vec![0.0; w * h],
-        cover: Vec::new(),
-        guide: Vec::new(),
-        floor: Vec::new(),
-        color: Vec::new(),
-        region: [0, 0, size[0], size[1]],
+    let view = View3D {
+        floor: false,
+        ..*view
     };
-    let positions = mesh.positions();
-    if positions.is_empty() || w == 0 || h == 0 {
-        return buffers;
-    }
-    let lens = match frame {
-        Some(frame) => Camera::new(view, size, frame),
-        None => Camera::fitting(mesh, view, size),
+    let surface = Surface {
+        positions: mesh.positions().to_vec(),
+        indices: mesh.indices().to_vec(),
+        ..Surface::default()
     };
-    let eye = lens.eye;
-    // Carried on the camera, the light keeps its place on the screen as
-    // the camera goes round.
-    let light = light_of(view);
-    // Height-based fog: thickest at the model's foot, gone at its height.
-    let (low, high) = positions
-        .iter()
-        .map(|p| lens.see(*p).0[1])
-        .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), y| {
-            (low.min(y), high.max(y))
-        });
-    let fog_top = low + (high - low) * view.fog_height;
-    let fog_at = |y: f32| {
-        if view.fog <= 0.0 || fog_top <= low {
-            return 0.0;
-        }
-        (view.fog * ((fog_top - y) / (fog_top - low)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
-    };
-    let camera = |p: [f32; 3]| lens.see(p);
-    let project = |c: [f32; 3]| lens.screen(c);
-    for triangle in mesh.indices().as_chunks::<3>().0 {
-        let [(a_world, a), (b_world, b), (c_world, c)] =
-            [0, 1, 2].map(|k| camera(positions[triangle[k] as usize]));
-        if a[2] < 0.05 || b[2] < 0.05 || c[2] < 0.05 {
-            continue;
-        }
-        let mut normal = normalized(cross(sub(b_world, a_world), sub(c_world, a_world)));
-        // Facing the camera either way (models are not always closed).
-        let toward = sub(eye, a_world);
-        if dot(normal, toward) < 0.0 {
-            normal = [-normal[0], -normal[1], -normal[2]];
-        }
-        let facing = dot(normal, light).max(0.0);
-        let [pa, pb, pc] = [project(a), project(b), project(c)];
-        let area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
-        if area.abs() < 1e-6 {
-            continue;
-        }
-        let x0 = pa[0].min(pb[0]).min(pc[0]).floor().max(0.0) as usize;
-        let x1 = (pa[0].max(pb[0]).max(pc[0]).ceil().max(0.0) as usize).min(w);
-        let y0 = pa[1].min(pb[1]).min(pc[1]).floor().max(0.0) as usize;
-        let y1 = (pa[1].max(pb[1]).max(pc[1]).ceil().max(0.0) as usize).min(h);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let wa = ((pb[0] - px) * (pc[1] - py) - (pb[1] - py) * (pc[0] - px)) / area;
-                let wb = ((pc[0] - px) * (pa[1] - py) - (pc[1] - py) * (pa[0] - px)) / area;
-                let wc = 1.0 - wa - wb;
-                if wa < 0.0 || wb < 0.0 || wc < 0.0 {
-                    continue;
-                }
-                // Depth interpolated as one over the distance, as perspective
-                // asks.
-                let inverse = wa / pa[2] + wb / pb[2] + wc / pc[2];
-                let depth = 1.0 / inverse;
-                let at = y * w + x;
-                if depth < buffers.depth[at] {
-                    let world = [0, 1, 2].map(|axis| {
-                        (wa / pa[2] * a_world[axis]
-                            + wb / pb[2] * b_world[axis]
-                            + wc / pc[2] * c_world[axis])
-                            * depth
-                    });
-                    buffers.fog[at] = fog_at(world[1]);
-                    buffers.depth[at] = depth;
-                    buffers.normal[at] = normal;
-                    buffers.light[at] = (view.ambient
-                        + (1.0 - view.ambient) * view.intensity * facing)
-                        .clamp(0.0, 1.0);
-                }
-            }
-        }
-    }
-    buffers
+    render_surface(&surface, &view, size, frame_of(mesh))
 }
 
 /// The model as the light sees it, straight down its rays: the nearest
@@ -1188,10 +1072,44 @@ pub fn buffers_of(
     render_model(model, view, size, &Placement::of(model))
 }
 
-/// Model `model` placed as `place` says, as `view` sees it on a `size`
-/// canvas. A figure is framed by its body; any other shape by its own
-/// bounds as made, so placing it moves it on the canvas rather than the
-/// camera after it.
+/// Model `model` placed as `place` says, as a surface, with what frames
+/// it and whether it casts a floor shadow. A figure is framed by its
+/// body; any other shape by its own bounds as made, so placing it moves
+/// it on the canvas rather than the camera after it.
+#[must_use]
+pub fn surface_for(model: &Entity, place: &Placement) -> Option<(Surface, ([f32; 3], f32), bool)> {
+    if crate::figure::is_figure(model) {
+        let body = crate::figure::Body {
+            place: *place,
+            ..crate::figure::Body::of(model)
+        };
+        let surface = crate::figure::surface(&crate::figure::Pose::of(model), &body);
+        return Some((surface, body.frame(), true));
+    }
+    let imported = model
+        .property(crate::model3d::SURFACE)
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    // A model from a glTF: its own colors, pictures and morph targets.
+    if imported && let Some((surface, frame)) = crate::model3d::surface_of(model, place) {
+        return Some((surface, frame, true));
+    }
+    let mesh = model.ext::<Geometry>()?.to_mesh();
+    let frame = frame_of(&mesh);
+    let placed = if place.is_identity() {
+        mesh
+    } else {
+        place.mesh(&mesh)
+    };
+    let surface = Surface {
+        positions: placed.positions().to_vec(),
+        indices: placed.indices().to_vec(),
+        ..Surface::default()
+    };
+    Some((surface, frame, imported))
+}
+
+/// [`surface_for`] as `view` sees it on a `size` canvas.
 #[must_use]
 pub fn render_model(
     model: &Entity,
@@ -1199,43 +1117,12 @@ pub fn render_model(
     size: [u32; 2],
     place: &Placement,
 ) -> Option<Buffers> {
-    if crate::figure::is_figure(model) {
-        let pose = crate::figure::Pose::of(model);
-        let body = crate::figure::Body {
-            place: *place,
-            ..crate::figure::Body::of(model)
-        };
-        return Some(crate::figure::render(&pose, &body, view, size));
-    }
-    let mesh = model.ext::<Geometry>()?.to_mesh();
-    // A model from a file is drawn smooth, its folds kept.
-    if model
-        .property(crate::model3d::SMOOTH)
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        // A model from a glTF: with its own colors and pictures and
-        // its morph targets.
-        if let Some((surface, frame)) = crate::model3d::surface_of(model, place) {
-            return Some(render_surface(&surface, view, size, frame));
-        }
-        let placed = if place.is_identity() {
-            mesh.clone()
-        } else {
-            place.mesh(&mesh)
-        };
-        let surface = Surface::creased(placed.positions(), placed.indices(), 50.0);
-        return Some(render_surface(&surface, view, size, frame_of(&mesh)));
-    }
-    if place.is_identity() {
-        return Some(render_buffers(&mesh, view, size));
-    }
-    Some(render_framed(
-        &place.mesh(&mesh),
-        view,
-        size,
-        Some(frame_of(&mesh)),
-    ))
+    let (surface, frame, shadow) = surface_for(model, place)?;
+    let view = View3D {
+        floor: view.floor && shadow,
+        ..*view
+    };
+    Some(render_surface(&surface, &view, size, frame))
 }
 
 /// How far below the ground (height 0) the lowest point of model `model`

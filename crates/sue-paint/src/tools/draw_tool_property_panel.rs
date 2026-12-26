@@ -23,7 +23,7 @@ mod paint;
 pub(super) mod size_opacity;
 #[path = "../rulers/edit_ruler_tool_properties.rs"]
 mod ruler;
-#[path = "../comic/edit_text_tool_properties.rs"]
+#[path = "../text/edit_text_tool_properties.rs"]
 mod text;
 #[path = "../three_d/edit_three_tool_properties.rs"]
 mod three;

@@ -1,4 +1,4 @@
-//! Exports that run in the background: a movie, an animated picture, a
+//! Exports that run in the background: an animated picture, a
 //! sequence of pictures, the cels and the timelapse are made on a job of
 //! the shared transfers ([`sue_wm::Transfers::spawn_noticed`]), so the
 //! window keeps drawing and the canvas keeps taking strokes while they
@@ -39,15 +39,13 @@ pub(crate) struct Done {
 /// Which export, for what is said when it ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum What {
-    /// A movie (MP4 or AVI).
-    Movie,
     /// An animated GIF, PNG or WebP.
     Animation,
     /// Numbered pictures, one a frame.
     Sequence,
     /// The animation cels.
     Cels,
-    /// The timelapse video or GIF.
+    /// The timelapse GIF.
     Timelapse,
 }
 
@@ -55,10 +53,6 @@ impl What {
     /// What a failure says, `error` already in the reader's words.
     fn failed(self, error: &str) -> String {
         match self {
-            Self::Movie => tr!(
-                "cannot-export-the-movie",
-                error = sue_lang::translate("io", error)
-            ),
             Self::Animation => tr!("cannot-export-the-animation", error = error.to_owned()),
             // Their work says which file or frame it could not make.
             Self::Sequence | Self::Cels => error.to_owned(),
@@ -434,7 +428,7 @@ fn tell(cx: &mut AppletContext<'_>, what: What, path: &Path, how: Ended) {
         }
         Ended::Wrote(done) => {
             let note = match what {
-                What::Movie | What::Animation | What::Timelapse => tr!(
+                What::Animation | What::Timelapse => tr!(
                     "frames-kib",
                     value = done.bytes.div_ceil(1024),
                     count = done.frames

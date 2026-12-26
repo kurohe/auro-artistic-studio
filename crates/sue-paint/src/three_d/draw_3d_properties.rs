@@ -71,9 +71,7 @@ impl SuePaint {
                 .as_ref()
                 .is_none_or(|(id, _, _)| *id != layer)
             {
-                let before = crate::doc::raster(arena, layer)
-                    .and_then(|raster| raster.bytes())
-                    .map(<[u8]>::to_vec)
+                let before = crate::studio::lift::lift(arena, layer)
                     .unwrap_or_default();
                 self.pose_before = Some((layer, pose.clone(), before));
             }

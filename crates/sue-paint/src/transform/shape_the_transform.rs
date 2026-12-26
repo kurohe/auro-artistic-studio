@@ -336,6 +336,24 @@ impl SuePaint {
         if self.transform.is_some() || self.warp.is_some() {
             return;
         }
+        // A 3D layer becomes a flat plane of pixels first: drawn again
+        // from its model, it would lose the transform.
+        if let (Some(picture), Some(layer)) = (self.picture(), self.layer())
+            && crate::three::is_3d(&cx.world.arena, layer)
+        {
+            match doc::rasterize(&cx.world.arena, picture, layer) {
+                Ok((edit, id)) => {
+                    if !Self::apply(cx, edit) {
+                        return;
+                    }
+                    if let Some(doc) = self.doc_mut() {
+                        doc.layer = Some(id);
+                        doc.picked.retain(|picked| *picked != layer);
+                    }
+                }
+                Err(error) => return cx.fail(error),
+            }
+        }
         let targets = match self.transform_targets(cx) {
             Ok(targets) => targets,
             Err(error) => {

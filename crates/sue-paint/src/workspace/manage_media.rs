@@ -152,8 +152,7 @@ impl SuePaint {
         )));
     }
 
-    /// Asks where to export the timelapse laid out as `export`: an MP4
-    /// first where the system has an encoder, then the AVI and the GIF.
+    /// Asks where to export the timelapse laid out as `export`, as a GIF.
     pub(crate) fn ask_export_timelapse(
         &mut self,
         cx: &mut AppletContext<'_>,
@@ -164,21 +163,8 @@ impl SuePaint {
             .picture()
             .and_then(|picture| cx.world.arena.get_by_id(picture).ok())
             .map_or_else(|| tr!("timelapse"), |entity| entity.name().to_owned());
-        let mp4 = sue_platform::movie::mp4_available();
-        let mut types = Vec::new();
-        if mp4 {
-            types.push(sue_wm::FileType::new(&tr!("mp4-video"), &["mp4"]));
-        }
-        types.push(sue_wm::FileType::new(
-            &tr!("motion-jpeg-avi-video"),
-            &["avi"],
-        ));
-        types.push(sue_wm::FileType::new(&tr!("animated-gif"), &["gif"]));
-        let file = if mp4 {
-            tr!("timelapse-mp4", name = name)
-        } else {
-            tr!("timelapse-avi", name = name)
-        };
+        let types = vec![sue_wm::FileType::new(&tr!("animated-gif"), &["gif"])];
+        let file = format!("{name}.gif");
         cx.request(ShellRequest::PickFile(
             FilePick::save(Some(me_id()), "timelapse", &tr!("export-timelapse"), &file)
                 .types(types)
@@ -186,8 +172,7 @@ impl SuePaint {
         ));
     }
 
-    /// Writes the current canvas's timelapse to `path`, as an MP4 or AVI
-    /// video or a GIF by its extension, in the background: from the
+    /// Writes the current canvas's timelapse to `path`, as a GIF, in the background: from the
     /// frames kept when it begins (recording goes on meanwhile).
     pub(super) fn export_timelapse(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
         let (Some(picture), Some(base)) = (self.picture(), crate::colorsets::folder(cx)) else {
@@ -202,13 +187,9 @@ impl SuePaint {
             return;
         }
         let export = self.timelapse_export;
-        let extension = path
-            .extension()
-            .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
         let target = path.to_path_buf();
         self.run_export(cx, What::Timelapse, path, move |steps| {
-            let (bytes, frames) = timelapse_bytes(&paths, export, &extension, steps)?;
+            let (bytes, frames) = timelapse_bytes(&paths, export, steps)?;
             write_whole(&target, &bytes, steps)?;
             Ok(Done {
                 frames,
@@ -605,18 +586,15 @@ impl SuePaint {
     }
 }
 
-/// The timelapse of the frame files `paths` laid out as `export`: a GIF
-/// when `extension` is `gif`, an MP4 when it is `mp4`, else the Motion
-/// JPEG AVI; and how many frames it holds. The same in the background as
-/// at once ([`Steps::NOW`]).
+/// The timelapse GIF of the frame files `paths` laid out as `export`,
+/// and how many frames it holds.
 ///
 /// # Errors
-/// When there are no frames, one will not read, the encoder refuses (its
-/// English text, `io.ftl`), or it was cancelled.
+/// When there are no frames, one will not read or encode, or it was
+/// cancelled.
 pub(crate) fn timelapse_bytes(
     paths: &[PathBuf],
     export: crate::timelapse::Export,
-    extension: &str,
     steps: Steps<'_>,
 ) -> Result<(Vec<u8>, usize), String> {
     let plan = crate::timelapse::Plan::new(paths, export)?;
@@ -633,33 +611,14 @@ pub(crate) fn timelapse_bytes(
         last = Some((source, tile.clone()));
         Ok(tile)
     };
-    if extension == "gif" {
-        let mut frames = Vec::with_capacity(plan.len());
-        for index in 0..plan.len() {
-            steps.go_on()?;
-            steps.part(index, plan.len(), 0.8);
-            frames.push(frame(index)?);
-        }
-        steps.go_on()?;
-        let count = frames.len();
-        let bytes = sue_io::encode_gif_animation(&frames, 1000 / plan.fps.max(1))?;
-        return Ok((bytes, count));
-    }
-    let format = if extension == "mp4" {
-        sue_io::MovieFormat::Mp4H264
-    } else {
-        sue_io::MovieFormat::MjpegAvi
-    };
-    let mut settings = sue_io::MovieSettings::new(plan.size[0], plan.size[1], plan.fps.max(1));
-    settings.quality = sue_io::MovieQuality::High;
-    let text = |error: sue_io::MovieError| error.text().to_owned();
-    let mut sink = sue_platform::movie::open(format, settings).map_err(text)?;
+    let mut frames = Vec::with_capacity(plan.len());
     for index in 0..plan.len() {
         steps.go_on()?;
-        steps.part(index, plan.len(), 0.95);
-        sink.push_frame(&frame(index)?).map_err(text)?;
+        steps.part(index, plan.len(), 0.8);
+        frames.push(frame(index)?);
     }
     steps.go_on()?;
-    let count = sink.frames();
-    Ok((sink.finish().map_err(text)?, count))
+    let count = frames.len();
+    let bytes = sue_io::encode_gif_animation(&frames, 1000 / plan.fps.max(1))?;
+    Ok((bytes, count))
 }

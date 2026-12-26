@@ -1,4 +1,4 @@
-//! Exporting the animation: a movie, an animated picture, a sequence of
+//! Exporting the animation: an animated picture, a sequence of
 //! pictures or the cels. Each export asks for its settings first (the
 //! dialogs of `dialogs/anim.rs`), then where the file goes; what the
 //! settings dialog kept waits on the studio until the file is picked.
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use sue_core::{EntityId, PixelFormat, RasterTile2D};
 use sue_wm::{AppletContext, FilePick, FileType, ShellRequest};
 
-use super::forms::{Animated, AnimatedForm, CelsForm, MovieForm, Range, SequenceForm};
+use super::forms::{Animated, AnimatedForm, CelsForm, Range, SequenceForm};
 use crate::anim;
 use crate::composite::{self, RenderOptions};
 use crate::dialogs::{AnimDialog, Dialog};
@@ -19,7 +19,6 @@ use crate::studio::exports::{Done, Staged, Steps, What, write_whole};
 /// before it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pending {
-    pub movie: Option<MovieForm>,
     pub sequence: Option<SequenceForm>,
     pub animated: Option<AnimatedForm>,
     pub cels: Option<CelsForm>,
@@ -42,21 +41,6 @@ fn scaled(tile: RasterTile2D, size: [u32; 2]) -> RasterTile2D {
         sue_io::picture_ops::Filter::Bicubic,
     );
     RasterTile2D::from_bytes(width, height, PixelFormat::Rgba8, resized).unwrap_or(tile)
-}
-
-/// Which of `count` frames played at `from` frames a second each frame of
-/// a movie at `to` frames a second shows, so the movie lasts as long as
-/// the timeline and stays with its sound: at a lower rate frames are left
-/// out, at a higher one they show for longer.
-fn retimed(count: usize, from: f64, to: u32) -> Vec<usize> {
-    let (from, to) = (from.max(1.0), f64::from(to.max(1)));
-    if count == 0 || (from - to).abs() < 1e-9 {
-        return (0..count).collect();
-    }
-    let total = (count as f64 / from * to).round().max(1.0) as usize;
-    (0..total)
-        .map(|index| ((index as f64 / to * from + 1e-9).floor() as usize).min(count - 1))
-        .collect()
 }
 
 /// The part `[x, y, width, height]` of `tile`, outside it transparent.
@@ -101,19 +85,12 @@ pub(crate) struct Frames {
     output: Option<[i64; 4]>,
     /// The timeline's frames a second.
     pub fps: f64,
-    /// The timeline, for its sound.
-    sequence: sue_model::Sequence,
 }
 
 impl Frames {
     /// How many frames go out.
     pub(crate) fn len(&self) -> usize {
         self.frames.len()
-    }
-
-    /// The first frame written (from 0).
-    pub(crate) fn first(&self) -> u32 {
-        self.frames.start
     }
 
     /// The `index`th frame written, flattened as it plays; `None` when it
@@ -134,65 +111,6 @@ impl Frames {
             None => Some(tile),
         }
     }
-
-    /// The timeline's sound under the frames written, interleaved stereo
-    /// at [`anim::MIX_RATE`], as long as the frames last.
-    fn sound(&self) -> Option<Vec<f32>> {
-        let pcm = anim::mix(&self.arena, &self.sequence)?;
-        let fps = self.fps.max(1.0);
-        let rate = f64::from(anim::MIX_RATE);
-        let from = (f64::from(self.first()) / fps * rate) as usize;
-        // The movie lasts as long as the timeline's frames, whatever its
-        // own frame rate (see `retimed`).
-        let frames = (self.len() as f64 / fps * rate).ceil() as usize;
-        let samples = pcm.samples();
-        let start = (from * 2).min(samples.len());
-        let end = ((from + frames) * 2).min(samples.len());
-        Some(samples[start..end].to_vec())
-    }
-}
-
-/// The movie of `frames` with the settings of `form`, and how many frames
-/// it holds. The same whether it runs in the background or at once
-/// ([`Steps::NOW`]): the frames are rendered one at a time as the sink
-/// takes them.
-///
-/// # Errors
-/// The movie error's English text (`io.ftl`), or that it was cancelled.
-pub(crate) fn movie_bytes(
-    frames: &Frames,
-    form: &MovieForm,
-    steps: Steps<'_>,
-) -> Result<(Vec<u8>, usize), String> {
-    let settings = form.settings();
-    let sound = settings.sound.and_then(|_| frames.sound());
-    let mut sink = sue_platform::movie::open(form.chosen(), settings)
-        .map_err(|error| error.text().to_owned())?;
-    let order = retimed(frames.len(), frames.fps, form.fps);
-    let mut last: Option<(usize, RasterTile2D)> = None;
-    for (at, index) in order.iter().copied().enumerate() {
-        steps.go_on()?;
-        steps.part(at, order.len(), 0.95);
-        // A frame shown twice in a row is rendered and scaled once; one
-        // that will not render shows the one before it.
-        if last.as_ref().is_none_or(|(was, _)| *was != index)
-            && let Some(frame) = frames.render(index)
-        {
-            last = Some((index, scaled(frame, form.size)));
-        }
-        if let Some((_, frame)) = &last {
-            sink.push_frame(frame)
-                .map_err(|error| error.text().to_owned())?;
-        }
-    }
-    if let Some(samples) = &sound {
-        sink.push_sound(samples)
-            .map_err(|error| error.text().to_owned())?;
-    }
-    steps.go_on()?;
-    let count = sink.frames();
-    let bytes = sink.finish().map_err(|error| error.text().to_owned())?;
-    Ok((bytes, count))
 }
 
 /// The animated picture of `frames` (`kind`), each frame scaled to `size`
@@ -253,7 +171,7 @@ impl SuePaint {
         )
     }
 
-    /// Asks for an animation export's settings: a movie, an animated GIF,
+    /// Asks for an animation export's settings: an animated GIF,
     /// PNG or WebP, the cels, or a picture sequence (any other command).
     pub(crate) fn ask_export_animation(&mut self, cx: &mut AppletContext<'_>, command: &str) {
         let Some((picture, sequence, length)) = self.timeline_here(&cx.world.arena) else {
@@ -263,7 +181,6 @@ impl SuePaint {
         let arena = &cx.world.arena;
         let size = self.export_size(arena);
         let fps = anim::fps(&sequence).round().max(1.0) as u32;
-        let has_sound = !anim::audio_tracks(&sequence).is_empty();
         let range = {
             let (start, end) = anim::setup::Settings::of(arena, picture).range(length);
             if (start, end) == (0, length.saturating_sub(1)) {
@@ -272,22 +189,7 @@ impl SuePaint {
                 Range::Played
             }
         };
-        let dialog = if command == "file.export.movie" {
-            let formats = sue_platform::movie::formats();
-            AnimDialog::Movie(MovieForm {
-                formats,
-                format: 0,
-                size,
-                source: size,
-                keep_shape: true,
-                fps,
-                quality: sue_io::MovieQuality::Normal,
-                camera: true,
-                sound: true,
-                has_sound,
-                range,
-            })
-        } else if let Some(kind) = Animated::of_command(command) {
+        let dialog = if let Some(kind) = Animated::of_command(command) {
             AnimDialog::Animated(AnimatedForm {
                 kind,
                 size,
@@ -330,17 +232,6 @@ impl SuePaint {
             .types(types)
             .starting_in(self.last_dir.clone()),
         ));
-    }
-
-    /// The movie's settings were kept: where does it go?
-    pub(crate) fn ask_movie_file(&mut self, cx: &mut AppletContext<'_>, form: MovieForm) {
-        let format = form.chosen();
-        let types = vec![FileType::new(
-            &sue_lang::translate("io", format.name()),
-            &[format.extension()],
-        )];
-        self.anim_ui.pending.movie = Some(form);
-        self.pick_export(cx, "anim-movie", types, format.extension());
     }
 
     /// The sequence's settings were kept: where do the pictures go?
@@ -386,48 +277,6 @@ impl SuePaint {
         self.pick_export(cx, "anim-cels", types, extension);
     }
 
-    /// Writes the animation to `path` as a movie, in the format and with
-    /// the settings its dialog kept (MP4 first where the system has an
-    /// encoder, else the Motion JPEG AVI), the timeline's sound with it,
-    /// in the background ([`crate::studio::exports`]).
-    pub(crate) fn export_movie(&mut self, cx: &mut AppletContext<'_>, path: &Path) {
-        let form = self.anim_ui.pending.movie.take().unwrap_or_else(|| {
-            // A pick with no dialog before it: the AVI at the canvas size.
-            let size = self.export_size(&cx.world.arena);
-            let fps = self
-                .timeline_here(&cx.world.arena)
-                .map_or(24, |(_, sequence, _)| {
-                    anim::fps(&sequence).round().max(1.0) as u32
-                });
-            MovieForm {
-                formats: vec![sue_io::MovieFormat::MjpegAvi],
-                format: 0,
-                size,
-                source: size,
-                keep_shape: true,
-                fps,
-                quality: sue_io::MovieQuality::Normal,
-                camera: true,
-                sound: false,
-                has_sound: false,
-                range: Range::All,
-            }
-        });
-        let Some(frames) = self.export_frames(&cx.world.arena, form.range, form.camera) else {
-            return;
-        };
-        let target = path.to_path_buf();
-        self.run_export(cx, What::Movie, path, move |steps| {
-            let (bytes, count) = movie_bytes(&frames, &form, steps)?;
-            write_whole(&target, &bytes, steps)?;
-            Ok(Done {
-                frames: count,
-                bytes: bytes.len(),
-                files: 1,
-            })
-        });
-    }
-
     /// The frames `range` of the timeline covers, to be flattened as they
     /// play (layer keyframes, clips, folder cels), through the 2D cameras
     /// when `camera` says so, and cut to the output frame when there is
@@ -449,7 +298,6 @@ impl SuePaint {
             camera,
             output: anim::setup::OutputFrame::of(arena, picture).map(|frame| frame.rect()),
             fps: anim::fps(&sequence),
-            sequence,
         })
     }
 
@@ -582,23 +430,8 @@ impl SuePaint {
 
 #[cfg(test)]
 mod tests {
-    use super::{cropped, retimed, scaled};
+    use super::{cropped, scaled};
     use sue_core::{PixelFormat, RasterTile2D};
-
-    #[test]
-    fn a_movie_at_another_frame_rate_lasts_as_long_as_the_timeline() {
-        // The same rate: every frame once.
-        assert_eq!(retimed(4, 24.0, 24), vec![0, 1, 2, 3]);
-        // Half the rate: every other frame, half as many.
-        assert_eq!(retimed(6, 24.0, 12), vec![0, 2, 4]);
-        // Twice the rate: each frame twice.
-        assert_eq!(retimed(3, 12.0, 24), vec![0, 0, 1, 1, 2, 2]);
-        // 24 frames at 24 a second make one second at 30 a second.
-        let thirty = retimed(24, 24.0, 30);
-        assert_eq!(thirty.len(), 30);
-        assert_eq!((thirty[0], thirty[29]), (0, 23));
-        assert!(retimed(0, 24.0, 30).is_empty());
-    }
 
     fn card(width: u32, height: u32) -> RasterTile2D {
         let pixels = (0..width * height)

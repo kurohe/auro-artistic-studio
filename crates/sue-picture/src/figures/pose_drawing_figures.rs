@@ -29,7 +29,7 @@ pub(crate) mod rig;
 pub(crate) mod skin;
 pub use posing::{
     Handle, Limits, aimed_at, hanging, held, limb_of, limited, limits, moved, reached, retargeted,
-    rolled,
+    rolled, tip_of,
 };
 
 /// The class of a drawing figure's model entity.
@@ -278,8 +278,7 @@ pub fn bones(pose: &Pose, body: &Body) -> Vec<([f32; 3], [f32; 3])> {
         .collect()
 }
 
-/// The posed body as a surface to draw: its skin bent to the pose, with
-/// its guide lines and the relief of its hands.
+/// The posed body as a surface to draw: its skin bent to the pose.
 #[must_use]
 pub fn surface(pose: &Pose, body: &Body) -> crate::three::Surface {
     rig::surface(pose, body)

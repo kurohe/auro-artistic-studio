@@ -6,7 +6,7 @@
 //! with an imported model opens anywhere. A glTF model with a skeleton
 //! becomes a figure of drawing figure: its bones are joints, posed
 //! like a drawing figure's, each turn measured from the stance the file
-//! was modeled in. A model without one is a plain model, drawn smooth.
+//! was modeled in. A model without one is a plain model, drawn flat.
 //!
 //! The glTF reader is Sue's own and small: triangle meshes, node
 //! transforms, skins and their weights, base colors (the factor, the
@@ -29,8 +29,8 @@ use crate::figure::rig::Shaped;
 use crate::figure::{self, Joint};
 use crate::three::{Placement, Surface, Texture};
 
-/// A plain imported model is drawn smooth, folds kept (`Bool`).
-pub const SMOOTH: &str = "model.smooth";
+/// A plain imported model uses the surface renderer (`Bool`).
+pub const SURFACE: &str = "model.surface";
 /// An imported model shows its own colors and pictures (`Bool`; on
 /// unless it is set off, which shows it as plain gray clay).
 pub const COLORS: &str = "model.colors";
@@ -946,9 +946,6 @@ fn rigged(parsed: &Parsed, look: &Look) -> Option<Shaped> {
             .collect(),
         joints,
         order,
-        detail: Vec::new(),
-        axes: Vec::new(),
-        relief: None,
         frame: Some(crate::three::frame_of_points(&parsed.points)),
         twists: Vec::new(),
         along: Vec::new(),
@@ -1080,21 +1077,15 @@ pub fn surface_of(entity: &Entity, place: &Placement) -> Option<(Surface, ([f32;
             .map(|p| place.apply(p))
             .collect()
     };
-    let mut surface = Surface::creased(&points, &parsed.tris, 50.0);
+    let mut surface = Surface {
+        positions: points,
+        indices: parsed.tris.clone(),
+        ..Surface::default()
+    };
     if look.colors && !parsed.colors.is_empty() {
-        // The folded surface has a point for every corner, in the
-        // triangles' order.
-        surface.colors = parsed
-            .tris
-            .iter()
-            .map(|at| parsed.colors[*at as usize])
-            .collect();
+        surface.colors = parsed.colors.clone();
         if !parsed.textures.is_empty() {
-            surface.uvs = parsed
-                .tris
-                .iter()
-                .map(|at| parsed.uvs[*at as usize])
-                .collect();
+            surface.uvs = parsed.uvs.clone();
             surface.skins = parsed.skins.clone();
             surface.textures = parsed.textures.clone();
         }
@@ -1181,7 +1172,7 @@ fn plain_model(name: &str, parsed: &Parsed, kept: Vec<u8>) -> Entity {
     Entity::empty(name, sue_model::class::MODEL)
         .with_ext(geometry)
         .with_ext(Encoded::new("glb", kept))
-        .with_property(SMOOTH, Value::from(true))
+        .with_property(SURFACE, Value::from(true))
 }
 
 /// `true` if `entity` is a model that came from a file.

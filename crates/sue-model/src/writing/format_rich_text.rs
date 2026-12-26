@@ -1,8 +1,7 @@
 //! Rich text. The characters live in the entity's `StringBuffer`; their
 //! formatting lives beside it as [`TextMarks`]: ranges with a kind and a
-//! value (bold, a link, a heading level, a comment, inline math). Word
-//! processing, notes, markdown, novels, screenplays, LaTeX and page layout
-//! all read the same marks, and every text edit keeps them in place.
+//! value (bold, a link, a heading level). Features
+//! add their own namespaced kinds, all read the same marks, and every text edit keeps them in place.
 //!
 //! Paragraphs end with a newline, and that newline carries the paragraph's
 //! own marks (a heading, a list, the alignment), as a word processor's
@@ -43,53 +42,12 @@ pub mod kind {
     pub const SIZE: &str = "size";
     /// Text color.
     pub const COLOR: &str = "color";
-    /// Inline math: the LaTeX source as text.
-    pub const MATH: &str = "math";
-    /// A comment thread: the comment entity.
-    pub const COMMENT: &str = "comment";
     /// A named paragraph style, over a paragraph.
     pub const STYLE: &str = "style";
     /// Paragraph alignment: `left`, `center`, `right` or `justify`.
     pub const ALIGN: &str = "align";
     /// A paragraph's indent from the left, in points (`Float`).
     pub const INDENT: &str = "indent";
-    /// A paragraph's indent from the right, in points (`Float`).
-    pub const INDENT_RIGHT: &str = "indent_right";
-    /// The first line's extra indent in points (`Float`; negative hangs).
-    pub const FIRST_INDENT: &str = "first_indent";
-    /// Line spacing as a multiple of single spacing (`Float`).
-    pub const LINE_SPACING: &str = "line_spacing";
-    /// Space above a paragraph, in points (`Float`).
-    pub const SPACE_BEFORE: &str = "space_before";
-    /// Space below a paragraph, in points (`Float`).
-    pub const SPACE_AFTER: &str = "space_after";
-    /// `true` starts a paragraph on a new page.
-    pub const PAGE_BREAK: &str = "page_break";
-    /// A list item's nesting level, 0 first (`Int`), over a paragraph.
-    pub const LEVEL: &str = "level";
-    /// A highlight behind the text (`Color`).
-    pub const HIGHLIGHT: &str = "highlight";
-    /// Raised or lowered text: `super` or `sub`.
-    pub const SCRIPT: &str = "script";
-    /// Small capitals (value `true`).
-    pub const SMALL_CAPS: &str = "small_caps";
-    /// All capitals (value `true`): shown and printed in capitals, typed
-    /// and kept as written.
-    pub const CAPS: &str = "caps";
-    /// A footnote after the marked text: the note itself, as text. It
-    /// prints at the foot of the page.
-    pub const FOOTNOTE: &str = "footnote";
-    /// An endnote after the marked text: the note itself, as text. It
-    /// prints with the others at the end.
-    pub const ENDNOTE: &str = "endnote";
-    /// An entity shown in the text (a picture), on an [`super::OBJECT`]
-    /// character.
-    pub const EMBED: &str = "embed";
-    /// Text a tracked change inserted: who and when
-    /// ([`crate::changes::Change::value`]).
-    pub const INSERTED: &str = "inserted";
-    /// Text a tracked change deleted, kept until the change is accepted.
-    pub const DELETED: &str = "deleted";
 }
 
 /// The kinds that belong to whole paragraphs and travel with them.
@@ -100,13 +58,6 @@ pub const PARAGRAPH_KINDS: &[&str] = &[
     kind::STYLE,
     kind::ALIGN,
     kind::INDENT,
-    kind::INDENT_RIGHT,
-    kind::FIRST_INDENT,
-    kind::LINE_SPACING,
-    kind::SPACE_BEFORE,
-    kind::SPACE_AFTER,
-    kind::PAGE_BREAK,
-    kind::LEVEL,
 ];
 
 /// `true` if marks of `kind` cover whole paragraphs.
@@ -119,7 +70,7 @@ pub fn is_paragraph_kind(kind: &str) -> bool {
 /// paragraph goes on.
 pub const LINE_BREAK: char = '\u{2028}';
 
-/// The character an embedded entity stands on ([`kind::EMBED`]).
+/// The character an embedded entity stands on (an add-on's own mark).
 pub const OBJECT: char = '\u{FFFC}';
 
 /// The byte ranges of `text`'s paragraphs, each with its newline. A text
@@ -165,31 +116,6 @@ pub fn ensure_final_newline(text: &mut String) -> bool {
     }
 }
 
-/// The number of words in `text`: runs of letters and digits, with
-/// apostrophes and hyphens inside a word.
-#[must_use]
-pub fn word_count(text: &str) -> usize {
-    let mut words = 0;
-    let mut inside = false;
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch.is_alphanumeric() {
-            if !inside {
-                words += 1;
-                inside = true;
-            }
-        } else if inside
-            && matches!(ch, '\'' | '\u{2019}' | '-')
-            && chars.peek().is_some_and(|next| next.is_alphanumeric())
-        {
-            // "don't", "well-known": still one word.
-        } else {
-            inside = false;
-        }
-    }
-    words
-}
-
 /// One paragraph's own marks: kind and value.
 type ParagraphMarks = Vec<(String, Value)>;
 
@@ -210,10 +136,7 @@ impl Mark {
     /// A mark over `range`. Formatting kinds extend when typing at their end.
     pub fn new(range: Range<usize>, kind: impl Into<String>, value: impl Into<Value>) -> Self {
         let kind = kind.into();
-        let inclusive = !matches!(
-            kind.as_str(),
-            kind::LINK | kind::COMMENT | kind::MATH | kind::DELETED
-        );
+        let inclusive = kind != kind::LINK;
         Self {
             range,
             kind,
@@ -611,185 +534,6 @@ impl TextMarks {
         self.set_paragraph_marks(text, &table);
         self.normalize();
     }
-}
-
-/// How a run of characters is formatted: the character kinds, read from
-/// the marks over it (paragraph kinds are read with the paragraph).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CharFormat {
-    /// Bold.
-    pub bold: bool,
-    /// Italic.
-    pub italic: bool,
-    /// Underlined.
-    pub underline: bool,
-    /// Struck through.
-    pub strike: bool,
-    /// Monospace code.
-    pub code: bool,
-    /// Small capitals.
-    pub small_caps: bool,
-    /// All capitals.
-    pub caps: bool,
-    /// Another font family.
-    pub font: Option<String>,
-    /// Another size, in points.
-    pub size: Option<f32>,
-    /// A text color.
-    pub color: Option<[u8; 3]>,
-    /// A highlight.
-    pub highlight: Option<[u8; 3]>,
-    /// Raised (`1`) or lowered (`-1`).
-    pub script: i8,
-    /// A link's target.
-    pub link: Option<String>,
-    /// The comment this run is under ([`crate::comments`]).
-    pub comment: Option<EntityId>,
-    /// A footnote that follows this run.
-    pub footnote: Option<String>,
-    /// An endnote that follows this run.
-    pub endnote: Option<String>,
-    /// A tracked change inserted this run.
-    pub inserted: Option<crate::changes::Change>,
-    /// A tracked change deleted this run.
-    pub deleted: Option<crate::changes::Change>,
-}
-
-/// The sRGB bytes of a color value.
-#[must_use]
-pub fn rgb_of(value: &Value) -> Option<[u8; 3]> {
-    match value {
-        Value::Color(color) => {
-            let srgb = color.to_space(sue_core::ColorSpace::Srgb);
-            Some(
-                srgb.rgb
-                    .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8),
-            )
-        }
-        Value::Text(hex) => {
-            let hex = hex.trim_start_matches('#');
-            if hex.len() != 6 {
-                return None;
-            }
-            let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
-            Some([byte(0)?, byte(2)?, byte(4)?])
-        }
-        _ => None,
-    }
-}
-
-/// A size value in points: a number, or a length quantity.
-#[must_use]
-pub fn points_of(value: &Value) -> Option<f32> {
-    match value {
-        Value::Quantity(quantity) => quantity.in_unit("pt").map(|points| points as f32),
-        other => other.as_f64().map(|points| points as f32),
-    }
-}
-
-/// How the bytes `range` look under `marks` (character kinds only).
-#[must_use]
-pub fn char_format(marks: &[&Mark], range: &Range<usize>) -> CharFormat {
-    let mut look = CharFormat::default();
-    for mark in marks {
-        if mark.range.start > range.start || mark.range.end < range.end || range.is_empty() {
-            continue;
-        }
-        let on = mark.value.as_bool() != Some(false);
-        match mark.kind.as_str() {
-            kind::BOLD => look.bold = on,
-            kind::ITALIC => look.italic = on,
-            kind::UNDERLINE => look.underline = on,
-            kind::STRIKE => look.strike = on,
-            kind::CODE => look.code = on,
-            kind::SMALL_CAPS => look.small_caps = on,
-            kind::CAPS => look.caps = on,
-            kind::FONT => look.font = mark.value.as_str().map(str::to_owned),
-            kind::SIZE => look.size = points_of(&mark.value),
-            kind::COLOR => look.color = rgb_of(&mark.value),
-            kind::HIGHLIGHT => look.highlight = rgb_of(&mark.value),
-            kind::SCRIPT => {
-                look.script = match mark.value.as_str() {
-                    Some("super") => 1,
-                    Some("sub") => -1,
-                    _ => 0,
-                };
-            }
-            kind::LINK => look.link = mark.value.as_str().map(str::to_owned),
-            kind::INSERTED => look.inserted = Some(crate::changes::Change::of(&mark.value)),
-            kind::DELETED => look.deleted = Some(crate::changes::Change::of(&mark.value)),
-            kind::COMMENT => {
-                look.comment = match mark.value {
-                    Value::Entity(id) => Some(id),
-                    _ => None,
-                };
-            }
-            kind::FOOTNOTE if mark.range.end == range.end => {
-                look.footnote = mark.value.as_str().map(str::to_owned);
-            }
-            kind::ENDNOTE if mark.range.end == range.end => {
-                look.endnote = mark.value.as_str().map(str::to_owned);
-            }
-            _ => {}
-        }
-    }
-    look
-}
-
-/// The runs of one paragraph: the byte ranges (inside `range`) where the
-/// character formatting stays the same, with how each looks.
-#[must_use]
-pub fn runs(marks: &[&Mark], range: Range<usize>) -> Vec<(Range<usize>, CharFormat)> {
-    let mut cuts = vec![range.start, range.end];
-    for mark in marks {
-        if is_paragraph_kind(&mark.kind) {
-            continue;
-        }
-        for at in [mark.range.start, mark.range.end] {
-            if at > range.start && at < range.end {
-                cuts.push(at);
-            }
-        }
-    }
-    cuts.sort_unstable();
-    cuts.dedup();
-    let mut out: Vec<(Range<usize>, CharFormat)> = Vec::new();
-    for pair in cuts.windows(2) {
-        let piece = pair[0]..pair[1];
-        let look = char_format(marks, &piece);
-        match out.last_mut() {
-            Some((last, known)) if *known == look => last.end = piece.end,
-            _ => out.push((piece, look)),
-        }
-    }
-    out
-}
-
-/// The marks that touch each paragraph: `paragraphs` in order, `marks`
-/// sorted by start.
-#[must_use]
-pub fn marks_by_paragraph<'a>(
-    marks: &'a [Mark],
-    paragraphs: &[Range<usize>],
-) -> Vec<Vec<&'a Mark>> {
-    let mut out = Vec::with_capacity(paragraphs.len());
-    let mut active: Vec<&Mark> = Vec::new();
-    let mut next = 0;
-    for paragraph in paragraphs {
-        while next < marks.len() && marks[next].range.start < paragraph.end {
-            active.push(&marks[next]);
-            next += 1;
-        }
-        active.retain(|mark| mark.range.end > paragraph.start);
-        out.push(
-            active
-                .iter()
-                .copied()
-                .filter(|mark| mark.range.start < paragraph.end)
-                .collect(),
-        );
-    }
-    out
 }
 
 impl ComponentType for TextMarks {

@@ -795,7 +795,6 @@ impl SuePaint {
             }
             "save-as" => self.save_as_to(cx, path),
             "anim-gif" => self.export_animation(cx, path, true),
-            "anim-movie" => self.export_movie(cx, path),
             "webtoon" => self.export_webtoon(cx, path),
             "vectors" => self.export_vectors(cx, path),
             "layer-comps" => self.export_comps(cx, path),

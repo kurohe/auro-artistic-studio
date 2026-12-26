@@ -135,6 +135,9 @@ impl SuePaint {
         if let Some(draft) = self.three_draft.as_mut() {
             draft.shown = shown_now(&cx.world.arena, layer, draft.model);
         }
+        if self.go_live(cx, layer) {
+            return;
+        }
         // Quickly while it is dragged; finely when it is let go.
         let quick = crate::three::View3D {
             fast: true,
@@ -152,7 +155,7 @@ impl SuePaint {
     /// shows it: only the rows that changed are copied, and only the
     /// rectangle that changed is composited again (the figure where it
     /// was and where it is), not the whole picture.
-    fn show_drawn(
+    pub(super) fn show_drawn(
         &mut self,
         cx: &mut AppletContext<'_>,
         layer: EntityId,
@@ -196,9 +199,7 @@ impl SuePaint {
             model_props: model
                 .map(|model| snapshot(arena, model, &MODEL_KEYS))
                 .unwrap_or_default(),
-            pixels: doc::raster(arena, layer)
-                .and_then(|raster| raster.bytes())
-                .map(<[u8]>::to_vec)
+            pixels: crate::studio::lift::lift(arena, layer)
                 .unwrap_or_default(),
             shown: shown_now(arena, layer, model),
         });
@@ -225,6 +226,9 @@ impl SuePaint {
             if let Some(stands) = stands {
                 stand_at(entity, stands);
             }
+        }
+        if self.go_live(cx, layer) {
+            return;
         }
         let Some(raster) = doc::raster(&cx.world.arena, layer) else {
             return;
@@ -293,12 +297,7 @@ impl SuePaint {
                 stand_back(entity, stood);
             }
         }
-        if let Some(into) =
-            doc::raster_mut(&mut cx.world.arena, layer).and_then(sue_core::RasterTile2D::bytes_mut)
-            && into.len() == before.len()
-        {
-            into.copy_from_slice(before);
-        }
+        crate::studio::lift::put_down(&mut cx.world.arena, layer, before);
         let edit = match went {
             Some(stands) => crate::figure::set_pose_placed(
                 &cx.world.arena,
@@ -361,12 +360,7 @@ impl SuePaint {
         if let Some(model) = draft.model {
             restore(&mut cx.world.arena, model, &draft.model_props);
         }
-        if let Some(into) =
-            doc::raster_mut(&mut cx.world.arena, layer).and_then(sue_core::RasterTile2D::bytes_mut)
-            && into.len() == draft.pixels.len()
-        {
-            into.copy_from_slice(&draft.pixels);
-        }
+        crate::studio::lift::put_down(&mut cx.world.arena, layer, &draft.pixels);
         if let Some(doc) = self.doc_mut() {
             doc.compositor
                 .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
@@ -422,12 +416,7 @@ impl SuePaint {
                 properties.set(key, value);
             }
         }
-        if let Some(into) =
-            doc::raster_mut(&mut cx.world.arena, layer).and_then(sue_core::RasterTile2D::bytes_mut)
-            && into.len() == before.len()
-        {
-            into.copy_from_slice(before);
-        }
+        crate::studio::lift::put_down(&mut cx.world.arena, layer, before);
         if let Some(edit) =
             crate::three::set_view(&cx.world.arena, layer, &now, &tr!("move-camera"))
         {

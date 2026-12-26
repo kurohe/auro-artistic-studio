@@ -35,7 +35,7 @@ pub(crate) fn size_text(size: f32) -> String {
 pub(crate) fn size_row(ui: &mut Ui, theme: &Theme, size: &mut f32, enabled: bool) -> bool {
     let mut shown = f64::from(*size);
     let range = f64::from(*SIZE_SLIDER.start())..=f64::from(*SIZE_SLIDER.end());
-    let slider = sue_wm::ui::slider(("sue-paint-size-slider", ui.id()), &mut shown, range)
+    let slider = sue_wm::ui::slider(("sue-paint-size-slider", ui.scope_id()), &mut shown, range)
         .logarithmic()
         .decimals(1);
     let (changed, field) = slider_and_field(ui, theme, slider, &tr!("brush-size"), enabled);
@@ -53,7 +53,7 @@ pub(crate) fn size_row(ui: &mut Ui, theme: &Theme, size: &mut f32, enabled: bool
 /// shown in percent.
 pub(crate) fn opacity_row(ui: &mut Ui, theme: &Theme, opacity: &mut f32, enabled: bool) -> bool {
     let mut shown = f64::from(*opacity * 100.0);
-    let slider = sue_wm::ui::slider(("sue-paint-opacity-slider", ui.id()), &mut shown, 0.0..=100.0)
+    let slider = sue_wm::ui::slider(("sue-paint-opacity-slider", ui.scope_id()), &mut shown, 0.0..=100.0)
         .decimals(0);
     let (changed, field) = slider_and_field(ui, theme, slider, &tr!("opacity"), enabled);
     if changed {
@@ -171,14 +171,14 @@ impl Dropdown {
         locked: bool,
         theme: &Theme,
     ) -> Option<f32> {
-        let id = ui.id().with(self.box_id);
+        let id = ui.scope_id().with(self.box_id);
         let mut shown: Shown = ui.data_mut(|data| data.get_temp(id)).unwrap_or_default();
         if shown.value != value {
             shown.text = (self.text)(value * self.scale);
             shown.value = value;
         }
         let presets: Vec<String> = self.presets.iter().map(|preset| size_text(*preset)).collect();
-        let response = sue_wm::ui::combo((self.combo_id, ui.id()), &mut shown.text, presets.as_slice())
+        let response = sue_wm::ui::combo((self.combo_id, ui.scope_id()), &mut shown.text, presets.as_slice())
             .label(&self.label)
             .enabled(!locked)
             .show_at(ui, field, theme);

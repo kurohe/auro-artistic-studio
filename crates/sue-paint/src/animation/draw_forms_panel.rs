@@ -1,10 +1,9 @@
 //! What the animation dialogs hold while they are open: New Timeline
-//! and Change Settings, the four export dialogs (movie, image sequence,
+//! and Change Settings, the export dialogs (image sequence,
 //! animated picture, cels) and Audio Clip Settings. The dialogs draw them
 //! (`dialogs/anim.rs`); the timeline acts on them when they are kept.
 
 use sue_core::{Arena, EntityId};
-use sue_io::{MovieFormat, MovieQuality};
 
 use crate::anim;
 
@@ -139,77 +138,6 @@ impl TimelineForm {
     }
 }
 
-/// File, Export Animation, Movie.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct MovieForm {
-    /// The formats this system writes, MP4 first where it has an encoder.
-    pub formats: Vec<MovieFormat>,
-    /// The index of the one chosen in `formats`.
-    pub format: usize,
-    /// The movie's width and height (pixels).
-    pub size: [u32; 2],
-    /// The picture's own size, for keeping the shape.
-    pub source: [u32; 2],
-    /// Keep the shape when one side changes.
-    pub keep_shape: bool,
-    /// Frames a second.
-    pub fps: u32,
-    /// How much it is squeezed.
-    pub quality: MovieQuality,
-    /// Seen through the 2D camera folders.
-    pub camera: bool,
-    /// The timeline's sound goes in (MP4 only).
-    pub sound: bool,
-    /// Whether the timeline has sound at all.
-    pub has_sound: bool,
-    /// The frames written.
-    pub range: Range,
-}
-
-impl MovieForm {
-    /// The format chosen.
-    #[must_use]
-    pub(crate) fn chosen(&self) -> MovieFormat {
-        self.formats
-            .get(self.format)
-            .copied()
-            .unwrap_or(MovieFormat::MjpegAvi)
-    }
-
-    /// The settings the sink is opened with, for `frames` frames.
-    #[must_use]
-    pub(crate) fn settings(&self) -> sue_io::MovieSettings {
-        let mut settings = sue_io::MovieSettings::new(self.size[0], self.size[1], self.fps.max(1));
-        settings.quality = self.quality;
-        if self.sound && self.has_sound && self.chosen().carries_sound() {
-            settings.sound = Some(sue_io::MovieSound {
-                rate: anim::MIX_RATE,
-                channels: 2,
-            });
-        }
-        settings
-    }
-
-    /// Sets the width, and the height with it while the shape is kept.
-    pub(crate) fn set_width(&mut self, width: u32) {
-        self.size[0] = width.max(1);
-        if self.keep_shape && self.source[0] > 0 {
-            self.size[1] = ((u64::from(self.size[0]) * u64::from(self.source[1]))
-                / u64::from(self.source[0]))
-            .max(1) as u32;
-        }
-    }
-
-    /// Sets the height, and the width with it while the shape is kept.
-    pub(crate) fn set_height(&mut self, height: u32) {
-        self.size[1] = height.max(1);
-        if self.keep_shape && self.source[1] > 0 {
-            self.size[0] = ((u64::from(self.size[1]) * u64::from(self.source[0]))
-                / u64::from(self.source[1]))
-            .max(1) as u32;
-        }
-    }
-}
 
 /// File, Export Animation, Image Sequence.
 #[derive(Clone, Debug, PartialEq)]
@@ -513,29 +441,5 @@ mod tests {
         assert!((AudioClipForm::factor(-6.0206) - 0.5).abs() < 1e-4);
         assert_eq!(AudioClipForm::factor(AudioClipForm::QUIETEST_DB), 0.0);
         assert!(AudioClipForm::factor(12.0) <= 2.0);
-    }
-
-    #[test]
-    fn a_movie_keeps_its_shape_when_one_side_changes() {
-        let mut form = MovieForm {
-            formats: vec![MovieFormat::MjpegAvi],
-            format: 0,
-            size: [1920, 1080],
-            source: [1920, 1080],
-            keep_shape: true,
-            fps: 24,
-            quality: MovieQuality::Normal,
-            camera: true,
-            sound: true,
-            has_sound: true,
-            range: Range::All,
-        };
-        form.set_width(1280);
-        assert_eq!(form.size, [1280, 720]);
-        form.keep_shape = false;
-        form.set_height(500);
-        assert_eq!(form.size, [1280, 500]);
-        // The AVI carries no sound, whatever the box says.
-        assert!(form.settings().sound.is_none());
     }
 }

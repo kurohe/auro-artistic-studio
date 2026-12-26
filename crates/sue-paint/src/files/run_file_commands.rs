@@ -186,7 +186,7 @@ fn exposure_sheet(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'
     ));
 }
 
-/// Import a pattern, a vector drawing or a movie onto the canvas.
+/// Import a pattern, a vector drawing or an animation onto the canvas.
 fn import_onto_canvas(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
     if paint.picture().is_none() {
         cx.fail(tr!("open-make-canvas-first"));
@@ -197,7 +197,7 @@ fn import_onto_canvas(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Ca
         "file.import.movie" => (
             "import-movie",
             tr!("import-movie-2"),
-            &["gif", "png", "apng", "webp", "avi"],
+            &["gif", "png", "apng", "webp"],
         ),
         _ => (
             "import-pattern",
@@ -240,7 +240,7 @@ fn import_3d(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     ));
 }
 
-/// Export an animation as a movie, an animated picture or a picture
+/// Export an animation as an animated picture or a picture
 /// sequence.
 fn export_animation(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
     paint.ask_export_animation(cx, call.name);
@@ -583,12 +583,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         exposure_sheet,
     ),
     c(
-        "file.export.movie",
-        "movie-ellipsis",
-        "film",
-        export_animation,
-    ),
-    c(
         "file.export.sequence",
         "image-sequence-ellipsis",
         "picture-list",
@@ -820,8 +814,7 @@ mod tests {
             "file.export.apng",
             "file.export.webp_animation",
             "file.export.exposure_sheet",
-            "file.export.movie",
-            "file.export.sequence",
+                "file.export.sequence",
             "file.export.cels",
             "file.export.batch",
             "file.export.webtoon",

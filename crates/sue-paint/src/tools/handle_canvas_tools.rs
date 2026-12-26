@@ -47,7 +47,7 @@ mod r#move;
 mod object;
 #[path = "../rulers/use_ruler_tool.rs"]
 mod ruler;
-#[path = "../comic/use_text_tool.rs"]
+#[path = "../text/use_text_tool.rs"]
 mod text;
 #[path = "../three_d/use_three_tool.rs"]
 mod three;

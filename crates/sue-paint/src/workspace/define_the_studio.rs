@@ -60,8 +60,12 @@ mod saving;
 #[path = "../materials/manage_texture_box.rs"]
 mod texture_box;
 pub(crate) use texture_box::{TextureBox, TextureTile};
+#[path = "../layers/lift_layer_pixels.rs"]
+pub(crate) mod lift;
 #[path = "../three_d/manage_three.rs"]
 mod three;
+#[path = "../three_d/draw_3d_preview.rs"]
+mod three_preview;
 
 #[path = "track_open_documents.rs"]
 mod track_open_documents;
@@ -409,6 +413,8 @@ pub struct SuePaint {
     /// Property or the canvas changed them in place, to record the drag
     /// as one step when it is let go.
     pub(crate) three_draft: Option<crate::studio::three::Draft3d>,
+    /// The 3D layer the GPU is drawing while it is dragged.
+    pub(crate) live_3d: Option<sue_core::EntityId>,
     /// The object placement and the body shape Tool Property asked for
     /// this frame, shown at once and kept when let go.
     pub(crate) pending_place: Option<(EntityId, crate::three::Placement)>,
@@ -704,6 +710,7 @@ impl Default for SuePaint {
             pending_pose: None,
             pose_release: false,
             three_draft: None,
+            live_3d: None,
             pending_place: None,
             pending_look: None,
             view3d_release: false,

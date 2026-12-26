@@ -125,9 +125,19 @@ pub fn limb_of(body: &Body, joint: usize) -> Option<Vec<usize>> {
     if joint >= joints.len() {
         return None;
     }
-    let mut children = vec![0_usize; joints.len()];
+    // Only children that carry bones of their own make a branch: a leaf
+    // (a twist or end helper) does not cut a limb short.
+    let mut carries = vec![false; joints.len()];
     for parent in joints.iter().filter_map(|j| j.parent) {
-        children[parent] += 1;
+        carries[parent] = true;
+    }
+    let mut children = vec![0_usize; joints.len()];
+    for (child, joint) in joints.iter().enumerate() {
+        if let Some(parent) = joint.parent
+            && carries[child]
+        {
+            children[parent] += 1;
+        }
     }
     let mut chain = vec![joint];
     let mut at = joint;
@@ -135,13 +145,36 @@ pub fn limb_of(body: &Body, joint: usize) -> Option<Vec<usize>> {
         let Some(parent) = joints[at].parent else {
             break;
         };
-        if children[parent] != 1 {
+        if children[parent] > 1 {
             break;
         }
         chain.insert(0, parent);
         at = parent;
     }
     (chain.len() >= 2).then_some(chain)
+}
+
+/// The joint a click on the bone of `joint` takes hold of: for a lower
+/// limb (a calf or forearm: about as long as the bone above it, with a
+/// much shorter one at its end) the foot or hand, else `joint` itself.
+#[must_use]
+pub fn tip_of(body: &Body, joint: usize) -> usize {
+    let joints = &rig::shaped(body).joints;
+    let Some(picked) = joints.get(joint) else {
+        return joint;
+    };
+    let length = long(picked.bone);
+    let paired = picked.parent.is_some_and(|parent| {
+        let above = long(joints[parent].bone);
+        above > length * 0.6 && above < length * 1.7
+    });
+    // The child that starts nearest where this bone ends.
+    let gap = |child: usize| long(minus(joints[child].offset, picked.bone));
+    (0..joints.len())
+        .filter(|&child| joints[child].parent == Some(joint))
+        .min_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+        .filter(|&child| paired && long(joints[child].bone) < length * 0.6)
+        .unwrap_or(joint)
 }
 
 /// An invisible node that a limb is pulled to. It is not a bone and is

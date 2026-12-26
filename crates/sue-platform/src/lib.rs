@@ -36,7 +36,6 @@ mod input;
 #[cfg(target_os = "ios")]
 mod ios;
 mod locale;
-pub mod movie;
 mod os;
 pub mod packages;
 mod paint;

@@ -118,7 +118,7 @@ fn pasting_brings_its_own_formatting() {
 }
 
 #[test]
-fn toggling_joins_marks_and_words_count() {
+fn toggling_joins_marks() {
     let mut marks = TextMarks::new();
     marks.set(0..3, kind::BOLD, Some(true.into()));
     marks.set(3..6, kind::BOLD, Some(true.into()));
@@ -127,8 +127,6 @@ fn toggling_joins_marks_and_words_count() {
     marks.set(2..4, kind::BOLD, None);
     assert!(!marks.covers(0..6, kind::BOLD));
     assert_eq!(marks.marks().len(), 2);
-    assert_eq!(word_count("It's a well-known fact - 42 times."), 6);
-    assert_eq!(word_count(""), 0);
     let mut text = String::from("x");
     assert!(ensure_final_newline(&mut text));
     assert!(!ensure_final_newline(&mut text));

@@ -6,11 +6,7 @@
 //!
 //! | Model | Shared by |
 //! | --- | --- |
-//! | [`TextMarks`] | word processing, notes, markdown, novels, LaTeX, layout |
-//! | [`manuscript`] | novels, scripts, theses, manuals, e-books, outlines |
-//! | [`changes`] | tracked changes in any text: who inserted and deleted what |
-//! | [`comments`] | comments and replies on any text |
-//! | [`contents`] | tables of contents in any text, made from its headings |
+//! | [`TextMarks`] | rich text in any feature |
 //! | [`Table`] | spreadsheets, databases, CSV, schedules, bills of materials |
 //! | [`Animation`] / [`Curve`] | motion graphics, 2D and 3D animation, automation, grading |
 //! | [`Sequence`] / [`Notes`] | video editing, DAWs, slideshows, subtitles, singing synthesis |
@@ -26,12 +22,6 @@
 
 #[path = "pictures/blend_layers_together.rs"]
 mod blend;
-#[path = "writing/track_text_changes.rs"]
-pub mod changes;
-#[path = "writing/comment_on_text.rs"]
-pub mod comments;
-#[path = "writing/build_tables_of_contents.rs"]
-pub mod contents;
 #[path = "motion/animate_values_with_curves.rs"]
 mod curve;
 #[path = "imports/keep_undecoded_files.rs"]
@@ -44,8 +34,6 @@ mod geometry;
 mod graph;
 #[path = "shapes/lay_out_pages.rs"]
 mod layout;
-#[path = "writing/shape_long_manuscripts.rs"]
-pub mod manuscript;
 #[path = "pictures/stack_picture_layers.rs"]
 pub mod picture;
 #[path = "motion/arrange_clips_on_timelines.rs"]
@@ -71,9 +59,8 @@ pub use table::{
     column_shares, parse_a1, text_table,
 };
 pub use text::{
-    CharFormat, LINE_BREAK, Mark, OBJECT, PARAGRAPH_KINDS, TextMarks, char_format,
-    ensure_final_newline, is_paragraph_kind, kind as mark_kind, marks_by_paragraph, paragraph_at,
-    paragraphs, points_of, rgb_of, runs, word_count,
+    LINE_BREAK, Mark, OBJECT, PARAGRAPH_KINDS, TextMarks, ensure_final_newline, is_paragraph_kind,
+    kind as mark_kind, paragraph_at, paragraphs,
 };
 
 use sue_core::ComponentRegistry;
@@ -108,9 +95,6 @@ pub mod class {
     pub const PUBLICATION: &str = "sue.publication";
     /// A slideshow ([`crate::PageLayout`] with slide-sized pages).
     pub const SLIDES: &str = "sue.slides";
-    /// A long piece of writing: a binder of folders and documents (see
-    /// [`crate::manuscript`]).
-    pub const MANUSCRIPT: &str = "sue.manuscript";
 }
 
 /// Registers every model component type.

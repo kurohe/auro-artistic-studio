@@ -84,7 +84,6 @@ pub fn menus() -> Vec<Menu> {
                         item("file.export.gif"),
                         item("file.export.apng"),
                         item("file.export.webp_animation"),
-                        item("file.export.movie"),
                         item("file.export.audio"),
                         item("file.export.cels"),
                         item("file.export.exposure_sheet"),

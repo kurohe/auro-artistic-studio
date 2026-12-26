@@ -42,7 +42,7 @@ mod register;
 mod settings;
 #[path = "../animation/show_webtoon_dialog.rs"]
 mod webtoon;
-#[path = "../comic/show_text_dialog.rs"]
+#[path = "../text/show_text_dialog.rs"]
 mod text;
 #[path = "../animation/show_timelapse_dialog.rs"]
 mod timelapse;

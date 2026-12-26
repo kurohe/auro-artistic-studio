@@ -37,6 +37,11 @@ impl SuePaint {
         let painter = ui.painter().with_clip_rect(viewport);
         // Read before the document is borrowed mutably below.
         let instancing = self.ruler_instancing();
+        if let Some(view) = self.doc().map(|doc| doc.view) {
+            self.paint_live_3d(&painter, &cx.world.arena, &|p| {
+                view.to_screen(viewport, size, pos2(p[0], p[1]))
+            });
+        }
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };

@@ -181,12 +181,7 @@ impl SuePaint {
         let quad = session.quad();
         if !keep {
             for part in &session.parts {
-                if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, part.layer)
-                    .and_then(RasterTile2D::bytes_mut)
-                    .filter(|bytes| bytes.len() == part.before.len())
-                {
-                    bytes.copy_from_slice(&part.before);
-                }
+                crate::studio::lift::put_down(&mut cx.world.arena, part.layer, &part.before);
             }
             if let Some(doc) = self.docs.get_mut(self.active) {
                 doc.compositor
@@ -314,12 +309,7 @@ impl SuePaint {
             return false;
         };
         // The layer as it was, so the step's undo has it.
-        if let Some(bytes) = doc::raster_mut(&mut cx.world.arena, part.layer)
-            .and_then(RasterTile2D::bytes_mut)
-            .filter(|bytes| bytes.len() == part.before.len())
-        {
-            bytes.copy_from_slice(&part.before);
-        }
+        crate::studio::lift::put_down(&mut cx.world.arena, part.layer, &part.before);
         let offset = [part.offset[0] + low[0], part.offset[1] + low[1]];
         let edit = sue_core::txn::Batch::new(label.to_owned())
             .then(sue_core::txn::ReplaceComponent::new(

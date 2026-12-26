@@ -119,6 +119,7 @@ impl SuePaint {
         let response = ui.interact(viewport, salt, Sense::click_and_drag());
         self.drawing = response.is_pointer_button_down_on();
         self.canvas_input(ui, viewport, &response, size, cx);
+        self.end_live_3d(cx);
         self.draw_picture(ui, viewport, size, cx, theme);
         self.tone_overlay(ui, viewport, size, cx);
         self.overlays(ui, viewport, size, &response, cx, theme);

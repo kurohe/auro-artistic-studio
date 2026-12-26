@@ -6,70 +6,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{Buffers, Camera, ShadowMap, View3D, cross, dot, normalized, sub};
 
-/// Fine relief over part of a surface: heights over a rectangle of its
-/// own two axes, in the surface's units.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Relief {
-    /// Cells across and up.
-    pub size: [usize; 2],
-    /// How large one cell is, in the surface's units.
-    pub cell: f32,
-    /// The height of each cell, rows from the bottom.
-    pub heights: Vec<f32>,
-}
-
-impl Relief {
-    /// The slope at `(u, v)` (0 to 1 across and up): how fast the height
-    /// rises along each axis.
-    #[must_use]
-    pub fn slope(&self, u: f32, v: f32) -> [f32; 2] {
-        let [w, h] = self.size;
-        if w < 3 || h < 3 {
-            return [0.0; 2];
-        }
-        let x = (u * (w - 1) as f32).clamp(1.0, (w - 2) as f32);
-        let y = (v * (h - 1) as f32).clamp(1.0, (h - 2) as f32);
-        let (x0, y0) = (x.floor() as usize, y.floor() as usize);
-        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-        let at = |x: usize, y: usize| self.heights[y.min(h - 1) * w + x.min(w - 1)];
-        let grad = |x: usize, y: usize| {
-            [
-                (at(x + 1, y) - at(x.saturating_sub(1), y)) / (2.0 * self.cell),
-                (at(x, y + 1) - at(x, y.saturating_sub(1))) / (2.0 * self.cell),
-            ]
-        };
-        let (a, b, c, d) = (
-            grad(x0, y0),
-            grad(x0 + 1, y0),
-            grad(x0, y0 + 1),
-            grad(x0 + 1, y0 + 1),
-        );
-        [0, 1].map(|k| {
-            (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy
-        })
-    }
-}
-
-/// A mesh the smooth renderer draws.
+/// A mesh the flat renderer draws.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surface {
     /// Its points.
     pub positions: Vec<[f32; 3]>,
-    /// The normal at each point.
-    pub normals: Vec<[f32; 3]>,
     /// Its triangles.
     pub indices: Vec<u32>,
-    /// Lines lying on the surface, each from one point to another.
-    pub guides: Vec<[[f32; 3]; 2]>,
-    /// Where each point is on the relief: across and up (0 to 1), how
-    /// much of the relief it takes (0 to 1) and which of [`Self::axes`]
-    /// it lies along. Empty without relief.
-    pub detail: Vec<[f32; 4]>,
-    /// The relief's two axes on the posed surface, one pair for each
-    /// part that carries it (the left hand, the right hand).
-    pub axes: Vec<[[f32; 3]; 2]>,
-    /// The relief itself.
-    pub relief: Option<Arc<Relief>>,
     /// Each point's own color, red, green and blue from 0 to 1 (empty
     /// for plain clay).
     pub colors: Vec<[f32; 3]>,
@@ -123,71 +66,6 @@ impl Texture {
     }
 }
 
-impl Surface {
-    /// A surface of `positions` and `indices` with smooth normals: each
-    /// point's is the mean of its triangles', larger triangles counting
-    /// more.
-    #[must_use]
-    pub fn smooth(positions: Vec<[f32; 3]>, indices: Vec<u32>) -> Self {
-        let normals = smooth_normals(&positions, &indices);
-        Self {
-            positions,
-            normals,
-            indices,
-            ..Self::default()
-        }
-    }
-
-    /// A surface with a fold kept wherever two faces meet at more than
-    /// `crease` degrees: points are split there, so a box keeps its
-    /// edges and a ball is round.
-    #[must_use]
-    pub fn creased(positions: &[[f32; 3]], indices: &[u32], crease: f32) -> Self {
-        let fold = crease.to_radians().cos();
-        let faces: Vec<[f32; 3]> = indices
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|t| {
-                let [a, b, c] = t.map(|i| positions[i as usize]);
-                cross(sub(b, a), sub(c, a))
-            })
-            .collect();
-        // The faces round each point.
-        let mut around: Vec<Vec<u32>> = vec![Vec::new(); positions.len()];
-        for (face, t) in indices.as_chunks::<3>().0.iter().enumerate() {
-            for &i in t {
-                around[i as usize].push(face as u32);
-            }
-        }
-        let mut out = Self::default();
-        for (face, t) in indices.as_chunks::<3>().0.iter().enumerate() {
-            let mine = normalized(faces[face]);
-            for &i in t {
-                let mut normal = [0.0_f32; 3];
-                for &other in &around[i as usize] {
-                    let theirs = faces[other as usize];
-                    if dot(mine, normalized(theirs)) >= fold {
-                        for axis in 0..3 {
-                            normal[axis] += theirs[axis];
-                        }
-                    }
-                }
-                out.indices.push(out.positions.len() as u32);
-                out.positions.push(positions[i as usize]);
-                out.normals.push(normalized(normal));
-            }
-        }
-        out
-    }
-
-    /// The middle and largest extent of the surface.
-    #[must_use]
-    pub fn frame(&self) -> ([f32; 3], f32) {
-        frame_of_points(&self.positions)
-    }
-}
-
 /// The middle and largest extent of `points` (a box 2 wide when empty).
 #[must_use]
 pub fn frame_of_points(points: &[[f32; 3]]) -> ([f32; 3], f32) {
@@ -206,26 +84,6 @@ pub fn frame_of_points(points: &[[f32; 3]]) -> ([f32; 3], f32) {
         .map(|axis| max[axis] - min[axis])
         .fold(0.0_f32, f32::max);
     (middle, extent)
-}
-
-/// The normal at each of `positions`: the mean of its triangles', larger
-/// triangles counting more.
-#[must_use]
-pub fn smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
-    let mut normals = vec![[0.0_f32; 3]; positions.len()];
-    for t in indices.as_chunks::<3>().0 {
-        let [a, b, c] = t.map(|i| positions[i as usize]);
-        let face = cross(sub(b, a), sub(c, a));
-        for &i in t {
-            for axis in 0..3 {
-                normals[i as usize][axis] += face[axis];
-            }
-        }
-    }
-    for normal in &mut normals {
-        *normal = normalized(*normal);
-    }
-    normals
 }
 
 /// The direction the light of `view` comes from.
@@ -296,6 +154,105 @@ fn box_blur(values: &[f32], width: usize) -> Vec<f32> {
     out
 }
 
+/// One triangle, ready to fill.
+pub struct Face {
+    /// Its corners on the canvas, with their distances.
+    pub p: [[f32; 3]; 3],
+    area: f32,
+    rect: [usize; 4],
+    normal: [f32; 3],
+    /// How lit it is, 0 to 1.
+    pub light: f32,
+    /// How much fog is in front of it.
+    pub fog: f32,
+    /// Its own color.
+    pub color: [f32; 3],
+}
+
+/// The faces of `surface` as `view` sees them, with its points (in the
+/// world and as the camera sees them) and the height of its foot.
+#[must_use]
+#[allow(clippy::type_complexity)]
+pub fn faces(
+    surface: &Surface,
+    view: &View3D,
+    size: [u32; 2],
+    frame: ([f32; 3], f32),
+) -> (Vec<Face>, Vec<([f32; 3], [f32; 3])>, f32) {
+    let (w, h) = (size[0] as usize, size[1] as usize);
+    let points = surface.positions.len();
+    let tinted = surface.colors.len() == points;
+    let pictured = surface.uvs.len() == points && !surface.textures.is_empty();
+    let lens = Camera::new(view, size, frame);
+    let sun = light_of(view);
+    let seen: Vec<([f32; 3], [f32; 3])> = surface.positions.iter().map(|p| lens.see(*p)).collect();
+    let (low, high) = seen
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), (p, _)| {
+            (low.min(p[1]), high.max(p[1]))
+        });
+    let fog_top = low + (high - low) * view.fog_height;
+    // Everything about a face is worked out once, before any pixel.
+    let faces: Vec<Face> = surface
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .enumerate()
+        .filter_map(|(face, t)| {
+            let ids = t.map(|i| i as usize);
+            if ids.iter().any(|&i| seen[i].1[2] <= 0.05) {
+                return None;
+            }
+            let [a, b, c] = ids.map(|i| seen[i].0);
+            let p = ids.map(|i| lens.screen(seen[i].1));
+            let [pa, pb, pc] = p;
+            let area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            let rect = [
+                pa[0].min(pb[0]).min(pc[0]).floor().max(0.0) as usize,
+                pa[1].min(pb[1]).min(pc[1]).floor().max(0.0) as usize,
+                (pa[0].max(pb[0]).max(pc[0]).ceil().max(0.0) as usize).min(w),
+                (pa[1].max(pb[1]).max(pc[1]).ceil().max(0.0) as usize).min(h),
+            ];
+            if area.abs() < 1e-6 || rect[0] >= rect[2] || rect[1] >= rect[3] {
+                return None;
+            }
+            let mut normal = normalized(cross(sub(b, a), sub(c, a)));
+            if dot(normal, sub(lens.eye, a)) < 0.0 {
+                normal = normal.map(|value| -value);
+            }
+            let light = (view.ambient
+                + (1.0 - view.ambient) * view.intensity * dot(normal, sun).max(0.0))
+            .clamp(0.0, 1.0);
+            let mean = |k: usize, of: &[[f32; 3]]| ids.iter().map(|&i| of[i][k]).sum::<f32>() / 3.0;
+            let mut color = [1.0; 3];
+            if tinted {
+                color = [0, 1, 2].map(|k| mean(k, &surface.colors));
+            }
+            if pictured
+                && let Some(texture) = surface
+                    .skins
+                    .get(face)
+                    .or(surface.skins.is_empty().then_some(&0))
+                    .and_then(|skin| surface.textures.get(*skin as usize))
+            {
+                let [u, v] =
+                    [0, 1].map(|k| ids.iter().map(|&i| surface.uvs[i][k]).sum::<f32>() / 3.0);
+                let texel = texture.at(u, v);
+                color = [0, 1, 2].map(|k| color[k] * texel[k]);
+            }
+            let middle = (a[1] + b[1] + c[1]) / 3.0;
+            let fog = if view.fog <= 0.0 || fog_top <= low {
+                0.0
+            } else {
+                (view.fog * ((fog_top - middle) / (fog_top - low)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
+            };
+            Some(Face { p, area, rect, normal, light, fog, color })
+        })
+        .collect();
+    (faces, seen, low)
+}
+
 /// `surface` as `view` sees it on a `size` canvas, framed by `frame`:
 /// one tone for each triangle, from how much it faces the light.
 #[must_use]
@@ -327,88 +284,49 @@ pub fn render_surface(
     if tinted || pictured {
         buffers.color = vec![[1.0; 3]; w * h];
     }
+    let (faces, seen, low) = faces(surface, view, size, frame);
     let lens = Camera::new(view, size, frame);
     let sun = light_of(view);
-    let seen: Vec<([f32; 3], [f32; 3])> = surface.positions.iter().map(|p| lens.see(*p)).collect();
-    let (low, high) = seen
-        .iter()
-        .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), (p, _)| {
-            (low.min(p[1]), high.max(p[1]))
-        });
-    let fog_top = low + (high - low) * view.fog_height;
-    let mut region = [w, h, 0, 0];
-    for (face, t) in surface.indices.as_chunks::<3>().0.iter().enumerate() {
-        let ids = t.map(|i| i as usize);
-        if ids.iter().any(|&i| seen[i].1[2] <= 0.05) {
-            continue;
-        }
-        let [a, b, c] = ids.map(|i| seen[i].0);
-        let [pa, pb, pc] = ids.map(|i| lens.screen(seen[i].1));
-        let area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
-        if area.abs() < 1e-6 {
-            continue;
-        }
-        let x0 = pa[0].min(pb[0]).min(pc[0]).floor().max(0.0) as usize;
-        let x1 = (pa[0].max(pb[0]).max(pc[0]).ceil().max(0.0) as usize).min(w);
-        let y0 = pa[1].min(pb[1]).min(pc[1]).floor().max(0.0) as usize;
-        let y1 = (pa[1].max(pb[1]).max(pc[1]).ceil().max(0.0) as usize).min(h);
-        if x0 >= x1 || y0 >= y1 {
-            continue;
-        }
-        // The whole face: one normal, one light, one color.
-        let mut normal = normalized(cross(sub(b, a), sub(c, a)));
-        if dot(normal, sub(lens.eye, a)) < 0.0 {
-            normal = normal.map(|value| -value);
-        }
-        let light = (view.ambient
-            + (1.0 - view.ambient) * view.intensity * dot(normal, sun).max(0.0))
-        .clamp(0.0, 1.0);
-        let mut color = [1.0; 3];
-        if tinted {
-            color = [0, 1, 2].map(|k| ids.iter().map(|&i| surface.colors[i][k]).sum::<f32>() / 3.0);
-        }
-        if pictured
-            && let Some(texture) = surface
-                .skins
-                .get(face)
-                .or(surface.skins.is_empty().then_some(&0))
-                .and_then(|skin| surface.textures.get(*skin as usize))
-        {
-            let [u, v] = [0, 1].map(|k| ids.iter().map(|&i| surface.uvs[i][k]).sum::<f32>() / 3.0);
-            let texel = texture.at(u, v);
-            color = [0, 1, 2].map(|k| color[k] * texel[k]);
-        }
-        let middle = (a[1] + b[1] + c[1]) / 3.0;
-        let fog = if view.fog <= 0.0 || fog_top <= low {
-            0.0
-        } else {
-            (view.fog * ((fog_top - middle) / (fog_top - low)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
-        };
-        region = [region[0].min(x0), region[1].min(y0), region[2].max(x1), region[3].max(y1)];
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let wa = ((pb[0] - px) * (pc[1] - py) - (pb[1] - py) * (pc[0] - px)) / area;
-                let wb = ((pc[0] - px) * (pa[1] - py) - (pc[1] - py) * (pa[0] - px)) / area;
-                let wc = 1.0 - wa - wb;
-                if wa < 0.0 || wb < 0.0 || wc < 0.0 {
-                    continue;
-                }
-                let depth = 1.0 / (wa / pa[2] + wb / pb[2] + wc / pc[2]);
-                let at = y * w + x;
-                if depth < buffers.depth[at] {
-                    buffers.depth[at] = depth;
-                    buffers.normal[at] = normal;
-                    buffers.light[at] = light;
-                    buffers.fog[at] = fog;
-                    if let Some(out) = buffers.color.get_mut(at) {
-                        *out = color;
+    // The nearest face at each pixel, found band by band on all workers.
+    let mut nearest = vec![(f32::INFINITY, u32::MAX); w * h];
+    in_bands(&mut nearest, w, |first, band| {
+        let last = first + band.len() / w;
+        for (index, face) in faces.iter().enumerate() {
+            let [pa, pb, pc] = face.p;
+            let [x0, y0, x1, y1] = face.rect;
+            for y in y0.max(first)..y1.min(last) {
+                for x in x0..x1 {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let wa = ((pb[0] - px) * (pc[1] - py) - (pb[1] - py) * (pc[0] - px)) / face.area;
+                    let wb = ((pc[0] - px) * (pa[1] - py) - (pc[1] - py) * (pa[0] - px)) / face.area;
+                    let wc = 1.0 - wa - wb;
+                    if wa < 0.0 || wb < 0.0 || wc < 0.0 {
+                        continue;
+                    }
+                    let depth = 1.0 / (wa / pa[2] + wb / pb[2] + wc / pc[2]);
+                    let held = &mut band[(y - first) * w + x];
+                    if depth < held.0 {
+                        *held = (depth, index as u32);
                     }
                 }
             }
         }
+    });
+    for (at, &(depth, index)) in nearest.iter().enumerate() {
+        if let Some(face) = faces.get(index as usize) {
+            buffers.depth[at] = depth;
+            buffers.normal[at] = face.normal;
+            buffers.light[at] = face.light;
+            buffers.fog[at] = face.fog;
+            if let Some(out) = buffers.color.get_mut(at) {
+                *out = face.color;
+            }
+        }
     }
-    if region[2] > region[0] {
+    let region = faces.iter().map(|face| face.rect).reduce(|a, b| {
+        [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+    });
+    if let Some(region) = region {
         buffers.region = region.map(|value| value as u32);
     }
     if view.floor {

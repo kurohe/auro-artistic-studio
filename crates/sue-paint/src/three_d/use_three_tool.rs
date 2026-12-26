@@ -53,10 +53,11 @@ impl SuePaint {
             let local = [p.x - sight.offset[0], p.y - sight.offset[1]];
             let part = self
                 .sphere_at(&sight, local)
-                .or_else(|| self.figure_part_at(&cx.world.arena, layer, p, size));
-            let before = doc::raster(&cx.world.arena, layer)
-                .and_then(|raster| raster.bytes())
-                .map(<[u8]>::to_vec);
+                .or_else(|| {
+                    self.figure_part_at(&cx.world.arena, layer, p, size)
+                        .map(|joint| crate::figure::tip_of(&sight.body, joint))
+                });
+            let before = crate::studio::lift::lift(&cx.world.arena, layer);
             let stood = cx
                 .world
                 .arena
@@ -104,9 +105,7 @@ impl SuePaint {
                 .get_by_id(layer)
                 .ok()
                 .map(crate::three::View3D::of),
-            doc::raster(&cx.world.arena, layer)
-                .and_then(|raster| raster.bytes())
-                .map(<[u8]>::to_vec),
+            crate::studio::lift::lift(&cx.world.arena, layer),
         ) else {
             return;
         };
@@ -165,9 +164,7 @@ impl SuePaint {
             return false;
         };
         let (Some(before), Some(like)) = (
-            doc::raster(&cx.world.arena, layer)
-                .and_then(|raster| raster.bytes())
-                .map(<[u8]>::to_vec),
+            crate::studio::lift::lift(&cx.world.arena, layer),
             crate::figure::handle_at(&sight.pose, &sight.body, joint),
         ) else {
             return false;

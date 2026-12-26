@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use super::skin::{self, Twist};
-use super::{Body, IDENTITY, Joint, Mat3, Pose, add, apply, euler, mul, transpose};
-use crate::three::{Relief, Surface};
+use super::{Body, IDENTITY, Joint, Mat3, Pose, add, apply, euler, mul};
+use crate::three::Surface;
 
 /// A helper: skin between two joints that turns part of the way from
 /// the one to the other, about the place where the second starts.
@@ -43,12 +43,6 @@ pub struct Shaped {
     pub bind: Vec<(Mat3, [f32; 3])>,
     /// The joints, parents first.
     pub order: Vec<usize>,
-    /// Where each point is on the hands' relief (see [`Surface::detail`]).
-    pub detail: Vec<[f32; 4]>,
-    /// The relief's axes as modeled, and the joint that carries them.
-    pub axes: Vec<(usize, [[f32; 3]; 2])>,
-    /// The hands' relief.
-    pub relief: Option<Arc<Relief>>,
     /// The middle and size the figure is framed by, when it is not one
     /// of Sue's own (an imported model).
     pub frame: Option<([f32; 3], f32)>,
@@ -78,10 +72,6 @@ pub struct Shaped {
     pub textures: Vec<Arc<crate::three::Texture>>,
 }
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
 fn scale(a: [f32; 3], by: f32) -> [f32; 3] {
     a.map(|value| value * by)
 }
@@ -96,9 +86,6 @@ fn shaped_nothing() -> Shaped {
         tris: Vec::new(),
         joints: Vec::new(),
         bind: Vec::new(),
-        detail: Vec::new(),
-        axes: Vec::new(),
-        relief: None,
         frame: None,
         twists: Vec::new(),
         along: Vec::new(),
@@ -148,43 +135,14 @@ pub(crate) fn surface(pose: &Pose, body: &Body) -> Surface {
     let shaped = shaped(body);
     let size = body.place.scale;
     let placed = posed(pose, &shaped, body);
-    // Each joint's turn and shift from where it was modeled.
-    let moves: Vec<(Mat3, [f32; 3])> = placed
-        .iter()
-        .zip(&shaped.bind)
-        .map(|((at, frame), (bound, from))| {
-            let turn = mul(frame, &transpose(bound));
-            (turn, sub(*at, apply(&turn, scale(*from, size))))
-        })
-        .collect();
     let stand = body.place.matrix();
-    let finish = |p: [f32; 3], place: bool| {
-        let turned = apply(&stand, p);
-        if place {
-            add(body.place.position, turned)
-        } else {
-            turned
-        }
-    };
-    let positions: Vec<[f32; 3]> = skin::skinned(&shaped, pose, &placed, size)
+    let positions = skin::skinned(&shaped, pose, &placed, size)
         .into_iter()
-        .map(|p| finish(p, true))
-        .collect();
-    let indices = shaped.tris.clone();
-    let normals = crate::three::smooth_normals(&positions, &indices);
-    let axes = shaped
-        .axes
-        .iter()
-        .map(|(joint, pair)| pair.map(|axis| finish(apply(&moves[*joint].0, axis), false)))
+        .map(|p| add(body.place.position, apply(&stand, p)))
         .collect();
     Surface {
         positions,
-        normals,
-        indices,
-        guides: Vec::new(),
-        detail: shaped.detail.clone(),
-        axes,
-        relief: shaped.relief.clone(),
+        indices: shaped.tris.clone(),
         colors: shaped.colors.clone(),
         uvs: shaped.uvs.clone(),
         skins: shaped.skins.clone(),
