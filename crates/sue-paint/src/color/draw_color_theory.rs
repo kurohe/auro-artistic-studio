@@ -1,9 +1,8 @@
 //! Color Theory: a square blended from its corner colors, the right two
-//! picked on their cards, a curve over it and harmony marks on the hue
+//! picked on their cards, a line over it and harmony marks on the hue
 //! band.
 
 use egui::{Color32, Id, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
-use sue_picture::rulers::Path as Ruler;
 use sue_wm::Theme;
 use sue_wm::ui::{self, Radius};
 
@@ -11,32 +10,16 @@ use crate::color::{self, Hsv};
 use crate::panels::item_bank::CanvasDrop;
 use crate::studio::SuePaint;
 
-/// The curve's four knots as `[saturation, depth]` (depth is 1 - value),
+/// The line's six knots as `[saturation, depth]` (depth is 1 - value),
 /// top to bottom.
-type Curve = [[f32; 2]; 4];
+type Curve = [[f32; 2]; 6];
 
-const DEFAULT: Curve = [[0.251, 0.023], [0.345, 0.3], [0.315, 0.66], [0.197, 0.879]];
+const DEFAULT: Curve = [[0.251, 0.023], [0.33, 0.2], [0.35, 0.37], [0.34, 0.55], [0.3, 0.72], [0.197, 0.879]];
 
-/// The line through `curve` on a square of `size` points, back in
-/// `[saturation, depth]`: straight from each end knot to the next, and the
-/// curve ruler's Bezier between the two inner knots, leaving each the way
-/// its end piece runs.
-fn trace(curve: &Curve, [width, height]: [f32; 2]) -> Vec<[f32; 2]> {
-    let knots = curve.map(|[s, d]| [s * width, d * height]);
-    let [a, b, c, d] = knots;
-    let reach = (c[0] - b[0]).hypot(c[1] - b[1]) / 3.0;
-    // The handle of `knot`, carrying on in the direction from `from`.
-    let past = |from: [f32; 2], knot: [f32; 2]| {
-        let [x, y] = [knot[0] - from[0], knot[1] - from[1]];
-        let scale = reach / x.hypot(y).max(f32::EPSILON);
-        [knot[0] + x * scale, knot[1] + y * scale]
-    };
-    let middle = Ruler::bezier(&[b, past(a, b), past(d, c), c]).points;
-    std::iter::once(a)
-        .chain(middle)
-        .chain([d])
-        .map(|[x, y]| clamp([x / width, y / height]))
-        .collect()
+/// The line through `curve` on the unit square, in `[saturation, depth]`:
+/// straight from each knot to the next.
+fn trace(curve: &Curve) -> Vec<[f32; 2]> {
+    curve.map(clamp).to_vec()
 }
 
 /// How many degrees the first dot starts behind the hue's knob and the
@@ -134,7 +117,7 @@ pub(super) fn curve_colors(ui: &Ui) -> Vec<[u8; 3]> {
                 .unwrap_or_else(default_stops),
         )
     });
-    let line = line.unwrap_or_else(|| trace(&DEFAULT, [1000.0, 1000.0]));
+    let line = line.unwrap_or_else(|| trace(&DEFAULT));
     (0..=STEPS)
         .map(|step| {
             let t = f32::from(step) / f32::from(STEPS);
@@ -249,7 +232,7 @@ impl SuePaint {
         });
     }
 
-    /// The square with the curve over it and the two corner cards.
+    /// The square with the line over it and the two corner cards.
     pub(super) fn theory_square(&mut self, ui: &mut Ui, height: f32, theme: &Theme) {
         let size = vec2(ui.available_width(), height);
         let (row, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -293,7 +276,7 @@ impl SuePaint {
                 picked = Some(blend(&corners, *knot));
             }
         }
-        let line = trace(&curve, [square.width(), square.height()]);
+        let line = trace(&curve);
         ui.data_mut(|data| {
             data.insert_temp(id, curve);
             data.insert_temp(Id::new(LINE), line.clone());
@@ -502,9 +485,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_curve_runs_from_its_bottom_knot_to_its_top() {
-        let line = trace(&DEFAULT, [400.0, 200.0]);
-        for (t, knot) in [(0.0, DEFAULT[3]), (1.0, DEFAULT[0])] {
+    fn the_line_runs_from_its_bottom_knot_to_its_top() {
+        let line = trace(&DEFAULT);
+        for (t, knot) in [(0.0, DEFAULT[5]), (1.0, DEFAULT[0])] {
             let at = along(&line, t);
             assert!((at[0] - knot[0]).hypot(at[1] - knot[1]) < 0.01, "{at:?}");
         }

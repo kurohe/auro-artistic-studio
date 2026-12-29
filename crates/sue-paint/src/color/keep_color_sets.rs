@@ -778,7 +778,7 @@ impl SliderMode {
             Self::Hsv => tr!("color-mode-hsv"),
             Self::Rgb => tr!("color-mode-rgb"),
             Self::Cmyk => tr!("color-mode-cmyk"),
-            Self::Theory => tr!("color-mode-theory"),
+            Self::Theory => tr!("color-theory"),
         }
     }
 }
