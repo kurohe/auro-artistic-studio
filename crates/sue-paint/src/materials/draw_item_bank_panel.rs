@@ -27,6 +27,8 @@ pub(crate) const PICTURES: &str = "item_bank";
 /// What is being dragged from a palette onto the canvas.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CanvasDrop {
+    /// The color theory sphere: its colors, darkest first, for the grays.
+    Shading(Vec<[u8; 3]>),
     /// An Item Bank picture, by its file.
     Picture(PathBuf),
     /// A material, by its library key.
@@ -281,6 +283,7 @@ impl SuePaint {
                 }
                 None => cx.fail(tr!("cannot-read-the-material", name = picture_name(path))),
             },
+            CanvasDrop::Shading(colors) => self.shade_grays(colors, cx),
             CanvasDrop::Material(key) => self.drop_material(key, point, cx),
         }
     }

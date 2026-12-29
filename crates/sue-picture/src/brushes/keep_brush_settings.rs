@@ -343,9 +343,30 @@ pub struct Tip {
     pub blur: f32,
     /// The three knobs of Blur edge, as shares (0 to 1, never decreasing)
     /// of the rail: where the stroke stops being solid, where it is half
-    /// clear and where it is fully clear. `blur` is the share between the
+    /// clear and where it is fully clear, as shares of [`EDGE_REACH`]
+    /// pixels out from the stroke's edge. `blur` is the share between the
     /// first and the last, of 100 pixels.
     pub blur_knobs: [f32; 3],
+}
+
+/// The pixels past a stroke's edge that the whole Blur edge rail stands for.
+pub const EDGE_REACH: f32 = 100.0;
+
+/// How solid the stroke is at the share `x` of the Blur edge rail, for
+/// the knobs `[solid ends, half clear, fully clear]`.
+#[must_use]
+pub fn edge_cover(knobs: &[f32; 3], x: f32) -> f32 {
+    let [near, mid, far] = *knobs;
+    if x <= near {
+        return 1.0;
+    }
+    if x >= far {
+        return 0.0;
+    }
+    let width = far - near;
+    let half = ((mid - near) / width).clamp(0.02, 0.98);
+    // (1 - u)^g is a half at `half` when g = ln 0.5 / ln (1 - half).
+    (1.0 - (x - near) / width).powf(0.5_f32.ln() / (1.0 - half).ln())
 }
 
 /// A brush tip's shape made from a picture: how much each spot of a

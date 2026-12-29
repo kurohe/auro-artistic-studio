@@ -1,5 +1,6 @@
 //! The rows of `sue_draw`'s options.
 
+use sue_picture::brush::tip::edge_cover;
 use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2};
 use sue_draw::{BrushOption, Section, SectionKind};
 use sue_wm::ui::Density;
@@ -229,22 +230,6 @@ pub(super) fn draw(ui: &mut Ui, rows: &mut Rows<'_>, option: BrushOption, sub: &
     }
 }
 
-/// How solid the stroke is at the share `x` of the Blur edge rail, for
-/// the knobs `[solid ends, half clear, fully clear]`.
-fn edge_cover(knobs: &[f32; 3], x: f32) -> f32 {
-    let [near, mid, far] = *knobs;
-    if x <= near {
-        return 1.0;
-    }
-    if x >= far {
-        return 0.0;
-    }
-    let width = far - near;
-    let half = ((mid - near) / width).clamp(0.02, 0.98);
-    // (1 - u)^g is a half at `half` when g = ln 0.5 / ln (1 - half).
-    (1.0 - (x - near) / width).powf(0.5_f32.ln() / (1.0 - half).ln())
-}
-
 /// Blur edge: a rail that fades from solid to clear with three knobs on
 /// it (where solid ends, where it is half clear, where it is clear), and
 /// a swatch beside it that shows the stroke's edge falling off so.
@@ -330,22 +315,22 @@ fn blur_edge_row(ui: &mut Ui, rows: &mut Rows<'_>, blur: &mut f32, knobs: &mut [
             let (swatch, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
             let painter = ui.painter_at(swatch);
             painter.rect_filled(swatch, 0.0, Color32::BLACK);
-            // The discs are stacked outside in, each with the alpha that
-            // lifts the stack's coverage from the one before to what the
-            // rail says at its radius.
-            let radius = swatch.width() * 0.3;
-            let spread = (knobs[2] - knobs[0]) * radius;
+            // The whole rail, from the middle (its left end) to the rim
+            // (its right end). The discs are stacked outside in, each with
+            // the alpha that lifts the stack's coverage to what the rail
+            // says at its radius.
+            let radius = swatch.width() * 0.5;
             let mut before = 0.0_f32;
             for j in 1..=RINGS {
                 let step = j as f32 / RINGS as f32;
-                let cover = edge_cover(knobs, knobs[2] - (knobs[2] - knobs[0]) * step);
+                let cover = edge_cover(knobs, 1.0 - step);
                 let alpha = if before >= 1.0 {
                     0.0
                 } else {
                     ((cover - before) / (1.0 - before)).clamp(0.0, 1.0)
                 };
                 before = before.max(cover);
-                let r = (radius + spread - 2.0 * spread * step).max(0.5);
+                let r = (radius * (1.0 - step + 1.0 / RINGS as f32)).max(0.5);
                 let tint = Color32::from_white_alpha((alpha * 255.0).round() as u8);
                 painter.circle_filled(swatch.center(), r, tint);
             }

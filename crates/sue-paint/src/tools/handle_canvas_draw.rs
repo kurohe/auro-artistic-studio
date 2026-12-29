@@ -4,6 +4,7 @@
 //! Blur is the same stroke, softening what it covers; Liquify is the same
 //! stroke, warping along its line.
 
+use sue_picture::brush::tip::{EDGE_REACH, edge_cover};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -159,12 +160,66 @@ struct Coverage {
     mask: Vec<f32>,
 }
 
+/// Fades `mask` (1 inside the stroke, 0 outside) outward from the stroke
+/// as the Blur edge rail says, by each pixel's distance to it.
+fn shape_edge(mask: &mut [f32], w: usize, h: usize, knobs: [f32; 3]) {
+    // Squared distances: down the columns, then along the rows.
+    let far = ((w * w + h * h) as f32) * 4.0;
+    let mut squared: Vec<f32> = mask.iter().map(|&m| if m > 0.0 { 0.0 } else { far }).collect();
+    for (count, len, step, next) in [(w, h, w, 1), (h, w, 1, w)] {
+        for n in 0..count {
+            let line: Vec<f32> = (0..len).map(|i| squared[n * next + i * step]).collect();
+            for (i, d) in nearest(&line).into_iter().enumerate() {
+                squared[n * next + i * step] = d;
+            }
+        }
+    }
+    for (m, d) in mask.iter_mut().zip(squared) {
+        if d > 0.0 {
+            *m = edge_cover(&knobs, (d.sqrt() - 0.5) / EDGE_REACH);
+        }
+    }
+}
+
+/// For each place `q`, the least `(q - p)^2 + f[p]` over every `p`: the
+/// lower envelope of parabolas (Felzenszwalb and Huttenlocher).
+fn nearest(f: &[f32]) -> Vec<f32> {
+    let mut hull = vec![0_usize];
+    let mut starts = vec![f32::NEG_INFINITY];
+    let meet = |q: usize, p: usize| {
+        let (a, b) = (q as f32, p as f32);
+        ((f[q] + a * a) - (f[p] + b * b)) / (2.0 * (a - b))
+    };
+    for q in 1..f.len() {
+        let mut at = meet(q, hull[hull.len() - 1]);
+        while at <= starts[starts.len() - 1] {
+            hull.pop();
+            starts.pop();
+            at = meet(q, hull[hull.len() - 1]);
+        }
+        hull.push(q);
+        starts.push(at);
+    }
+    let mut k = 0;
+    (0..f.len())
+        .map(|q| {
+            while k + 1 < hull.len() && starts[k + 1] < q as f32 {
+                k += 1;
+            }
+            let apart = q as f32 - hull[k] as f32;
+            apart * apart + f[hull[k]]
+        })
+        .collect()
+}
+
 /// The stroke's runs as a coverage mask with its edge softened by `blur`
 /// pixels.
-fn coverage([width, height]: [u32; 2], spans: &[Span], blur: f32) -> Option<Coverage> {
+fn coverage([width, height]: [u32; 2], spans: &[Span], blur: f32, knobs: [f32; 3]) -> Option<Coverage> {
     // Two box passes of this radius reach about `blur` pixels.
-    let r = (blur / 2.0).round() as i64;
-    let pad = 2 * r;
+    // With the knobs set, the whole rail shapes the edge instead.
+    let shaped = knobs[2] > 0.0;
+    let r = if shaped { 0 } else { (blur / 2.0).round() as i64 };
+    let pad = if shaped { (knobs[2] * EDGE_REACH).ceil() as i64 } else { 2 * r };
     let edge = |v: Option<i64>, max: u32| v.unwrap_or(0).clamp(0, i64::from(max));
     let x0 = edge(spans.iter().map(|s| i64::from(s.x0) - pad).min(), width);
     let x1 = edge(spans.iter().map(|s| i64::from(s.x1) + pad).max(), width);
@@ -183,6 +238,9 @@ fn coverage([width, height]: [u32; 2], spans: &[Span], blur: f32) -> Option<Cove
         for x in i64::from(span.x0).max(x0)..i64::from(span.x1).min(x1) {
             mask[y as usize * w + (x - x0) as usize] = 1.0;
         }
+    }
+    if shaped {
+        shape_edge(&mut mask, w, h, knobs);
     }
     let r = r as usize;
     if r > 0 {
@@ -408,6 +466,8 @@ pub(crate) struct DrawStroke {
     hardness: f32,
     /// How soft the edge is (pixels).
     blur: f32,
+    /// Blur edge's knobs: the edge's falloff past the drawn line.
+    knobs: [f32; 3],
     /// The brush size across, and whether pressure changes it.
     size: f32,
     by_pressure: bool,
@@ -867,6 +927,7 @@ impl SuePaint {
             hardness: 1.0 - (sub.tip.blur / 100.0).clamp(0.0, 1.0),
             // The edge is as soft as Blur edge says.
             blur: sub.tip.blur,
+            knobs: sub.tip.blur_knobs,
             size: size_across.max(0.5),
             by_pressure: sub.tip.size_by.pressure,
             // No pressure reported: a mouse.
@@ -929,7 +990,7 @@ impl SuePaint {
             .then(|| self.docs.get(self.active).and_then(|doc| doc.selection.clone()))
             .flatten();
         let (color, opacity) = (stroke.color, stroke.opacity);
-        let (blur, blend) = (stroke.blur, stroke.blend);
+        let (blur, knobs, blend) = (stroke.blur, stroke.knobs, stroke.blend);
         let (texture, scale) = (stroke.texture.take(), stroke.size);
         let effect = stroke.effect;
         let filled = stroke.filled;
@@ -944,7 +1005,7 @@ impl SuePaint {
                 spans.extend(inside_spans(&line, clip, width, height));
                 spans = joined(spans);
             }
-            let Some(mut cover) = coverage([width, height], &spans, blur) else {
+            let Some(mut cover) = coverage([width, height], &spans, blur, knobs) else {
                 return;
             };
             if let Some(selection) = &selection {

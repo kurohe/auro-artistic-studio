@@ -757,11 +757,19 @@ pub(crate) enum SliderMode {
     Rgb,
     /// Cyan, magenta, yellow and black.
     Cmyk,
+    /// Hue, saturation and value, with a shading curve and harmony hues.
+    Theory,
 }
 
 impl SliderMode {
+    /// Whether the numbers are hue, saturation and value.
+    #[must_use]
+    pub fn is_hsv(self) -> bool {
+        matches!(self, Self::Hsv | Self::Theory)
+    }
+
     /// Every mode, in the order the palette's switch shows them.
-    pub const ALL: [Self; 3] = [Self::Hsv, Self::Rgb, Self::Cmyk];
+    pub const ALL: [Self; 4] = [Self::Hsv, Self::Rgb, Self::Cmyk, Self::Theory];
 
     /// The mode's name on the switch.
     #[must_use]
@@ -770,6 +778,7 @@ impl SliderMode {
             Self::Hsv => tr!("color-mode-hsv"),
             Self::Rgb => tr!("color-mode-rgb"),
             Self::Cmyk => tr!("color-mode-cmyk"),
+            Self::Theory => tr!("color-mode-theory"),
         }
     }
 }

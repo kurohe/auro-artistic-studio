@@ -11,6 +11,9 @@ use crate::dialogs::{cmyk_of, rgb_of_cmyk};
 use crate::panels::child;
 use crate::studio::SuePaint;
 
+#[path = "draw_color_theory.rs"]
+mod theory;
+
 /// How many colors a color slider's track is painted with.
 const STOPS: usize = 13;
 
@@ -75,25 +78,35 @@ impl SuePaint {
         let mut inner = child(ui, rect, "color-merged");
         inner.spacing_mut().item_spacing.y = 0.0;
         // The slider bands, then the line of fields.
-        let below = bands_room(&inner) + Density::of(&inner).control_height();
+        // Color Theory has one band fewer, and the square takes its room.
+        let fewer = if self.color_ui.slider_mode == SliderMode::Theory {
+            band_height(&inner)
+        } else {
+            0.0
+        };
+        let below = bands_room(&inner) - fewer + Density::of(&inner).control_height();
         let height = (inner.available_height() - below).max(80.0);
         egui::ScrollArea::vertical()
             .id_salt("sue-paint-color-merged")
             .show(&mut inner, |ui| {
-                let hsv = Hsv::from_rgb(color::unit(self.drawing_color()));
-                let hue = if hsv.s > 0.0 { hsv.h } else { self.hue };
-                let size = vec2(ui.available_width(), height);
-                if let Some((s, v)) = sue_wm::color_square(ui, size, [hue, hsv.s, hsv.v]) {
-                    self.set_drawing_color(color::bytes(Hsv { h: hue, s, v }.to_rgb()));
-                    self.hue = hue;
+                if self.color_ui.slider_mode == SliderMode::Theory {
+                    self.theory_square(ui, height, theme);
+                } else {
+                    let hsv = Hsv::from_rgb(color::unit(self.drawing_color()));
+                    let hue = if hsv.s > 0.0 { hsv.h } else { self.hue };
+                    let size = vec2(ui.available_width(), height);
+                    if let Some((s, v)) = sue_wm::color_square(ui, size, [hue, hsv.s, hsv.v]) {
+                        self.set_drawing_color(color::bytes(Hsv { h: hue, s, v }.to_rgb()));
+                        self.hue = hue;
+                    }
                 }
                 self.color_sliders(ui, theme);
             });
     }
 
     /// The Color Slider palette: a switch between hue, saturation and
-    /// value; red, green and blue; and cyan, magenta, yellow and black,
-    /// their sliders, then one line of equal cells: each slider's number,
+    /// value; red, green and blue; and cyan, magenta, yellow and black;
+    /// and Color Theory, their sliders, then one line of equal cells: each slider's number,
     /// the hex code and the chooser.
     pub(super) fn color_sliders(&mut self, ui: &mut Ui, theme: &Theme) {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -103,12 +116,21 @@ impl SuePaint {
         // The hue band, under the square in HSV.
         let now = Hsv::from_rgb(color::unit(self.drawing_color()));
         let mut hue = if now.s > 0.0 { now.h } else { self.hue };
+        if self.color_ui.slider_mode == SliderMode::Theory {
+            hue = theory::base_hue(ui, hue);
+        }
         let band = stops(|t| color::bytes(Hsv { h: t * 359.0, s: 1.0, v: 1.0 }.to_rgb()));
         let name = tr!("color-h");
-        if self.color_ui.slider_mode == SliderMode::Hsv
-            && slider_row(ui, "hue", &name, &mut hue, 0.0..=359.0, "\u{b0}", &band, height, theme) {
-            self.set_drawing_color(color::bytes(Hsv { h: hue, ..now }.to_rgb()));
-            self.hue = hue;
+        if self.color_ui.slider_mode.is_hsv() {
+            let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+            if slider_row(ui, "hue", &name, &mut hue, 0.0..=359.0, "\u{b0}", &band, height, theme) {
+                self.set_drawing_color(color::bytes(Hsv { h: hue, ..now }.to_rgb()));
+                self.hue = hue;
+                theory::set_base_hue(ui, hue);
+            }
+            if self.color_ui.slider_mode == SliderMode::Theory {
+                self.harmony_marks(ui, row, hue);
+            }
         }
         let rgb = self.drawing_color();
         let mut next = None;
@@ -139,7 +161,7 @@ impl SuePaint {
                     next = Some(values.map(|value| value.round().clamp(0.0, 255.0) as u8));
                 }
             }
-            SliderMode::Hsv => {
+            SliderMode::Hsv | SliderMode::Theory => {
                 let hsv = Hsv::from_rgb(color::unit(rgb));
                 let mut values = [
                     if hsv.s > 0.0 { hsv.h } else { self.hue },
@@ -149,7 +171,11 @@ impl SuePaint {
                 let mut changed = false;
                 let names = [tr!("color-h"), tr!("color-s"), tr!("color-v")];
                 let now = [values[0], values[1] / 100.0, values[2] / 100.0];
-                for (index, name) in names.iter().enumerate().skip(1) {
+                // Color Theory has its curve band in place of the value slider.
+                let on_curve = self.color_ui.slider_mode == SliderMode::Theory;
+                // Nor does it have a saturation band.
+                let sliders = if on_curve { 1 } else { 3 };
+                for (index, name) in names.iter().enumerate().take(sliders).skip(1) {
                     // Saturation and value run between the color's own
                     // ends.
                     let colors = stops(|t| {
@@ -170,6 +196,24 @@ impl SuePaint {
                         height,
                         theme,
                     );
+                }
+                if on_curve {
+                    let under = theory::curve_colors(ui);
+                    let last = (under.len() - 1) as f32;
+                    // The handle sits at the color nearest the drawing color.
+                    let far = |c: &[u8; 3]| {
+                        (0..3).map(|i| u32::from(c[i].abs_diff(rgb[i])).pow(2)).sum::<u32>()
+                    };
+                    let nearest = (0..under.len()).min_by_key(|&i| far(&under[i])).unwrap_or(0);
+                    let mut at = nearest as f32 / last * 100.0;
+                    let colors: Vec<egui::Color32> = under
+                        .iter()
+                        .map(|&[r, g, b]| egui::Color32::from_rgb(r, g, b))
+                        .collect();
+                    let name = &names[2];
+                    if slider_row(ui, "curve", name, &mut at, 0.0..=100.0, "%", &colors, height, theme) {
+                        next = Some(under[(at / 100.0 * last).round() as usize]);
+                    }
                 }
                 if changed {
                     self.hue = values[0];
@@ -220,7 +264,7 @@ impl SuePaint {
             let hue = self.hue;
             self.set_drawing_color(rgb);
             // A hue set on its slider stays while the color is gray.
-            if self.color_ui.slider_mode == SliderMode::Hsv {
+            if self.color_ui.slider_mode.is_hsv() {
                 self.hue = hue;
             }
         }
@@ -237,7 +281,7 @@ impl SuePaint {
         // Name, value, highest value and unit, in the sliders' order.
         let mut fields = vec![(tr!("color-h"), hue, 359.0, "\u{b0}")];
         match mode {
-            SliderMode::Hsv => fields.extend([
+            SliderMode::Hsv | SliderMode::Theory => fields.extend([
                 (tr!("color-s"), hsv.s * 100.0, 100.0, "%"),
                 (tr!("color-v"), hsv.v * 100.0, 100.0, "%"),
             ]),
@@ -256,7 +300,7 @@ impl SuePaint {
         }
 
         // The hue has a field only where it has a band.
-        let skip = usize::from(mode != SliderMode::Hsv);
+        let skip = usize::from(!mode.is_hsv());
         let shown = fields.len() - skip;
 
         // The fields, one cell for the hex code, three for the chooser.
@@ -309,7 +353,7 @@ impl SuePaint {
             };
             self.set_drawing_color(next);
             // A typed hue stays while the color is gray.
-            if index == 0 || mode == SliderMode::Hsv {
+            if index == 0 || mode.is_hsv() {
                 self.hue = hue;
             }
         }
